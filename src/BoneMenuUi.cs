@@ -6,222 +6,12 @@ using UnityEngine;
 
 namespace QuestShade
 {
-    internal static class BoneMenuUi
+    internal static partial class BoneMenuUi
     {
         private static Page _presetPage, _builtinPage;
         private static Mod _mod;
         private static readonly Color Accent = new Color(0.55f, 0.85f, 1f);
 
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void Build(Mod mod, Config cfg)
-        {
-            _mod = mod;
-            var root = Page.Root.CreatePage("QuestShade", Accent, 8, true);
-
-
-            var info = new Color(1f, 0.75f, 0.35f);
-
-            var cam = root.CreatePage("Camera", Color.white, 8, true);
-            cam.CreateFunction("Open / close camera", Color.green, () => mod.ToggleCamera());
-            cam.CreateFunction("Put camera in left hand", Color.cyan, () => mod.CameraToHand(1));
-            cam.CreateFunction("Put camera in right hand", Color.cyan, () => mod.CameraToHand(2));
-            var shoot = cam.CreatePage("Shoot", Color.cyan, 8, true);
-            shoot.CreateFunction("Take photo", Color.cyan, () => mod.TakePhoto());
-            shoot.CreateFunction("Record / stop", Color.red, () => mod.ToggleRecording());
-            shoot.CreateInt("Photo timer (s)", Color.white, cfg.PhotoTimer, 1, 0, 10, v => cfg.PhotoTimer = v);
-            // Livestream: streams the camera view to Twitch / YouTube / Kick / TikTok over RTMP (out of beta in 1.7.83).
-            {
-                var live = cam.CreatePage("Livestream", new Color(1f, 0.3f, 0.35f), 8, true);
-                live.CreateFunction("Go live / end stream", Color.red, () => mod.ToggleStreaming());
-                live.CreateFunction("Stream status", Color.white, () => Notify(mod.StreamStatus, 3f));
-                live.CreateFunction(string.IsNullOrWhiteSpace(cfg.StreamKey) ? "Stream key: NOT SET (press for how)" : "Stream key: set", string.IsNullOrWhiteSpace(cfg.StreamKey) ? Color.yellow : Color.green,
-                    () => { cfg.EnsureStreamSection(); Notify("Open UserData/QuestShade/QuestShade.ini, find [Stream], paste your Server + Key, save. It reloads by itself.", 7f); });
-                live.CreateBool("Vertical 9:16 (TikTok / Shorts)", Color.white, cfg.StreamVertical, v =>
-                {
-                    if (mod.Streaming) { Notify("End the stream first, then switch", 2f); return; }
-                    cfg.StreamVertical = v; cfg.EnsureStreamSection(); cfg.SetKey("Stream", "Vertical", v ? "true" : "false");
-                    Notify(v ? $"Vertical stream: {cfg.StreamHeight}x{cfg.StreamWidth}" : $"Landscape stream: {cfg.StreamWidth}x{cfg.StreamHeight}", 2f);
-                });
-                live.CreateFunction("Quality / size", Color.gray, () =>
-                {
-                    int sw = cfg.StreamVertical ? cfg.StreamHeight : cfg.StreamWidth, sh = cfg.StreamVertical ? cfg.StreamWidth : cfg.StreamHeight;
-                    Notify($"{sw}x{sh} {cfg.StreamFps}fps {cfg.StreamBitrateKbps} kbps. Change Quality / Fps / Bitrate under [Stream] in QuestShade.ini (lower it if the stream falls behind).", 6f);
-                });
-                live.CreateFunction("Streams show a QuestShade watermark", Color.gray, () => Notify("Only on the stream, never in your headset or saved videos.", 3f));
-                cfg.EnsureStreamSection();
-            }
-            var view = cam.CreatePage("View", Color.white, 8, true);
-            view.CreateEnum("Mode", Color.white, cfg.DefaultMode, v => mod.SetCameraMode((CamMode)v));
-            view.CreateFunction("Flip camera", Color.white, () => mod.FlipCamera());
-            view.CreateFloat("Field of view", Color.white, cfg.Fov, 5f, 10f, 150f, v => cfg.Fov = v);
-            view.CreateFloat("Fisheye", Color.white, cfg.Fisheye, 0.1f, 0f, 1f, v => { cfg.Fisheye = v; cfg.SaveMenuSettings(); });
-            view.CreateEnum("Timestamp", Color.white, cfg.Timestamp, v => { cfg.Timestamp = (StampMode)v; cfg.SaveMenuSettings(); });
-            view.CreateBool("Vertical (9:16) photos + video", Color.white, cfg.Vertical, v => { cfg.Vertical = v; cfg.SaveMenuSettings(); });
-            view.CreateFunction("Hide / show camera", Color.white, () => mod.ToggleHidden());
-            var audio = cam.CreatePage("Audio", Color.white, 8, true);
-            audio.CreateBool("Game audio", Color.white, cfg.RecordGameAudio, v => { cfg.RecordGameAudio = v; cfg.SaveMenuSettings(); });
-            audio.CreateBool("Microphone", Color.white, cfg.RecordMic, v => mod.SetMic(v));
-            var pv = cam.CreatePage("Preview screen", Color.white, 8, true);
-            pv.CreateBool("Preview on", Color.white, cfg.PreviewEnabled, v => mod.SetPreview(v));
-            pv.CreateBool("Hover preview", Color.white, cfg.HoverPreview, v => mod.SetHoverPreview(v));
-            pv.CreateInt("Preview FPS", Color.white, cfg.PreviewFps, 6, 6, 72, v => cfg.PreviewFps = v);
-            pv.CreateBool("Preview shadows", Color.white, cfg.PreviewShadows, v => { cfg.PreviewShadows = v; mod.RefreshCamera(); });
-            var hold = cam.CreatePage("Holding + placement", Color.white, 8, true);
-            hold.CreateFloat("Grip angle (tilt in hand)", Color.white, cfg.GripAngle, 5f, -90f, 90f, v => cfg.GripAngle = v);
-            hold.CreateFloat("Smoothing", Color.white, cfg.Smoothing, 0.05f, 0f, 0.9f, v => cfg.Smoothing = v);
-            hold.CreateBool("Controls text on camera", Color.white, cfg.CameraLabel, v => mod.SetCameraLabel(v));
-            hold.CreateBool("Trigger = photo / record", Color.white, cfg.ControllerShortcuts, v => { cfg.ControllerShortcuts = v; cfg.SaveMenuSettings(); });
-            var tp = hold.CreatePage("Third person", Color.white, 8, true);
-            tp.CreateFloat("Distance", Color.white, cfg.ThirdPersonDistance, 0.1f, 0.3f, 6f, v => cfg.ThirdPersonDistance = v);
-            tp.CreateFloat("Height", Color.white, cfg.ThirdPersonHeight, 0.05f, -1f, 3f, v => cfg.ThirdPersonHeight = v);
-            tp.CreateFloat("Shoulder offset", Color.white, cfg.ThirdPersonSide, 0.05f, -2f, 2f, v => cfg.ThirdPersonSide = v);
-            var ch = hold.CreatePage("Chest (bodycam)", Color.white, 8, true);
-            ch.CreateFloat("Field of view", Color.white, cfg.ChestFov, 5f, 10f, 150f, v => cfg.ChestFov = v);
-            ch.CreateFloat("Forward", Color.white, cfg.ChestForward, 0.02f, -0.5f, 1f, v => cfg.ChestForward = v);
-            ch.CreateFloat("Height", Color.white, cfg.ChestHeight, 0.02f, -1f, 1f, v => cfg.ChestHeight = v);
-            ch.CreateFloat("Side", Color.white, cfg.ChestSide, 0.02f, -1f, 1f, v => cfg.ChestSide = v);
-            ch.CreateFloat("Pitch", Color.white, cfg.ChestPitch, 5f, -60f, 60f, v => cfg.ChestPitch = v);
-            var recLook = cam.CreatePage("Recording look", Color.white, 8, true);
-            recLook.CreateBool("Videos match the preview", Color.white, cfg.MatchPreview, v => cfg.MatchPreview = v);
-            recLook.CreateBool("Blurry + red when hurt", new Color(1f, 0.5f, 0.5f), cfg.HurtEffect, v => { cfg.HurtEffect = v; cfg.SaveMenuSettings(); });
-            var help = cam.CreatePage("How to use", Color.yellow, 8, true);
-            void Tip(string line, string more) => help.CreateFunction(line, Color.white, () => Notify(more, 4f));
-            Tip("Grab a handle (grip)", "Squeeze grip on either handle, like any item.");
-            Tip("Tap trigger = photo", "While holding the camera, tap that hand's trigger to take a photo.");
-            Tip("Hold trigger = record / stop", "Hold the trigger until the bar on the camera fills: recording starts. Do it again to stop.");
-            Tip("Let go = it floats", "Let go and it stays in the air where you left it.");
-            Tip("Saved to the Quest gallery", "Straight into the gallery, no file manager or permissions needed.");
-
-            var presets = root.CreatePage("Presets", Color.cyan, 8, true);
-            presets.CreateBool("Effects on", Color.green, cfg.Enabled, v => mod.SetEffectsEnabled(v));
-            presets.CreateFunction("Next preset", Color.white, () => mod.StepPreset(1));
-            var choose = presets.CreatePage("Choose preset", Color.white, 8, true);
-            _builtinPage = choose.CreatePage("Built-in", Color.white, 8, true);
-            _presetPage = choose.CreatePage("Yours + downloaded", Color.cyan, 8, true);
-            PresetEditorUi.Build(presets, mod, cfg);
-            _importPage = presets.CreatePage("ReShade imports", Color.cyan, 8, true);
-
-            // A problem in here must never cost you the rest of the menu (or the camera hookups that come after it).
-            if (mod.Beta) { try { MenuV2.Build(root, mod, cfg); } catch (Exception e) { Mod.Log.Warning("2.0 menu page failed: " + e); } }
-            if (mod.Beta)
-            {
-                // Beta features (Testers only): everything new from the roadmap, in one place to try out.
-                var beta = root.CreatePage("Beta features", new Color(0.45f, 0.9f, 1f), 8, true);
-                beta.CreateFunction("New in this beta: try them and tell us!", info, () => Notify("Slow-mo, camera timeline, helmet + shoulder cams, hurt/death effects, glowing Nullbodies and lamp shadows. Feedback in #public-feedback.", 6f));
-
-                beta.CreateBool("Camera can see the BoneMenu", Color.white, cfg.CameraSeesMenu, v =>
-                {
-                    cfg.CameraSeesMenu = v; cfg.SaveMenuSettings(); mod.RefreshCamera();
-                    Notify(v ? "The camera now shows BoneMenu and the game menus (wrist chat stays hidden)" : "Menus are hidden from the camera again", 3f);
-                });
-
-                // Wrist chat: your live chat floating over a wrist. Only you see it, never the stream or recordings.
-                var chat = beta.CreatePage("Wrist chat (livestream)", new Color(1f, 0.45f, 0.5f), 8, true);
-                chat.CreateBool("Show chat on wrist", Color.white, cfg.ChatOnWrist, v => { cfg.ChatOnWrist = v; cfg.SaveMenuSettings(); });
-                _chatLeft = chat.CreateFunction("Left wrist", cfg.ChatRightWrist ? Color.white : Color.green, () => { cfg.ChatRightWrist = false; cfg.SaveMenuSettings(); MarkChat(cfg); });
-                _chatRight = chat.CreateFunction("Right wrist", cfg.ChatRightWrist ? Color.green : Color.white, () => { cfg.ChatRightWrist = true; cfg.SaveMenuSettings(); MarkChat(cfg); });
-                chat.CreateInt("Lines shown", Color.white, cfg.ChatLines, 1, 2, 12, v => { cfg.ChatLines = v; cfg.SaveMenuSettings(); });
-                chat.CreateFunction("Status", Color.white, () => Notify("YouTube: " + ChatReader.YouTubeStatus + "  |  Twitch: " + ChatReader.TwitchStatus, 4f));
-                chat.CreateFunction("Reconnect", Color.white, () => { ChatReader.Restart(cfg.ChatTwitch, cfg.ChatYouTube); Notify("Reconnecting chat", 2f); });
-                chat.CreateFunction("How to set it up", info, () => { cfg.EnsureStreamSection(); Notify("In QuestShade.ini under [Stream]: ChatYouTube = your @handle (or the stream link), ChatTwitch = your channel name. Save, it reloads by itself.", 8f); });
-
-                var slow = beta.CreatePage("Slow-mo", Color.white, 8, true);
-                for (int i = 0; i < 4; i++) { int lvl = i; _slowBtns[i] = slow.CreateFunction(SlowMo.Names[i], i == 0 ? Color.green : Color.white, () => mod.SetSlowMo(lvl)); }
-                slow.CreateBool("Camera zooms in on NPCs / objects", Color.white, cfg.SlowMoZoom, v => { cfg.SlowMoZoom = v; cfg.SaveMenuSettings(); });
-                // Effects that fade in as the game slows down and fade back out as it speeds up (0 = off).
-                var sfx = slow.CreatePage("Slow-mo effects (fade in + out)", new Color(1f, 0.7f, 0.4f), 8, true);
-                sfx.CreateFunction("What's this?", info, () => Notify("These fade in slowly when slow-mo starts and fade out slowly when it ends. 0 = off. Saturation below 0 drains colour, above 0 boosts it.", 6f));
-                sfx.CreateFloat("Colour fringe", Color.white, cfg.SlowFxFringe, 0.1f, 0f, 1f, v => { cfg.SlowFxFringe = v; cfg.SaveMenuSettings(); });
-                sfx.CreateFloat("Saturation", Color.white, cfg.SlowFxSaturation, 0.1f, -1f, 1f, v => { cfg.SlowFxSaturation = v; cfg.SaveMenuSettings(); });
-                sfx.CreateFloat("Vignette (dark edges)", Color.white, cfg.SlowFxVignette, 0.1f, 0f, 1f, v => { cfg.SlowFxVignette = v; cfg.SaveMenuSettings(); });
-                sfx.CreateFloat("Film grain", Color.white, cfg.SlowFxGrain, 0.1f, 0f, 1f, v => { cfg.SlowFxGrain = v; cfg.SaveMenuSettings(); });
-
-                // Timeline: everything on one page, top to bottom in the order you use it.
-                var tl = beta.CreatePage("Timeline (needs the Timeline mod)", new Color(1f, 0.62f, 0.15f), 8, true);
-                tl.CreateFunction("How to use (press me)", info, () => Notify("1. Record your scene with the Timeline mod.  2. Show recorded people.  3. Move the Time slider to a moment and Add a shot.  4. Render: QuestShade films the whole clip with your shots and saves the video.", 10f));
-                _tlStatus = tl.CreateFunction("Status", Color.white, () => Notify(mod.TimelineLine, 3f));
-                tl.CreateFunction("Show recorded people", new Color(0.45f, 0.9f, 1f), () => mod.ShowTimelinePeople());
-                _tlPlay = tl.CreateFunction("Play preview", Color.green, () => mod.TimelinePlayPause());
-                _tlTime = tl.CreateFloat("Time (seconds)", Color.white, 0f, 0.5f, 0f, 600f, v => mod.ScrubTo(v));
-                tl.CreateFunction("Back 5 seconds", Color.white, () => mod.ScrubBy(-5f));
-                tl.CreateFunction("Forward 5 seconds", Color.white, () => mod.ScrubBy(5f));
-                var add = tl.CreatePage("Add a shot at this time", new Color(1f, 0.62f, 0.15f), 8, true);
-                add.CreateFunction("How shots work (press me)", info, () => Notify("A shot starts at the current time and lasts until the next one. Free cam shots in a row glide smoothly between their times.", 7f));
-                add.CreateFunction("Free cam (where your camera is now)", Director.KindColor[0], () => mod.DirectorAddShot(ShotKind.FreeCam));
-                add.CreateFunction("First person (the recorded you)", Director.KindColor[1], () => mod.DirectorAddShot(ShotKind.FirstPerson));
-                add.CreateFunction("Third person (behind the recorded you)", Director.KindColor[2], () => mod.DirectorAddShot(ShotKind.ThirdPerson));
-                add.CreateFunction("Chest cam (the recorded you)", Director.KindColor[3], () => mod.DirectorAddShot(ShotKind.Chest));
-                add.CreateFunction("Timeline mod's own camera", Director.KindColor[4], () => mod.DirectorAddShot(ShotKind.TimelineCam));
-                tl.CreateFunction("List my shots", Color.white, () => Notify(mod.ShotList, 6f));
-                tl.CreateFunction("Delete the shot at this time", new Color(1f, 0.5f, 0.5f), () => mod.DeleteShotHere());
-                tl.CreateFunction("Delete all shots", Color.yellow, () => mod.ClearShots());
-                _tlRender = tl.CreateFunction("RENDER the clip (saves a video)", Color.red, () => mod.TimelineRender());
-                var tls = tl.CreatePage("Timeline settings", Color.gray, 8, true);
-                tls.CreateBool("Preview shots while moving the time slider", Color.white, cfg.DirectorPreview, v => { cfg.DirectorPreview = v; });
-                tls.CreateBool("Follow the Timeline mod's own Play button", Color.white, cfg.TimelineFilm, v => { cfg.TimelineFilm = v; cfg.SaveMenuSettings(); });
-                tls.CreateBool("Record video when the Timeline mod plays", Color.white, cfg.TimelineAutoRecord, v => { cfg.TimelineAutoRecord = v; cfg.SaveMenuSettings(); });
-
-                // Camera move recorder: works anywhere, no Timeline mod needed.
-                var mv = beta.CreatePage("Camera move recorder", Color.white, 8, true);
-                mv.CreateFunction("How to use (press me)", info, () => Notify("Press Record move, move the camera around however you like, press it again to stop. Play move replays it exactly.", 6f));
-                _moveRecBtn = mv.CreateFunction("Record move", Color.red, () => mod.MoveRecord());
-                mv.CreateFunction("Play move", Color.cyan, () => mod.MovePlay(false));
-                mv.CreateFunction("Play move + record video", new Color(1f, 0.45f, 0.45f), () => mod.MovePlay(true));
-                mv.CreateFunction("Stop", Color.white, () => mod.TimelineStop());
-                mv.CreateFloat("Camera zoom (field of view)", Color.white, mod.LiveFov, 5f, 10f, 150f, v => mod.SetLiveFov(v));
-
-                var cams = beta.CreatePage("New camera styles", Color.white, 8, true);
-                _styleBtns[0] = cams.CreateFunction("Helmet cam (shows your helmet)", Color.white, () => { mod.SetCameraMode(CamMode.HelmetView); MarkStyles(CamMode.HelmetView); });
-                _styleBtns[1] = cams.CreateFunction("Shoulder bodycam", Color.white, () => { mod.SetCameraMode(CamMode.Shoulder); MarkStyles(CamMode.Shoulder); });
-                _styleBtns[2] = cams.CreateFunction("Gun cam (on the gun you hold)", Color.white, () => { mod.SetCameraMode(CamMode.Gun); MarkStyles(CamMode.Gun); });
-
-                beta.CreateBool("Hurt + death effects in headset", new Color(1f, 0.5f, 0.5f), cfg.HeadsetHurt, v => { cfg.HeadsetHurt = v; cfg.SaveMenuSettings(); });
-                beta.CreateBool("Glowing Nullbodies", new Color(0.75f, 0.45f, 1f), cfg.NullbodyGlow, v => { cfg.NullbodyGlow = v; cfg.SaveMenuSettings(); });
-                beta.CreateBool("Lamp shadows", new Color(1f, 0.85f, 0.5f), cfg.LampShadows, v => { cfg.LampShadows = v; cfg.SaveMenuSettings(); });
-            }
-            var look = root.CreatePage("Look", Color.white, 8, true);
-            look.CreateFunction("These apply on top of every preset", info, () => Notify("Presets set the colours. These are your own extras on top, whatever preset is on.", 4f));
-            var bloom = look.CreatePage("Bloom + blur", Color.white, 8, true);
-            bloom.CreateBool("On every preset", Color.green, cfg.BloomDofAll, v => { cfg.BloomDofAll = v; mod.ReapplyEffects(); });
-            bloom.CreateFloat("Bloom strength", Color.white, cfg.BloomStrength, 0.25f, 0f, 4f, v => { cfg.BloomStrength = v; mod.ReapplyEffects(); });
-            bloom.CreateFloat("Blur strength", Color.white, cfg.BlurStrength, 0.25f, 0f, 3f, v => { cfg.BlurStrength = v; mod.ReapplyEffects(); });
-            bloom.CreateBool("Bloom in your headset", Color.white, cfg.HeadsetBloom, v => { cfg.HeadsetBloom = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
-            bloom.CreateBool("On photos + video", Color.white, cfg.BloomDofCapture, v => { cfg.BloomDofCapture = v; mod.ReapplyEffects(); });
-            bloom.CreateBool("On the camera preview", Color.white, cfg.BloomDofPreview, v => { cfg.BloomDofPreview = v; mod.ReapplyEffects(); });
-            var eye = look.CreatePage("Eye adaptation", Color.white, 8, true);
-            eye.CreateFunction("What's this?", info, () => Notify("Walk into a dark room: it starts dark, then your eyes adjust and it brightens. Walk back out: it's blinding for a moment, then settles.", 5f));
-            eye.CreateBool("Eye adaptation", Color.green, cfg.EyeAdapt, v => { cfg.EyeAdapt = v; mod.ReapplyEffects(); });
-            eye.CreateFloat("How much", Color.white, cfg.EyeAdaptStrength, 0.1f, 0f, 1.5f, v => { cfg.EyeAdaptStrength = v; mod.ReapplyEffects(); });
-            eye.CreateFloat("How fast", Color.white, cfg.EyeAdaptSpeed, 0.25f, 0.25f, 3f, v => cfg.EyeAdaptSpeed = v);
-            var dark = look.CreatePage("Dark maps", Color.white, 8, true);
-            dark.CreateFunction("What's this?", info, () => Notify("On very dark maps, lifts the shadows a bit so you can still see.", 4f));
-            dark.CreateFloat("Lift shadows", Color.white, cfg.DarkMaps, 0.1f, 0f, 1f, v => { cfg.DarkMaps = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
-
-            var lit = root.CreatePage("Lighting", new Color(1f, 0.85f, 0.5f), 8, true);
-            var shadow = lit.CreatePage("Body shadow", Color.white, 8, true);
-            shadow.CreateBool("Body shadow", Color.white, cfg.Shadows, v => { cfg.Shadows = v; cfg.SaveMenuSettings(); if (v) Shadows.Retry(); });
-            shadow.CreateFloat("Shadow darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; cfg.SaveMenuSettings(); });
-            var torch = lit.CreatePage("Flashlights", Color.white, 8, true);
-            torch.CreateBool("Flashlight beams (light rays)", Color.white, cfg.FlashlightBeams, v => { cfg.FlashlightBeams = v; cfg.SaveMenuSettings(); });
-            torch.CreateBool("Real lights (light up what they hit)", Color.white, cfg.RealLights, v => { cfg.RealLights = v; cfg.SaveMenuSettings(); Lighting.Reapply(); });
-            torch.CreateFloat("Flashlight boost", Color.white, cfg.FlashlightBoost, 0.25f, 0f, 2f, v => { cfg.FlashlightBoost = v; cfg.SaveMenuSettings(); });
-            var surf = lit.CreatePage("Surfaces", Color.white, 8, true);
-            surf.CreateFunction("What's this?", info, () => Notify("Takes the plastic-looking shine off surfaces.", 4f));
-            surf.CreateFloat("Less shine", Color.white, cfg.LessShine, 0.1f, 0f, 1f, v => { cfg.LessShine = v; cfg.SaveMenuSettings(); Lighting.Reapply(); });
-            var mb = lit.CreatePage("Motion blur", Color.white, 8, true);
-            mb.CreateFunction("Camera only", info, () => Notify("Only the camera sees this - preview, photos and video. Your headset view is never blurred.", 5f));
-            mb.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
-            mb.CreateFloat("Blur strength", Color.white, cfg.MotionBlurStrength, 0.05f, 0f, 1f, v => { cfg.MotionBlurStrength = v; cfg.SaveMenuSettings(); });
-
-            var extra = root.CreatePage("More", Color.gray, 8, true);
-            extra.CreateFunction("Join the QuestShade Discord", new Color(0.35f, 0.4f, 0.95f), () => mod.OpenDiscord());
-            extra.CreateFunction("Save settings to ini", Color.yellow, () => { cfg.SaveMenuSettings(); Notify("Settings saved to QuestShade.ini"); });
-            RefreshPresets(cfg);
-            _root = root;
-            MenuSkin.Install(root, cfg);
-        }
-
-        private static Page _root;
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void SpawnCrate(string barcode, Vector3 pos, Quaternion rot, Action<GameObject> done)
             => BoneLib.HelperMethods.SpawnCrate(barcode, pos, rot, Vector3.one, false, done);
@@ -794,6 +584,35 @@ namespace QuestShade
             return false;
         }
 
+        // The part of the open menu that really has something on it (its canvas can be much bigger).
+        private static Transform _panelT; private static Rect _panelR; private static float _panelAt;
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static (Transform, Rect)? MenuPanel()
+        {
+            if (!_menuOpen) { _panelT = null; _panelAt = 0f; return null; }
+            if (Time.unscaledTime >= _panelAt)
+            {
+                _panelAt = Time.unscaledTime + 0.25f; _panelT = null;
+                foreach (var (cv, go, tr, name) in _menuCanvases)
+                {
+                    if (name != LastMenu || cv == null || go == null || !go.activeInHierarchy || !cv.enabled) continue;
+                    float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                    foreach (var g in tr.GetComponentsInChildren<UnityEngine.UI.Graphic>(false))
+                    {
+                        if (g == null || !g.enabled || g.color.a < 0.05f) continue;
+                        var rt = g.rectTransform; var r = rt.rect; if (r.width <= 0f || r.height <= 0f) continue;
+                        for (int i = 0; i < 4; i++)
+                        {
+                            var p = tr.InverseTransformPoint(rt.TransformPoint(new Vector3((i & 1) == 0 ? r.xMin : r.xMax, (i & 2) == 0 ? r.yMin : r.yMax, 0f)));
+                            x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x); y0 = Mathf.Min(y0, p.y); y1 = Mathf.Max(y1, p.y);
+                        }
+                    }
+                    if (x1 > x0 && y1 > y0) { _panelT = tr; _panelR = new Rect(x0, y0, x1 - x0, y1 - y0); break; }
+                }
+            }
+            return _panelT != null ? (_panelT, _panelR) : ((Transform, Rect)?)null;
+        }
+
         private const int UiLayer = 5;
         private static float _menuLayerAt;
         private static int _menuLayerRig, _menuLayerPasses;
@@ -933,7 +752,7 @@ namespace QuestShade
         }
 
         // Beta page highlights: the active slow-mo level and camera style are shown in green; the record button says what it does.
-        private static readonly FunctionElement[] _slowBtns = new FunctionElement[4], _styleBtns = new FunctionElement[3];
+        private static readonly FunctionElement[] _slowBtns = new FunctionElement[4], _styleBtns = new FunctionElement[10];
         private static FunctionElement _moveRecBtn;
         // Timeline page: live status, play / render labels and the time slider following the playhead.
         private static FunctionElement _tlStatus, _tlPlay, _tlRender;
@@ -980,9 +799,7 @@ namespace QuestShade
         private static void MarkStyles(CamMode mode)
         {
             _markedMode = mode;
-            if (_styleBtns[0] != null) _styleBtns[0].ElementColor = mode == CamMode.HelmetView ? Color.green : Color.white;
-            if (_styleBtns[1] != null) _styleBtns[1].ElementColor = mode == CamMode.Shoulder ? Color.green : Color.white;
-            if (_styleBtns[2] != null) _styleBtns[2].ElementColor = mode == CamMode.Gun ? Color.green : Color.white;
+            for (int i = 0; i < _styleBtns.Length; i++) if (_styleBtns[i] != null) _styleBtns[i].ElementColor = i == (int)mode ? Color.green : Color.white;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

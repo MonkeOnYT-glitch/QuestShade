@@ -54,13 +54,27 @@ namespace QuestShade
         private void BeginHQ(bool depth)
         {
             if (Fx != null) Fx.PhotoHQ = true;
-            _camData.requiresDepthTexture = depth;
+            _camData.requiresDepthTexture = depth || KeepDepth;
         }
 
         private void EndHQ()
         {
             if (Fx != null) Fx.PhotoHQ = false;
-            if (_camData != null) _camData.requiresDepthTexture = false;
+            if (_camData != null) _camData.requiresDepthTexture = KeepDepth;
+        }
+        // Shadows, clouds and wet floors need the camera's depth too. Switching it off and on again here left them reading the
+        // headset's depth for a frame: one of the ways the camera's screen glitched.
+        private static bool KeepDepth => WorldFx.Active || ShadowMap.NeedsLensDepth;
+
+        // For Panels: every screen of ours that can be in front of your eyes.
+        private MeshRenderer _modelScreenR;
+        public void AddScreens(System.Collections.Generic.List<MeshRenderer> l)
+        {
+            if (!Open || Hidden) return;
+            if (_modelScreen != null) { if (_modelScreenR == null) _modelScreenR = _modelScreen.GetComponent<MeshRenderer>(); if (_modelScreenR != null) l.Add(_modelScreenR); }
+            else if (_screenR != null) l.Add(_screenR);
+            if (_hoverR != null) l.Add(_hoverR);
+            if (_wristShown && _wristR != null) l.Add(_wristR);
         }
 
         private GameObject _device, _lensGo, _screen, _bezel;
@@ -268,7 +282,7 @@ namespace QuestShade
                 {
                     if (t.name == "QS_HandleL") _modelHandleL = _device.transform.InverseTransformPoint(t.position);
                     if (t.name == "QS_Lens") _modelLens = t;
-                    else if (t.name == "QS_Screen") _modelScreen = t;
+                    else if (t.name == "QS_Screen") { _modelScreen = t; _modelScreenR = null; }
                 }
                 bool first = true;
                 foreach (var r in _model.GetComponentsInChildren<MeshRenderer>(true))

@@ -6,7 +6,7 @@ using UnityEngine;
 #if QS_SHADOW_DEBUG
 [assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.1-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.0", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.1", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -62,6 +62,7 @@ namespace QuestShade
             _boneLib = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "BoneLib");
             if (_boneLib)
             {
+                Panels.Screens = l => _cam.AddScreens(l); Panels.Menu = BoneMenuUi.MenuPanel;
                 try { BoneMenuUi.Build(this, _cfg); _cam.ChestProvider = BoneMenuUi.Chest; Focus.PlayerRoot = BoneMenuUi.PlayerRoot; _cam.HideHead = BoneMenuUi.HideHead; _cam.RestoreHead = BoneMenuUi.RestoreHead; _cam.UiLayerMask = BoneMenuUi.UiLayerMask; _cam.ActorPose = BoneMenuUi.ActorPose; _cam.HideHeadOf = BoneMenuUi.HideHeadOf; _cam.HeadToLayer = BoneMenuUi.HeadToLayer; Effects.LensHide = BoneMenuUi.LensHide; _cam.HeadRestore = BoneMenuUi.RestoreHeadLayer; _cam.OwnBodyToLayer = BoneMenuUi.OwnBodyToLayer;
                     _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; _cam.GunMuzzle = BoneMenuUi.GunMuzzle; _cam.OwnRoot = BoneMenuUi.PlayerRoot; Shadows.OtherPlayer = BoneMenuUi.RigOf; FlashBeams.HeadsetLayer = () => _cam.LensHiddenLayer; FlashBeams.LensLayer = () => _cam.LensOnlyLayer; NullGlow.HeadsetLayer = () => _cam.LensHiddenLayer; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.PlayerDying = () => _dyingNow; NullGlow.LensLayer = () => _cam.LensOnlyLayer; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
                 catch (Exception e) { _boneLib = false; Log.Warning("BoneLib found but menu failed (gestures still work): " + e.Message); }
@@ -82,7 +83,7 @@ namespace QuestShade
             Flashlights.Reset();
             Lighting.OnLevel();
             Shadows.OnLevel();
-            NullGlow.OnLevel(); WristChat.OnLevel(); WorldFx.OnLevel(); SelfHide.OnLevel(); Blood.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
+            NullGlow.OnLevel(); WristChat.OnLevel(); WorldFx.OnLevel(); SelfHide.OnLevel(); Blood.OnLevel(); Panels.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
             Director.Clear(); _tlManual = _tlRender = false;
             SlowMo.OnLevel();
             _fx.ResetCalibration();
@@ -493,27 +494,10 @@ namespace QuestShade
         }
 
         // ---------- Livestream ----------
-        // Beta features show for Testers: people running the test-builds updater, or with [Beta] Enabled = true.
         private float _slowFx;
-        internal static bool BetaOn; // beta-only features check this (beta build, test-builds updater, or [Beta] Enabled = true)
-        private static bool? _testUpdater;
-        internal bool Beta
-        {
-            get
-            {
-#if QS_BETA
-                return true; // beta build (pre-release)
-#endif
-                if (_cfg != null && _cfg.BetaOverride) return true;
-                if (_testUpdater == null)
-                {
-                    _testUpdater = false;
-                    try { foreach (var m in MelonBase.RegisteredMelons) if (m?.Info?.Name != null && m.Info.Name.Contains("(test builds)")) { _testUpdater = true; break; } } catch { }
-                    Log.Msg(_testUpdater == true ? "Beta features on (test-builds updater found)" : "Beta features off");
-                }
-                return _testUpdater == true;
-            }
-        }
+        // New features that aren't ready for everyone check this. Everything up to 2.0 is out, so it is on.
+        internal static bool BetaOn = true;
+        internal bool Beta => true;
 
         // A stream kept connected while a level loads (the encoders restart once the new level is up).
         private RtmpClient _parked;

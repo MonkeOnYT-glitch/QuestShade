@@ -79,20 +79,23 @@ half3 QSStack(float2 uv, float2 pixelPos)
     }
     float2 suv = DistortUV(uv);
 
-    half3 col;
+    half3 col, baseC, mainC;
     UNITY_BRANCH if (_QS_CA.x > 0)
     {
         float2 d = (suv - 0.5) * _QS_CA.x * 0.02;
-        half3 baseC = QS_FETCH(suv);
-        half3 mainC = QS_FETCH_MAIN_FROM(baseC, suv);
-        col = half3(QS_FETCH(suv - d).r, baseC.g, QS_FETCH(suv + d).b) + (mainC - baseC);
+        baseC = QS_FETCH(suv);
+        mainC = QS_FETCH_MAIN_FROM(baseC, suv);
+        col = max(half3(QS_FETCH(suv - d).r, baseC.g, QS_FETCH(suv + d).b) + (mainC - baseC), 0);
     }
-    else col = QS_FETCH_MAIN_FROM(QS_FETCH(suv), suv);
+    else { baseC = QS_FETCH(suv); mainC = QS_FETCH_MAIN_FROM(baseC, suv); col = mainC; }
+    // Shadows, puddles and clouds are in mainC but not in the raw picture. Neighbouring pixels read below are raw, so bring them in
+    // line first: without this, sharpening took every shadow for an edge and crushed it to black.
+    half3 rel = min((mainC + 0.004) / (baseC + 0.004), 4);
 
     UNITY_BRANCH if (_QS_Overlay.x > 1.5 && _QS_Overlay.x < 2.5) // concussed: double vision
     {
         float2 o = float2(sin(t * 0.9), cos(t * 0.7) * 0.5) * (_QS_Overlay.z > 0.5 ? 0.006 : 0.011) * _QS_Overlay.y * smoothstep(0.02, 0.3, length(OvC(uv)));
-        col = lerp(col, (QS_FETCH(suv + o) + QS_FETCH(suv - o)) * 0.5, 0.55 * _QS_Overlay.y);
+        col = lerp(col, (QS_FETCH(suv + o) + QS_FETCH(suv - o)) * 0.5 * rel, 0.55 * _QS_Overlay.y);
     }
 
     // _QS_Hurt: x = hurt amount, y = death fade, z = 1 skips the hurt blur (headset: blur in VR makes people sick).
@@ -103,7 +106,7 @@ half3 QSStack(float2 uv, float2 pixelPos)
         [unroll] for (int hi = 0; hi < 8; hi++)
         {
             float a = hi * 0.785398;
-            acc += QS_FETCH(suv + float2(cos(a), sin(a) * 1.7) * r);
+            acc += QS_FETCH(suv + float2(cos(a), sin(a) * 1.7) * r) * rel;
         }
         col = acc / 9.0;
     }
@@ -111,8 +114,8 @@ half3 QSStack(float2 uv, float2 pixelPos)
     UNITY_BRANCH if (_QS_Sharpen.x > 0)
     {
         float2 px = _QS_SrcTexel.xy;
-        half3 n = QS_FETCH(suv + float2(0, px.y)), s = QS_FETCH(suv - float2(0, px.y));
-        half3 e = QS_FETCH(suv + float2(px.x, 0)), w = QS_FETCH(suv - float2(px.x, 0));
+        half3 n = QS_FETCH(suv + float2(0, px.y)) * rel, s = QS_FETCH(suv - float2(0, px.y)) * rel;
+        half3 e = QS_FETCH(suv + float2(px.x, 0)) * rel, w = QS_FETCH(suv - float2(px.x, 0)) * rel;
         half3 mn = min(col, min(min(n, s), min(e, w)));
         half3 mx = max(col, max(max(n, s), max(e, w)));
         half3 amp = saturate(min(mn, 2.0 - mx) / max(mx, 1e-4));

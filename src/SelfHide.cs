@@ -18,11 +18,14 @@ namespace QuestShade
         {
             if (!want) { if (_on) { Set(false); _list.Clear(); _on = false; } return; }
             _on = true;
+            // Visible again as soon as a new frame starts, so the game keeps animating it. (Left hidden until the next camera drew, the
+            // body froze and flickered on the in-game camera.)
+            Set(false);
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 1f;
             try
             {
-                Set(false); _list.Clear();
+                _list.Clear();
                 Collect();
                 if (_list.Count != _last) { _last = _list.Count; Mod.Log.Msg($"Hide my body: {_last} parts hidden in the headset"); }
             }

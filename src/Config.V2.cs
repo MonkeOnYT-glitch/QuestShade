@@ -21,7 +21,7 @@ namespace QuestShade
         public float OverlayStrength = 0.7f;
         // World
         public float Wet = 0f, Reflections = 1f, Clouds = 0f, CloudSpeed = 1f;
-        public bool SoftShadows, PlayerShadows = true;
+        public bool SmoothShadows = true, PlayerShadows = true;
         public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow = 0f; public string BloodTexture = "";
         // Menu
         public bool FineSliders, MenuSkin = true; public PerfMode Perf = PerfMode.Custom;
@@ -55,7 +55,7 @@ namespace QuestShade
             HideSelf = ini.Bool("General", "HideOwnBody", false);
             HeadsetBlur = Mathf.Clamp01(ini.Float("General", "HeadsetMotionBlur", 0f));
             HeadsetDirt = Mathf.Clamp(ini.Float("General", "HeadsetLensDirt", 0f), 0f, 2f);
-            HeadsetZoom = Mathf.Clamp(ini.Float("General", "HeadsetZoom", 1f), 1f, 3f);
+            HeadsetZoom = Mathf.Clamp(ini.Float("General", "HeadsetZoom", 1f), 1f, 3.3f);
             OverlayHeadset = Enum.TryParse<Overlay>(ini.Str("General", "OverlayHeadset", "Off"), true, out var oh) ? oh : Overlay.Off;
             OverlayCamera = Enum.TryParse<Overlay>(ini.Str("General", "OverlayCamera", "Off"), true, out var oc) ? oc : Overlay.Off;
             OverlayStrength = Mathf.Clamp01(ini.Float("General", "OverlayStrength", 0.7f));
@@ -63,7 +63,7 @@ namespace QuestShade
             Reflections = Mathf.Clamp(ini.Float("Lighting", "Reflections", 1f), 0f, 3f);
             Clouds = Mathf.Clamp01(ini.Float("Lighting", "Clouds", 0f));
             CloudSpeed = Mathf.Clamp(ini.Float("Lighting", "CloudSpeed", 1f), 0f, 5f);
-            SoftShadows = ini.Bool("Lighting", "SoftShadows", false);
+            SmoothShadows = ini.Bool("Lighting", "SmoothShadows", true);
             PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true);
             BloodOn = ini.Bool("Blood", "Enabled", false);
             if (ColorUtility.TryParseHtmlString((ini.Str("Blood", "Color", "#26E6FF") ?? "").Trim(), out var bc)) BloodColor = bc;
@@ -90,7 +90,7 @@ namespace QuestShade
             SetKey("General", "OverlayStrength", F(OverlayStrength));
             SetKey("Lighting", "WetFloors", F(Wet)); SetKey("Lighting", "Reflections", F(Reflections));
             SetKey("Lighting", "Clouds", F(Clouds)); SetKey("Lighting", "CloudSpeed", F(CloudSpeed));
-            SetKey("Lighting", "SoftShadows", B(SoftShadows)); SetKey("Lighting", "PlayerShadows", B(PlayerShadows));
+            SetKey("Lighting", "SmoothShadows", B(SmoothShadows)); SetKey("Lighting", "PlayerShadows", B(PlayerShadows));
             SetKey("Blood", "Enabled", B(BloodOn)); SetKey("Blood", "Color", Hex(BloodColor));
             SetKey("Blood", "Glow", F(BloodGlow)); SetKey("Blood", "Texture", BloodTexture);
             SetKey("General", "FineSliders", B(FineSliders)); SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
@@ -110,7 +110,7 @@ namespace QuestShade
             HeadsetBlur = 0f; HeadsetDof = false;
             RealLights = !max; FlashlightBeams = !max;
             FlashlightWorldShadows = !max; LampShadows = !max; NullbodyGlow = !max;
-            SoftShadows = best; PlayerShadows = !max;
+            SmoothShadows = !max; PlayerShadows = !max;
             ShadowMapRes = max ? 1024 : 2048;
             if (max) { Wet = 0f; Clouds = 0f; OverlayHeadset = Overlay.Off; }
             SetKey("Lighting", "ShadowMapRes", ShadowMapRes.ToString());

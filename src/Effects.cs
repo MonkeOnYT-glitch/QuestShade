@@ -95,12 +95,12 @@ namespace QuestShade
         private void SetLive(Config cfg, Ini p)
         {
             bool live = cfg.HeadsetBloom && _bloomIntensity > 0f;
-            _liveDof = cfg.HeadsetDof && Mod.BetaOn && _dofStrength > 0f;
+            _liveDof = cfg.HeadsetDof && _dofMaxBlur >= 0.5f; // the switch is enough: the preset doesn't need blur of its own
             _matMono.SetVector(ID.Live, Vector4.zero);
             _matMono.SetVector(ID.LiveFlare, Vector4.zero);
             if (!live && !_liveDof) { _mat.SetVector(ID.Live, Vector4.zero); _mat.SetVector(ID.LiveFlare, Vector4.zero); return; }
             int eyeH = XRSettings.enabled && XRSettings.eyeTextureHeight > 0 ? XRSettings.eyeTextureHeight : (_cam != null ? _cam.pixelHeight : 1080);
-            float blur = Mathf.Min(_dofMaxBlur, 14f) * eyeH / 1080f;
+            float blur = Mathf.Min(_dofMaxBlur * 0.4f, 8f) * eyeH / 1080f; // gentle: a wide blur right in front of your eyes is hard to look at
             _mat.SetVector(ID.Live, new Vector4(live ? Level(_bloomIntensity) * 0.85f * _calInt : 0f, _liveDof ? 1f : 0f, blur, _dofBokeh));
             float flare = 0f; // headset lens flare off (stacked ghost reflections on the bloom); photos/video keep theirs
             _mat.SetVector(ID.LiveFlare, new Vector4(flare * 0.45f * _calInt, Mathf.Clamp(p.Float("LensFlare", "Spacing", 0.35f), 0.1f, 0.8f),
@@ -169,8 +169,7 @@ namespace QuestShade
                     _post.SetVector(ID.DofPx, new Vector4(_dofMaxBlur * h / 1080f * MotionScale, _dofBokeh, light ? 20 : 0, 0));
                     dof = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
                     Graphics.Blit(raw, dof, _post, 0);
-                    if (light) src = dof;
-                    else
+                    // The second pass smooths the first one out. The camera's screen used to skip it and came out grainy.
                     {
                         dof2 = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
                         Graphics.Blit(dof, dof2, _post, 5);
@@ -248,7 +247,7 @@ namespace QuestShade
             }
         }
 
-        private Vector4 _dofV; private bool _autoFocus; private float _headFocus = -1f;
+        private Vector4 _dofV; private bool _autoFocus; private float _headFocus = -1f, _headFocusTo, _headFocusIn;
         public bool AutoFocus => _autoFocus && _dofStrength > 0f;
         private RenderTexture _calRT;
         private AsyncGPUReadbackRequest _calReq;
@@ -327,9 +326,21 @@ namespace QuestShade
 
         public void TickHeadsetFocus(float dt)
         {
-            if (!_liveDof || !AutoFocus || _cam == null || _mat == null) return;
-            _headFocus = Focus.Smooth(_headFocus, Focus.Raycast(_cam.transform.position, _cam.transform.forward, -1, null, _headFocus), dt);
-            var v = _dofV; v.y = _headFocus; _mat.SetVector(ID.Dof, v);
+            if (!_liveDof || _cam == null || _mat == null) return;
+            if (_autoFocus)
+            {
+                _headFocusIn -= dt;
+                if (_headFocusIn <= 0f || _headFocus <= 0f)
+                {
+                    _headFocusIn = 0.1f;
+                    // Never closer than this: looking at your hands or a menu must not turn the whole room to mush.
+                    _headFocusTo = Mathf.Max(1.5f, Focus.Raycast(_cam.transform.position, _cam.transform.forward, -1, null, _headFocus));
+                }
+                _headFocus = Focus.Smooth(_headFocus, _headFocusTo, dt);
+            }
+            var v = _dofV; if (_autoFocus) v.y = _headFocus;
+            v.x = Perf.Level >= 2 ? 0f : v.x > 0f ? Mathf.Min(v.x, 1f) : 1f;
+            _mat.SetVector(ID.Dof, v);
         }
 
         private void RebuildHQ(Ini p)
@@ -437,8 +448,8 @@ namespace QuestShade
         {
             if (cam == null) return;
             bool head = _cam != null && cam.Pointer == _cam.Pointer, lens = !head && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer;
-            SelfHide.BeginCamera(head);
-            if (WorldFx.Active && (head || lens)) ShadowMap.Matrices(cam, lens, _cfg);
+            SelfHide.BeginCamera(head); Blood.BeginCamera(head); Panels.BeginCamera(head);
+            if ((WorldFx.Active && (head || lens)) || (head && _liveDof)) ShadowMap.Matrices(cam, lens, _cfg);
             WorldFx.BeginCamera(cam, head, lens, _mat);
         }
 
@@ -876,7 +887,6 @@ BokehIntensity = 0.3
 
             float dirt = beta ? cfg.HeadsetDirt : 0f;
             _mat.SetVector(ID.LiveDirt, new Vector4(dirt, 0, 0, 0));
-            if (dirt > 0f) _mat.SetTexture(ID.DirtTex, DirtTexture());
             _matMono.SetVector(ID.LiveDirt, Vector4.zero);
             _matMono.SetVector(WorldFx.ZoomId, Vector4.zero); // it was copied from the headset's
 

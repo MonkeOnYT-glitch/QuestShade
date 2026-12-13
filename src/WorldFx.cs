@@ -119,7 +119,7 @@ namespace QuestShade
         {
             if (!head && !lens) { if (Active) Shader.SetGlobalVector(MB, Vector4.zero); return; }
             bool stereo = head && cam.stereoEnabled;
-            if (head && _cfg != null && headMat != null && (_blur > 0.01f || _cfg.HeadsetZoom > 1.01f || _cfg.OverlayHeadset != Overlay.Off))
+            if (head && _cfg != null && headMat != null && (_blur > 0.01f || _cfg.HeadsetZoom > 1.01f || _cfg.HeadsetDirt > 0.01f || _cfg.OverlayHeadset != Overlay.Off))
             {
                 var l = Ahead(stereo ? cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left) : cam.projectionMatrix);
                 var r = stereo ? Ahead(cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right)) : l;

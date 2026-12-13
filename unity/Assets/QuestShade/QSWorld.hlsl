@@ -138,25 +138,71 @@ half3 QSUnderwater(half3 c, float3 w, float3 nrm, float3 dir, float dist, bool s
     return c * through + water * (1 - through);
 }
 
-half3 QSWorldFx(half3 c, float2 uv)
+// ---- What is at this pixel. Worked out once and shared by shadows, wet floors, clouds and headset blur.
+struct QSGeo
 {
-    UNITY_BRANCH if (_QS_NoWorld > 0.5 || (_QS_MB.x <= 0 && _QS_Wet.x <= 0 && _QS_Cloud.x <= 0 && _QS_Under <= 0)) return c;
+    float3 w, wn, dir, nrm; // world position, the same pixel on the near plane, view ray, surface direction
+    float dist, edge;       // metres away; how broken the surface is here (big = the rim of something)
+    half panel;             // 1 = a menu or the camera's screen is in front: hands off
+    bool sky;
+};
+// Menus and the in-game camera's screen don't write scene depth, so effects meant for whatever is behind them were drawn over them.
+// The mod sends their rectangles (world -> -1..1 on the panel, z along its normal). Headset only.
+float4x4 _QS_Panel0, _QS_Panel1, _QS_Panel2;
+float4 _QS_Panels; // xyz: each one on?
+half QSPanelHit(float4x4 m, float on, float3 o, float3 dir, float dist)
+{
+    if (on < 0.5) return 0;
+    float3 a = mul(m, float4(o, 1)).xyz, b = mul((float3x3)m, dir);
+    if (abs(b.z) < 1e-5) return 0;
+    float t = -a.z / b.z;
+    if (t <= 0 || t > dist + 0.03) return 0; // behind you, or something stands in front of it
+    float2 p = abs(a.xy + b.xy * t);
+    return saturate((1.02 - max(p.x, p.y)) * 40);
+}
+
+// Needs screen derivatives: call before any per-pixel branch.
+QSGeo QSGetGeo(float2 uv)
+{
+    QSGeo g;
+    float2 px = max(float2(abs(ddx(uv.x)) + abs(ddy(uv.x)), abs(ddx(uv.y)) + abs(ddy(uv.y))), _QS_SrcTexel.xy);
     float raw = SampleSceneDepth(uv);
-    float3 w = QSWorldFromDepth(uv, raw);
+    g.w = QSWorldFromDepth(uv, raw);
 #if UNITY_REVERSED_Z
-    float3 wn = QSWorldFromDepth(uv, 1);
+    g.wn = QSWorldFromDepth(uv, 1);
 #else
-    float3 wn = QSWorldFromDepth(uv, 0);
+    g.wn = QSWorldFromDepth(uv, 0);
 #endif
-    float3 nrm = normalize(cross(ddy(w), ddx(w)) + 1e-9);
-    nrm = dot(nrm, wn - w) < 0 ? -nrm : nrm;
-    float3 v = w - wn;
-    float dist = max(length(v), 1e-4);
-    float edgeJump = fwidth(dist) / dist; // big = the edge of something, where the surface direction is garbage
-    float3 dir = v / dist;
+    float3 v = g.w - g.wn;
+    g.dist = max(length(v), 1e-4);
+    g.dir = v / g.dist;
+    g.sky = Linear01Depth(raw, _ZBufferParams) > 0.995;
+    // Surface direction from the neighbours that belong to the same surface. (Plain screen derivatives mix both sides of every
+    // outline and come in 2x2 blocks: that was the jagged, dirty rim on shadows.)
+    float2 ux = float2(px.x, 0), uy = float2(0, px.y);
+    float rl = SampleSceneDepth(uv - ux), rr = SampleSceneDepth(uv + ux), rd = SampleSceneDepth(uv - uy), ru = SampleSceneDepth(uv + uy);
+    float d0 = LinearEyeDepth(raw, _ZBufferParams);
+    float4 dd = abs(LinearEyeDepth(float4(rl, rr, rd, ru), _ZBufferParams) - d0);
+    float3 hx = dd.y < dd.x ? QSWorldFromDepth(uv + ux, rr) - g.w : g.w - QSWorldFromDepth(uv - ux, rl);
+    float3 hy = dd.w < dd.z ? QSWorldFromDepth(uv + uy, ru) - g.w : g.w - QSWorldFromDepth(uv - uy, rd);
+    float3 n = cross(hy, hx);
+    g.nrm = n / max(length(n), 1e-12);
+    g.nrm = dot(g.nrm, g.dir) > 0 ? -g.nrm : g.nrm; // towards you
+    g.edge = max(min(dd.x, dd.y), min(dd.z, dd.w)) / max(d0, 1e-3);
+    g.panel = max(QSPanelHit(_QS_Panel0, _QS_Panels.x, g.wn, g.dir, g.dist), max(QSPanelHit(_QS_Panel1, _QS_Panels.y, g.wn, g.dir, g.dist), QSPanelHit(_QS_Panel2, _QS_Panels.z, g.wn, g.dir, g.dist)));
+    return g;
+}
+
+bool QSWorldOn() { return _QS_NoWorld < 0.5 && (_QS_MB.x > 0 || _QS_Wet.x > 0 || _QS_Cloud.x > 0 || _QS_Under > 0); }
+
+half3 QSWorldFx(half3 c, float2 uv, QSGeo g)
+{
+    UNITY_BRANCH if (!QSWorldOn()) return c;
+    if (g.panel > 0.99) return c;
+    half3 was = c;
+    float3 w = g.w, nrm = g.nrm, dir = g.dir; float dist = g.dist, edgeJump = g.edge; bool sky = g.sky;
     // Which way up this pass is depends on the camera: send a known point there and back, and flip if it comes out mirrored.
     qsFlipY = QSClipUV(QSClip(QSWorldFromDepth(float2(0.5, 0.95), 0.2))).y < 0.5 ? 1 : 0;
-    bool sky = Linear01Depth(raw, _ZBufferParams) > 0.995;
 
     UNITY_BRANCH if (_QS_MB.x > 0)
     {
@@ -180,6 +226,6 @@ half3 QSWorldFx(half3 c, float2 uv)
     UNITY_BRANCH if (_QS_Wet.x > 0 && !sky) c = QSWetFloor(c, uv, w, dir, nrm, dist, edgeJump);
     UNITY_BRANCH if (_QS_Cloud.x > 0 && sky) c = QSClouds(c, uv, dir);
     UNITY_BRANCH if (_QS_Under > 0) c = QSUnderwater(c, w, nrm, dir, dist, sky);
-    return c;
+    return lerp(c, was, g.panel);
 }
 #endif

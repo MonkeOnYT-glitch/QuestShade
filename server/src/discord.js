@@ -22,6 +22,7 @@ export async function discordTick(env) {
   try { await testPings(env); } catch (e) { console.log("test pings: " + e); }
   try { await announcePings(env); } catch (e) { console.log("announcement pings: " + e); }
   try { await testerRole(env); } catch (e) { console.log("tester role: " + e); }
+  try { await offTopicPings(env); } catch (e) { console.log("off-topic pings: " + e); }
   try { await tickets(env); } catch (e) { console.log("tickets: " + e); }
   try { await roadmap(env); } catch (e) { console.log("roadmap: " + e); }
   try { await collectSuggestions(env); } catch (e) { console.log("suggestions: " + e); }
@@ -132,28 +133,29 @@ async function liftOldTimeouts(env) {
 
 const ROADMAP = [
   "🗺️ **QuestShade roadmap**",
-  "What's planned next. Order can change, and ideas from <#" + SUGGEST + "> with the most 👍 move up.",
+  "**2.0 is out!** It was the last big update. From here it's fixes, polish and smaller things, and ideas from <#" + SUGGEST + "> with the most 👍 come first.",
   "",
   "**🔨 Working on now**",
+  "• Fixing whatever you find in 2.0 (post bugs in <#1570263463937319022>)",
   "• More ReShade shaders converting 1:1",
   "",
-  "**📅 Planned**",
-  "• 🎞️ **Timeline support**: line up camera moves and shots over time, then play them back for smooth cinematic clips",
-  "• 💡 Shadows from lamps and other map lights (sun and flashlights are done)",
-  "• 🐢 Slow-mo modes (a little, more, full) with cinematic auto zoom",
-  "• 🩸 PCVR-style hurt and death effects",
-  "• ⛑️ Helmet cam that shows your helmet, and more bodycam styles",
-  "• ✨ Glowing Nullbodies",
+  "**✅ New in 2.0**",
+  "• 🎛️ Simpler menu, with everything under what it changes",
+  "• 👁️ Your headset view: field of view, far blur, lens dirt, hide your own body",
+  "• 🩸 Blood in any colour, glowing, or with your own texture",
+  "• 🌧️ Wet floors with reflections, and clouds",
+  "• 🧊 Overlays: night vision, frost, underwater, old film, war, concussed, blood",
+  "• 🌑 Smoother shadows, lamps cast them too, and you see other players' shadows",
+  "• 📷 Gun cam, helmet cam, shoulder cam, camera light, wrist screen, zoom by hand",
+  "• 🐢 Slow-mo modes with their own effects and auto zoom",
+  "• 🎞️ Timeline mod support and recorded camera moves",
+  "• 💬 Livestream chat on your wrist",
+  "• ❤️‍🩹 Hurt and death effects, and glowing Nullbodies",
   "",
-  "**✅ Recently added**",
-  "• 📡 **Livestreaming** (1.7.83): go live straight from your Quest to YouTube, Twitch, Kick or TikTok, landscape or vertical 9:16",
-  "• 🌑 **Real 3D shadows** (1.7.75): on floors, walls, props, NPCs and your hands, in your headset and on camera",
-  "• 🔦 Flashlights cast real shadows, and their beams stop at walls",
-  "• 🎙️ Clearer mic in recordings: louder voice, quieter game, breathing gate",
+  "**✅ Before that**",
+  "• 📡 Livestreaming to YouTube, Twitch, Kick or TikTok",
   "• 🔄 Updates install without restarting the game",
   "• 🧪 Beta builds for Testers in <#1569084693112950945>",
-  "• Vertical (9:16) photos and videos for TikTok / Shorts",
-  "• ReShade LUT support (prod80 Cinetools + Bonus packs built in)",
   "",
   "Got an idea? Post it in <#" + SUGGEST + ">.",
 ].join("\n");
@@ -255,6 +257,7 @@ const TEST_CHANNEL = "public-testing", TEST_ROLE = "Testing Pings", CHECK = "✅
 
 const testPings = env => reactRole(env, { key: "test", channel: TEST_CHANNEL, role: TEST_ROLE, text: `@everyone react with ${CHECK} if you want public testing pings` });
 const announcePings = env => reactRole(env, { key: "ann", channel: "announcements", role: "Announcement Pings", text: `@everyone want a ping whenever there's a new announcement? React with ${CHECK} below and you'll get the Announcement Pings role. Remove your reaction any time to stop.` });
+const offTopicPings = env => reactRole(env, { key: "offtopic", channel: "off-topic-announcements", role: "Off-topic Pings", text: `@everyone want a ping for off-topic announcements? React with ${CHECK} below and you'll get the **Off-topic Pings** role. Remove your reaction any time to stop.` });
 const testerRole = env => reactRole(env, { key: "tester2", channel: "announcements", role: "Tester", text: `@everyone want to try QuestShade beta builds before everyone else? React with ${CHECK} below to get the **Tester** role. Test builds get posted in <#1569084693112950945>, so you can try new stuff early and help find bugs. Remove your reaction any time to leave.` });
 
 async function reactRole(env, o) {

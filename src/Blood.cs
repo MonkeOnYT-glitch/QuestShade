@@ -14,7 +14,7 @@ namespace QuestShade
     // Everything is put back when switched off.
     internal static class Blood
     {
-        private sealed class Entry { public Material M; public Action Undo; public RenderTexture Rt; }
+        private sealed class Entry { public Material M; public Action Undo; public RenderTexture Rt; public bool Ours; }
         private static readonly Dictionary<int, Entry> _mats = new Dictionary<int, Entry>();
         private static readonly HashSet<int> _seen = new HashSet<int>();
         private static readonly Dictionary<int, RenderTexture> _ramps = new Dictionary<int, RenderTexture>();
@@ -31,6 +31,18 @@ namespace QuestShade
         {
             try { Directory.CreateDirectory(Folder); return Directory.GetFiles(Folder, "*.png").Select(Path.GetFileNameWithoutExtension).OrderBy(x => x).Take(40).ToArray(); }
             catch { return Array.Empty<string>(); }
+        }
+
+        // The headset draws both eyes at once and needs each splash placed separately for each eye; the in-game camera has one eye.
+        // The same materials are used for both, so they are switched right before each camera draws. Without this both eyes got the
+        // same flat picture, and stains floated in front of you instead of lying on the floor.
+        private static bool _stereo;
+        public static void BeginCamera(bool headset)
+        {
+            bool want = headset && ShaderPack.HeadsetActive;
+            if (want == _stereo) return;
+            _stereo = want;
+            foreach (var e in _mats.Values) if (e.Ours) { try { if (e.M != null) ShaderPack.SetStereo(e.M, want); } catch { } }
         }
 
         public static void OnLevel() { Restore(); _next = Time.unscaledTime + 3f; }
@@ -117,7 +129,7 @@ namespace QuestShade
             return l;
         }
 
-        private static void Keep(Material m, Action undo, RenderTexture rt = null) => _mats[m.GetInstanceID()] = new Entry { M = m, Undo = undo, Rt = rt };
+        private static void Keep(Material m, Action undo, RenderTexture rt = null, bool ours = false) => _mats[m.GetInstanceID()] = new Entry { M = m, Undo = undo, Rt = rt, Ours = ours };
 
         private static void Wound(Material m, Texture ramp, Config cfg)
         {
@@ -149,7 +161,8 @@ namespace QuestShade
             var c = cfg.BloodColor.linear; m.SetVector(TintId, new Vector4(c.r, c.g, c.b, 1f));
             m.SetFloat(GlowId, cfg.BloodGlow); m.SetFloat(OwnId, custom != null ? 1f : 0f);
             m.renderQueue = q;
-            Keep(m, () => { m.shader = sh; if (hadBase) m.SetTexture(BaseMapId, oldBase); m.renderQueue = q; }, rt);
+            Keep(m, () => { m.shader = sh; if (hadBase) m.SetTexture(BaseMapId, oldBase); m.renderQueue = q; }, rt, true);
+            ShaderPack.SetStereo(m, _stereo);
         }
 
         private static void Blob(Material m, Config cfg)

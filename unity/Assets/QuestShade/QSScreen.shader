@@ -65,5 +65,39 @@ Shader "Hidden/QuestShade/Screen"
             }
             ENDHLSL
         }
+        // Scene depth, so effects drawn from depth (shadows, clouds, wet floors, blur) know this is here.
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+            Cull Off ZWrite On ColorMask 0
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
+            #if defined(QS_STEREO_MULTIVIEW)
+                #define STEREO_MULTIVIEW_ON
+            #elif defined(QS_STEREO_INSTANCING)
+                #define STEREO_INSTANCING_ON
+            #endif
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+                half4 _Color;
+                float4 _QS_Portrait;
+            CBUFFER_END
+            struct A { float4 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct V { float4 positionCS : SV_POSITION; UNITY_VERTEX_OUTPUT_STEREO };
+            V Vert(A v)
+            {
+                V o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
+                return o;
+            }
+            half4 Frag(V i) : SV_Target { return 0; }
+            ENDHLSL
+        }
     }
 }
