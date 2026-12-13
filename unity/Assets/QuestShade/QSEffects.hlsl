@@ -30,7 +30,12 @@ half3 Tonemap(half3 c)
     return r;
 }
 
+#ifndef QS_OVERLAYS
+#define QS_OVERLAYS 1
+#endif
+#if QS_OVERLAYS
 #include "QSOverlay.hlsl"
+#endif
 
 float2 DistortUV(float2 uv)
 {
@@ -46,7 +51,9 @@ float2 DistortUV(float2 uv)
         float r2 = dot(c, c);
         uv = 0.5 + c * (1 + _QS_Distort.x * r2 * 1.5);
     }
+#if QS_OVERLAYS
     UNITY_BRANCH if (_QS_Overlay.x > 0.5) uv = OvBend(uv);
+#endif
 #ifdef QS_ZOOM
     uv = QS_ZOOM(uv);
 #endif
@@ -79,24 +86,24 @@ half3 QSStack(float2 uv, float2 pixelPos)
     }
     float2 suv = DistortUV(uv);
 
-    half3 col, baseC, mainC;
+    // Called once, outside the branch: written out in both halves of it, the whole effect stack ended up in the program twice.
+    half3 baseC = QS_FETCH(suv), mainC = QS_FETCH_MAIN_FROM(baseC, suv), col = mainC;
     UNITY_BRANCH if (_QS_CA.x > 0)
     {
         float2 d = (suv - 0.5) * _QS_CA.x * 0.02;
-        baseC = QS_FETCH(suv);
-        mainC = QS_FETCH_MAIN_FROM(baseC, suv);
         col = max(half3(QS_FETCH(suv - d).r, baseC.g, QS_FETCH(suv + d).b) + (mainC - baseC), 0);
     }
-    else { baseC = QS_FETCH(suv); mainC = QS_FETCH_MAIN_FROM(baseC, suv); col = mainC; }
     // Shadows, puddles and clouds are in mainC but not in the raw picture. Neighbouring pixels read below are raw, so bring them in
     // line first: without this, sharpening took every shadow for an edge and crushed it to black.
     half3 rel = min((mainC + 0.004) / (baseC + 0.004), 4);
 
+#if QS_OVERLAYS
     UNITY_BRANCH if (_QS_Overlay.x > 1.5 && _QS_Overlay.x < 2.5) // concussed: double vision
     {
         float2 o = float2(sin(t * 0.9), cos(t * 0.7) * 0.5) * (_QS_Overlay.z > 0.5 ? 0.006 : 0.011) * _QS_Overlay.y * smoothstep(0.02, 0.3, length(OvC(uv)));
         col = lerp(col, (QS_FETCH(suv + o) + QS_FETCH(suv - o)) * 0.5 * rel, 0.55 * _QS_Overlay.y);
     }
+#endif
 
     // _QS_Hurt: x = hurt amount, y = death fade, z = 1 skips the hurt blur (headset: blur in VR makes people sick).
     UNITY_BRANCH if (_QS_Hurt.x > 0.001 && _QS_Hurt.z < 0.5)
@@ -177,7 +184,9 @@ half3 QSStack(float2 uv, float2 pixelPos)
         col *= 1.0 - _QS_Hurt.y * (0.2 + de * 0.65);
     }
 
+#if QS_OVERLAYS
     UNITY_BRANCH if (_QS_Overlay.x > 0.5) col = QSOverlay(col, uv);
+#endif
 
     UNITY_BRANCH if (_QS_Scan.x > 0)
     {

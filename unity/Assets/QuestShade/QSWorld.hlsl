@@ -179,6 +179,11 @@ QSGeo QSGetGeo(float2 uv)
     g.sky = Linear01Depth(raw, _ZBufferParams) > 0.995;
     // Surface direction from the neighbours that belong to the same surface. (Plain screen derivatives mix both sides of every
     // outline and come in 2x2 blocks: that was the jagged, dirty rim on shadows.)
+#if !QS_FULL
+    // Small version: one depth read. The neighbours' positions are already there as screen derivatives.
+    g.nrm = normalize(cross(ddy(g.w), ddx(g.w)));
+    g.edge = 0;
+#else
     float2 ux = float2(px.x, 0), uy = float2(0, px.y);
     float rl = SampleSceneDepth(uv - ux), rr = SampleSceneDepth(uv + ux), rd = SampleSceneDepth(uv - uy), ru = SampleSceneDepth(uv + uy);
     float d0 = LinearEyeDepth(raw, _ZBufferParams);
@@ -187,9 +192,11 @@ QSGeo QSGetGeo(float2 uv)
     float3 hy = dd.w < dd.z ? QSWorldFromDepth(uv + uy, ru) - g.w : g.w - QSWorldFromDepth(uv - uy, rd);
     float3 n = cross(hy, hx);
     g.nrm = n / max(length(n), 1e-12);
-    g.nrm = dot(g.nrm, g.dir) > 0 ? -g.nrm : g.nrm; // towards you
     g.edge = max(min(dd.x, dd.y), min(dd.z, dd.w)) / max(d0, 1e-3);
-    g.panel = max(QSPanelHit(_QS_Panel0, _QS_Panels.x, g.wn, g.dir, g.dist), max(QSPanelHit(_QS_Panel1, _QS_Panels.y, g.wn, g.dir, g.dist), QSPanelHit(_QS_Panel2, _QS_Panels.z, g.wn, g.dir, g.dist)));
+#endif
+    g.nrm = dot(g.nrm, g.dir) > 0 ? -g.nrm : g.nrm; // towards you
+    g.panel = 0;
+    UNITY_BRANCH if (_QS_Panels.x > 0) g.panel = max(QSPanelHit(_QS_Panel0, _QS_Panels.x, g.wn, g.dir, g.dist), max(QSPanelHit(_QS_Panel1, _QS_Panels.y, g.wn, g.dir, g.dist), QSPanelHit(_QS_Panel2, _QS_Panels.z, g.wn, g.dir, g.dist)));
     return g;
 }
 

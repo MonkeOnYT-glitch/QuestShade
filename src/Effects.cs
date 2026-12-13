@@ -135,6 +135,7 @@ namespace QuestShade
                 foreach (var id in GradeZeroIds)
                     _matGrade.SetVector(id, Vector4.zero);
                 _matGrade.SetFloat(ID.NoWorld, 1f);
+                _variant.Remove(_matGrade.Pointer); SetVariant(_matGrade, 1); // the copy above brought the other material's size along
                 _matGrade.SetVector(ID.Texel, new Vector4(1f / dst.width, 1f / dst.height, dst.width, dst.height));
                 _matGrade.SetTexture(SourceTexId, src);
                 Graphics.Blit(src, dst, _matGrade);
@@ -442,6 +443,29 @@ namespace QuestShade
             Status = "active";
         }
 
+        // The final pass comes in four sizes (see the shader). The whole thing is far too heavy to run when nothing needs it: Quest GPUs
+        // slow down for code that is only there, not just for code that runs. So each camera gets the smallest one that does the job.
+        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM" };
+        private readonly System.Collections.Generic.Dictionary<IntPtr, int> _variant = new System.Collections.Generic.Dictionary<IntPtr, int>();
+        private int _headVariant = -1;
+        private bool SetVariant(Material m, int v)
+        {
+            if (_variant.TryGetValue(m.Pointer, out int was) && was == v) return false;
+            for (int i = 1; i < Variants.Length; i++) if (i != v) m.DisableKeyword(Variants[i]);
+            if (v > 0) m.EnableKeyword(Variants[v]);
+            _variant[m.Pointer] = v;
+            return true;
+        }
+        private void PickVariant(Material m, bool head)
+        {
+            if (m == null) return;
+            bool shadow = ShadowMap.Drawing(head);
+            var live = m.GetVector(ID.Live);
+            bool full = WorldFx.Active || (shadow && ShadowMap.Soft) || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
+            int v = full ? 0 : live.x > 0f ? 3 : shadow ? 2 : 1;
+            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : "colours + shadows + bloom")); }
+        }
+
         public static Action<bool> LensHide;
 
         private void BeginV2(Camera cam)
@@ -482,7 +506,9 @@ namespace QuestShade
                     Mod.Log.Msg($"Headset camera path: {(stereo ? "VR stereo" : "flat")} (xr={XRSettings.enabled}, device={XRSettings.isDeviceActive}, eye={XRSettings.eyeTextureWidth}x{XRSettings.eyeTextureHeight}, cam.stereo={cam.stereoEnabled})");
                 }
                 if (photo) CamDiag.Step(PhotoHQ ? "lens render (bloom/dof prepass)" : "lens render");
-                fbp.m_BlitMaterial = stereo ? _mat : head ? _matMono : photo ? (PhotoHQ && _matPre != null ? _matPre : _matMono) : _origBlit;
+                var pass = stereo ? _mat : head ? _matMono : photo ? (PhotoHQ && _matPre != null ? _matPre : _matMono) : null;
+                PickVariant(pass, head);
+                fbp.m_BlitMaterial = pass != null ? pass : _origBlit;
                 if (photo && cam.targetTexture != null)
                 {
                     var rt = cam.targetTexture;
@@ -871,6 +897,7 @@ BokehIntensity = 0.3
         }
         private int ApplyV2(Config cfg)
         {
+            _variant.Clear(); // the materials were just copied from each other, sizes included
             bool beta = Mod.BetaOn;
             var head = beta && cfg.OverlayHeadset != Overlay.Off ? new Vector4((int)cfg.OverlayHeadset, cfg.OverlayStrength, 1, 0) : Vector4.zero;
             var lens = beta && cfg.OverlayCamera != Overlay.Off ? new Vector4((int)cfg.OverlayCamera, cfg.OverlayStrength, 0, 0) : Vector4.zero;

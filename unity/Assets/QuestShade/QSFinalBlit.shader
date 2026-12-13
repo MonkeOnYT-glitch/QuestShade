@@ -25,6 +25,28 @@ Shader "Hidden/QuestShade/FinalBlit"
             #pragma multi_compile_fragment _ _VRS_MASK_MODE
             #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
             #pragma multi_compile_local_fragment _ QS_PREPASS
+            // Small versions of this pass. A Quest GPU pays for code it doesn't even run (a big shader needs more registers than it has and
+            // spills them to memory: 2.0.1 ran at 10-15 fps with everything switched off), so what isn't in use is left out of the program.
+            // none = everything, QS_LITE = colours only, QS_LITE_SHADOW = + crisp shadows, QS_LITE_BLOOM = + headset bloom.
+            #pragma multi_compile_local_fragment _ QS_LITE QS_LITE_SHADOW QS_LITE_BLOOM
+            #if defined(QS_LITE)
+                #define QS_SHADOWS 0
+                #define QS_BLOOM 0
+                #define QS_FULL 0
+            #elif defined(QS_LITE_SHADOW)
+                #define QS_SHADOWS 1
+                #define QS_BLOOM 0
+                #define QS_FULL 0
+            #elif defined(QS_LITE_BLOOM)
+                #define QS_SHADOWS 1
+                #define QS_BLOOM 1
+                #define QS_FULL 0
+            #else
+                #define QS_SHADOWS 1
+                #define QS_BLOOM 1
+                #define QS_FULL 1
+            #endif
+            #define QS_OVERLAYS QS_FULL
             #if defined(QS_STEREO_MULTIVIEW)
                 #define STEREO_MULTIVIEW_ON
             #elif defined(QS_STEREO_INSTANCING)
@@ -201,13 +223,16 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz) - _QS_SMOpts.z * close;
                 float t = _QS_SMDir.w;
                 half lit;
+            #if QS_FULL
                 UNITY_BRANCH if (_QS_SMParams.y > 0)
                 {
                     float3 r0 = _QS_SM[0].xyz, r1 = _QS_SM[1].xyz;
                     float2 slope = float2(dot(nrm, r0) / dot(r0, r0), dot(nrm, r1) / dot(r1, r1)) / max(ndl, 0.2);
                     lit = QSSoft(TEXTURE2D_ARGS(_QS_SMTex, sampler_QS_SMTex), suv, d, t, slope);
                 }
-                else lit = QSLit(suv, d, t);
+                else
+            #endif
+                lit = QSLit(suv, d, t);
                 half shade = (1 - lit) * face * saturate(min(edge.x, edge.y) * 10); // fade out near the edge of the map
                 return 1 - shade * _QS_SMOrigin.w;
             }
@@ -259,8 +284,11 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float d = length(wo - _QS_FLPos.xyz) - _QS_FLParams.w;
                 float t = _QS_FLParams.y;
                 half lit;
+            #if QS_FULL
                 UNITY_BRANCH if (_QS_FLParams2.z > 0) lit = QSSoft(TEXTURE2D_ARGS(_QS_FLTex, sampler_QS_FLTex), fuv, d - 0.008 * dist, t, 0);
-                else lit = QSLitFL(fuv, d, t);
+                else
+            #endif
+                lit = QSLitFL(fuv, d, t);
                 // Level geometry (walls, floors...) from the engine's own shadow map for this flashlight, so light and shadows
                 // don't pass through walls. Our map above covers you, held items and props.
                 UNITY_BRANCH if (_QS_FLURP > 0.5)
@@ -384,6 +412,7 @@ Shader "Hidden/QuestShade/FinalBlit"
 
             half3 FetchMainFrom(half3 c, float2 uv)
             {
+            #if QS_FULL
                 bool dof = _QS_Live.y > 0 && _QS_Dof.x > 0;
                 QSGeo g = (QSGeo)0;
                 half sh = 1;
@@ -422,6 +451,10 @@ Shader "Hidden/QuestShade/FinalBlit"
                     c = QSDust(c, uv, 13, 2, _QS_LiveDirt.x * 0.8, 0.45);
                     c = QSDust(c, uv, 24, 3, _QS_LiveDirt.x * 0.7, 0.35);
                 }
+            #elif QS_SHADOWS
+                UNITY_BRANCH if (QSShadowOn()) c *= QSShadow(QSGetGeo(uv));
+            #endif
+            #if QS_BLOOM
                 UNITY_BRANCH if (_QS_Live.x > 0)
                 {
                     half3 b = 0;
@@ -469,6 +502,8 @@ Shader "Hidden/QuestShade/FinalBlit"
                         c += f * _QS_LiveFlare.x;
                     }
                 }
+            #endif
+            #if QS_FULL
                 UNITY_BRANCH if (_QS_God.x > 0)
                 {
                     float4 sun = unity_StereoEyeIndex == 0 ? _QS_SunL : _QS_SunR;
@@ -488,6 +523,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                         c += acc * (_QS_God.x * sun.z / 10.0);
                     }
                 }
+            #endif
                 return c;
             }
 
@@ -500,12 +536,16 @@ Shader "Hidden/QuestShade/FinalBlit"
             {
                 half3 c = FetchSrc(uv);
                 c = (any(isnan(c)) || any(isinf(c))) ? half3(0, 0, 0) : min(max(c, 0), 32);
+            #if QS_FULL
                 UNITY_BRANCH if (QSWorldOn() || QSShadowOn())
                 {
                     QSGeo g = QSGetGeo(uv);
                     c *= QSShadow(g); // shadows in camera photos/videos (the camera uses this pass when bloom / depth of field are on)
                     c = QSWorldFx(c, uv, g);
                 }
+            #elif QS_SHADOWS
+                UNITY_BRANCH if (QSShadowOn()) c *= QSShadow(QSGetGeo(uv));
+            #endif
                 half coc = 0;
                 UNITY_BRANCH if (_QS_Dof.x > 0) coc = CoC(SceneDist(uv), FocusDist());
                 coc = isnan(coc) ? 0 : saturate(coc);
