@@ -12,7 +12,7 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 - Overlays (night vision, frost, underwater, old film...), wet floors, clouds, custom blood
 - Slow-mo modes, camera move recording and Timeline mod support
 - A physical camera with hand, selfie, first person, helmet, chest, shoulder, gun, police bodycam and third person modes
-- Livestreaming to YouTube, Twitch, Kick and TikTok, with chat on your wrist
+- Livestreaming to YouTube, Twitch, Kick and TikTok, set up from a web page in a minute, with YouTube and Twitch chat on your wrist
 - Photos and videos (with game audio and mic) go straight to your Quest gallery
 
 ## Install

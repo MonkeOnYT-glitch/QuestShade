@@ -44,7 +44,7 @@ namespace QuestShade
         public static void OnLevel()
         {
             WallShadows.OnLevel();
-            _skipRoots.Clear();
+            _skipRoots.Clear(); _bodyRoot.Clear();
             _sun = null; _sunAt = Time.unscaledTime + 2f; _fade = 0f; _logged = false; _plane = false; _wall = false; _sunSeen = false;
             _wait = Time.unscaledTime + 4f;
         }
@@ -244,6 +244,19 @@ namespace QuestShade
             return copy;
         }
 
+        private static float _bodyAt; private static int _bodyKey, _bodyLogs;
+        private static int BodyKey(Transform av)
+        {
+            int key = 17;
+            foreach (var s in av.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+            {
+                if (s == null || NotLod0(s.name)) continue;
+                var m = s.sharedMesh; if (m == null) continue;
+                key += s.GetInstanceID() * 31 ^ m.GetInstanceID();
+            }
+            return key;
+        }
+
         private static void Build(Transform av)
         {
             foreach (var g in _skins) if (g != null) UnityEngine.Object.Destroy(g);
@@ -275,6 +288,7 @@ namespace QuestShade
                 if (cut > 0) Mod.Log.Msg($"Shadows: {smr.name} has {cut} see-through part(s) (hair, lashes...): shadow cut to their shape");
                 S("copy body: make copy");
                 _skins.Add(Skin("Skin", smr, mesh, subs, _shade, _none).gameObject);
+                if (_mapMode) continue; // the copies below are only for the old flat shadows
                 var lens = Skin("SkinLens", smr, mesh, subs, _shadeLens, _noneLens).gameObject;
                 lens.SetActive(false);
                 _skinsLens.Add(lens);
@@ -327,7 +341,7 @@ namespace QuestShade
             {
                 var (c, s) = _follow[i];
                 if (c == null) { _follow.RemoveAt(i); continue; }
-                if (s == null) { if (c.gameObject.activeSelf) c.gameObject.SetActive(false); continue; }
+                if (s == null) { _follow.RemoveAt(i); if (c.gameObject.activeSelf) c.gameObject.SetActive(false); continue; }
                 if (!c.gameObject.activeSelf) continue;
                 Follow(c, s);
             }
@@ -374,10 +388,16 @@ namespace QuestShade
                 int subs = mesh.subMeshCount;
                 if (!ReadSolid(mr, subs)) continue;
                 var go = Part(PartName, mr.transform, mesh, subs, _shade, _none);
+                go.SetActive(_partsOn);
+                _parts.Add(go);
+                if (_mapMode)
+                {
+                    foreach (var hg in _heldGroups) if (mr.transform.IsChildOf(hg.Root)) { hg.Src ??= mr; hg.Copies.Add(go.GetComponent<Renderer>()); break; }
+                    continue;
+                }
                 var lens = Part(PartName + "Lens", go.transform, mesh, subs, _shadeLens, _noneLens);
                 lens.SetActive(false);
-                go.SetActive(_partsOn);
-                _parts.Add(go); _partsLens.Add(lens);
+                _partsLens.Add(lens);
                 var wallGo = Part(PartName + "Wall", mr.transform, mesh, subs, _shade, _none);
                 var wallLens = Part(PartName + "WallLens", wallGo.transform, mesh, subs, _shadeLens, _noneLens);
                 wallLens.SetActive(false);
@@ -435,6 +455,7 @@ namespace QuestShade
         }
 
         private static readonly HashSet<int> _seenBodies = new HashSet<int>(), _keepRoots = new HashSet<int>(), _skipRoots = new HashSet<int>();
+        private static readonly Dictionary<int, Transform> _bodyRoot = new Dictionary<int, Transform>(); private static int _scanMask;
         private static bool _othersTraced;
         private static int _scanLogs;
         private const int MaxRootRenderers = 24;
@@ -448,7 +469,9 @@ namespace QuestShade
             Transform rig = RigRoot(av);
             T("npcs: overlap");
             // Every layer: the "player layers" mask also held the prop layers, so props were never found. You are skipped by the rig check.
-            var _cols = Physics.OverlapSphere(at, OthersReach, ~(1 << 2), QueryTriggerInteraction.Ignore); int n = _cols != null ? _cols.Length : 0;
+            // Never a level layer ("Static"): walls and floors are thousands of colliders and none of them moves.
+            if (_scanMask == 0) { int sl = LayerMask.NameToLayer("Static"); _scanMask = ~(1 << 2) & (sl > 0 ? ~(1 << sl) : ~0); }
+            var _cols = Physics.OverlapSphere(at, OthersReach, _scanMask, QueryTriggerInteraction.Ignore); int n = _cols != null ? _cols.Length : 0;
             T("npcs: sort " + n);
             int noBody = 0, dup = 0, mine = 0, held = 0;
             for (int i = 0; i < n; i++)
@@ -457,7 +480,20 @@ namespace QuestShade
                 if (col == null) continue;
                 var rb = col.attachedRigidbody;
                 if (rb == null) { noBody++; continue; } // static level geometry has no body: skip it
-                if (!_seenBodies.Add(rb.GetInstanceID())) { dup++; continue; }
+                int rbId = rb.GetInstanceID();
+                if (!_seenBodies.Add(rbId)) { dup++; continue; }
+                // What a body belongs to doesn't change, and finding it out is the slow part: remember it.
+                if (_bodyRoot.TryGetValue(rbId, out var known) && known != null)
+                {
+                    int kid = known.GetInstanceID();
+                    if (!_seenRoots.Add(kid)) { dup++; continue; }
+                    if (known.IsChildOf(rig) || rig.IsChildOf(known)) { mine++; continue; }
+                    bool inHand = CameraProp != null && (known == CameraProp || known.IsChildOf(CameraProp));
+                    foreach (var r in _roots) if (known == r || known.IsChildOf(r) || r.IsChildOf(known)) { inHand = true; break; }
+                    if (inHand) { held++; continue; }
+                    _near.Add((known, (known.position - at).sqrMagnitude, kid, null));
+                    continue;
+                }
                 // Another player (Fusion): their body is an avatar beside the physics rig, so it was never found and only
                 // their holsters threw a shadow. Group everything under the avatar and measure from their chest.
                 if (PlayersOn && OtherPlayer != null)
@@ -478,6 +514,7 @@ namespace QuestShade
                 var pool = rb.GetComponentInParent<Il2CppSLZ.Marrow.Pool.Poolee>();
                 if (pool != null) root = pool.transform;
                 else { var ent = rb.GetComponentInParent<Il2CppSLZ.Marrow.Interaction.MarrowEntity>(); root = ent != null ? ent.transform : rb.transform; }
+                if (root != null && (WallShadows.InRig == null || !WallShadows.InRig(rb.transform))) { if (_bodyRoot.Count > 4000) _bodyRoot.Clear(); _bodyRoot[rbId] = root; }
                 if (root == null || !_seenRoots.Add(root.GetInstanceID())) { dup++; continue; }
                 if (root.name.StartsWith("QuestShade", StringComparison.Ordinal) || root.IsChildOf(rig) || rig.IsChildOf(root)) { mine++; continue; }
                 if (CameraProp != null && (root == CameraProp || root.IsChildOf(CameraProp))) { mine++; continue; }
@@ -528,11 +565,13 @@ namespace QuestShade
                     var mesh = smr.sharedMesh; int subs = mesh.subMeshCount;
                     if (!ReadSolid(smr, subs, true)) continue;
                     var go = Skin("NpcSkin", smr, mesh, subs, _shade, _none).gameObject;
+                    grp.Src ??= smr; grp.Copies.Add(go.GetComponent<Renderer>());
+                    grp.Objs.Add(go); grp.Meshes++; grp.Skins++;
+                    _others.Add(go); meshes++; skins++;
+                    if (_mapMode) continue;
                     var lens = Skin("NpcSkinLens", smr, mesh, subs, _shadeLens, _noneLens).gameObject;
                     lens.SetActive(false);
-                    grp.Src ??= smr; grp.Copies.Add(go.GetComponent<Renderer>()); grp.Copies.Add(lens.GetComponent<Renderer>());
-                    grp.Objs.Add(go); grp.Objs.Add(lens); grp.Meshes++; grp.Skins++;
-                    _others.Add(go); _othersLens.Add(lens); meshes++; skins++;
+                    grp.Copies.Add(lens.GetComponent<Renderer>()); grp.Objs.Add(lens); _othersLens.Add(lens);
                 }
                 foreach (var mr in mrs)
                 {
@@ -546,12 +585,14 @@ namespace QuestShade
                     int subs = mesh.subMeshCount;
                     if (!ReadSolid(mr, subs)) continue;
                     var go = Part(PartName, mr.transform, mesh, subs, _shade, _none);
+                    go.SetActive(_othersOn);
+                    grp.Src ??= mr; grp.Copies.Add(go.GetComponent<Renderer>());
+                    grp.Objs.Add(go); grp.Meshes++;
+                    _others.Add(go); meshes++;
+                    if (_mapMode) continue;
                     var lens = Part(PartName + "Lens", go.transform, mesh, subs, _shadeLens, _noneLens);
                     lens.SetActive(false);
-                    go.SetActive(_othersOn);
-                    grp.Src ??= mr; grp.Copies.Add(go.GetComponent<Renderer>()); grp.Copies.Add(lens.GetComponent<Renderer>());
-                    grp.Objs.Add(go); grp.Objs.Add(lens); grp.Meshes++;
-                    _others.Add(go); _othersLens.Add(lens); meshes++;
+                    grp.Copies.Add(lens.GetComponent<Renderer>()); grp.Objs.Add(lens); _othersLens.Add(lens);
                 }
                 if (body != null)
                 {
@@ -783,7 +824,7 @@ namespace QuestShade
                 foreach (var g in _heldGroups) foreach (var r in g.Copies) if (r != null && !r.enabled) r.enabled = true;
             }
 
-            if (cfg.WallShadows) WallShadows.Tick(head.transform.position, _dir); else WallShadows.Off();
+            if (cfg.WallShadows || (cfg.FlashlightShadows && cfg.FlashlightWorldShadows)) WallShadows.Tick(head.transform.position, _dir, cfg.WallShadows); else WallShadows.Off();
             ShadowMap.Update(cfg, head, Lens, _dir, Mathf.Clamp01(cfg.ShadowDarkness) * 0.8f);
             if (!_mapLogged) { _mapLogged = true; Mod.Log.Msg($"Shadows: shadow map casters: {_skins.Count} body, {_parts.Count} held, {_others.Count} NPC/prop meshes"); }
         }
@@ -812,9 +853,12 @@ namespace QuestShade
             if (now < _wait) { Show(false); return; }
             if (!_mapDecided) { _mapDecided = true; _mapMode = cfg.ShadowMap && ShadowMap.Available; Mod.Log.Msg(_mapMode ? "Shadows: using the shadow map (floors, walls and objects)" : "Shadows: using flat shadows"); }
             S("setup"); Ensure();
-            if (avId != _avatarId) { S("copy body"); Build(av); }
+            // An avatar keeps switching its meshes on and off for a while after it loads (and later too, with clothes or a detail level):
+            // the first copy then misses most of the body. Look again every second and copy it anew when it changed.
+            if (avId == _avatarId && now >= _bodyAt) { _bodyAt = now + (_bodyLogs > 4 ? 10f : 1f); int key = BodyKey(av); if (key != _bodyKey) { if (_bodyLogs++ < 5) Mod.Log.Msg("Shadows: your body's meshes changed, copying it again"); _avatarId = 0; } }
+            if (avId != _avatarId) { S("copy body"); _bodyKey = BodyKey(av); _bodyAt = now + 1f; Build(av); }
             if (now >= _nextItems) { _nextItems = now + 0.25f; S("held items"); Items(); }
-            if (now >= _nextOthers) { _nextOthers = now + 1f; S("npcs and props"); Others(av, head.transform.position); }
+            if (now >= _nextOthers) { _nextOthers = now + 1.5f; S("npcs and props"); Others(av, head.transform.position); }
             // The risky part (copying meshes) is done. Mark it so a later crash elsewhere (e.g. a recording) is never blamed on shadows,
             // and stop rewriting the step file every frame while there's no floor to cast onto.
             if (!_stepsOk) { _stepsOk = true; try { System.IO.File.WriteAllText(StepFile, "ok"); } catch { } }

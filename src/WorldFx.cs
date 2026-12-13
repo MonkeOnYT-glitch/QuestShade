@@ -21,12 +21,12 @@ namespace QuestShade
         private static Vector2 _wind;
         private static float _blur;
         private static Light _sun; private static float _sunAt;
-        private static UniversalAdditionalCameraData _hd, _ld;
+        private static UniversalAdditionalCameraData _ld;
 
         // Anything that needs scene depth and eye matrices.
         public static bool Active { get; private set; }
 
-        public static void OnLevel() { _havePrev = false; _sun = null; _sunAt = 0f; _hd = _ld = null; _probes = null; _probeAt = 0f; }
+        public static void OnLevel() { _havePrev = false; _sun = null; _sunAt = 0f; _ld = null; _probes = null; _probeAt = 0f; }
 
         public static void Tick(Config cfg, Camera head, Camera lens, Material headMat)
         {
@@ -53,7 +53,7 @@ namespace QuestShade
                 try { if (_sun != null) t = Color.Lerp(Color.white, _sun.color, 0.5f); } catch { }
                 Shader.SetGlobalVector(TintId, new Vector4(t.r, t.g, t.b, 1f));
             }
-            NeedDepth(head, ref _hd);
+            HeadDepth.Want();
             if (lens != null && (wet > 0.01f || clouds > 0.01f || lensWater)) NeedDepth(lens, ref _ld);
         }
 

@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.4-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.5-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.4", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.5", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -147,7 +147,7 @@ namespace QuestShade
                     try { EyeAdaptation.Hold = BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { EyeAdaptation.Hold = false; }
                     if (EyeAdaptation.Hold && !was && _cfg.EyeAdapt) Log.Msg($"Eye adaptation paused while menu '{BoneMenuUi.LastMenu}' is open");
                 }
-                Sharing.Tick();
+                Sharing.Tick(); StreamSetup.Tick();
                 if (Updater.Notice != null && _noticeAt < 0f) { Notify(Updater.Notice, 6f); Updater.Notice = null; }
                 if (!_justUpdatedChecked && now > 12f) { _justUpdatedChecked = true; ShowJustUpdated(); }
                 if (_noticeAt > 0f && now > _noticeAt && _startNotice != null) { Notify(_startNotice, 6f); _startNotice = null; _noticeAt = -1f; }
@@ -538,8 +538,20 @@ namespace QuestShade
             if (why != null) { _ctl.Buzz(_cfg, false, 1f, 0.3f); Notify(why, 5f); }
         }
 
+        // Stream settings from the setup page, straight into the running game.
+        internal void ApplyStream(System.Collections.Generic.Dictionary<string, string> set)
+        {
+            var err = _cfg.ApplyStream(set);
+            if (err != null) { Notify(err, 4f); return; }
+            _ctl.Buzz(_cfg, true, 0.8f, 0.15f);
+            set.TryGetValue("site", out var site);
+            Log.Msg("Stream: set up from the website" + (string.IsNullOrEmpty(site) ? "" : " (" + (site.Length > 12 ? "other" : site) + ")"));
+            Notify(Streaming ? "New stream settings saved. End the stream and go live again to use them." : "Your stream is set up. Press Go live whenever you want.", 5f);
+        }
+
         internal void ToggleStreaming()
         {
+            if (!Streaming && string.IsNullOrWhiteSpace(_cfg.StreamKey)) { StreamSetup.Start(true); return; }
             if (_parked != null) { EndParked(null); _ctl.Buzz(_cfg, false, 0.6f, 0.1f); Notify("Stream ended", 2f); return; }
             if (Streaming)
             {
@@ -849,7 +861,7 @@ namespace QuestShade
 
         internal void ToggleRecording()
         {
-            if (Streaming) { Notify("You're streaming: stop it in BoneMenu > Camera > Livestream", 2.5f); return; }
+            if (Streaming) { Notify("You're streaming: stop it in Livestream", 2.5f); return; }
             if (_cam.Recording)
             {
                 var file = _cam.StopRecording();
@@ -890,7 +902,7 @@ namespace QuestShade
         {
             int hand = _cam.HoldingHand;
             // Camera locked to a hand that is also holding something: that trigger belongs to the item (a gun), not to photos.
-            if (hand != 0 && _cfg.LockHand != 0 && BetaOn) { try { if (_cam.HandBusy != null && _cam.HandBusy(hand)) hand = 0; } catch { } }
+            if (hand != 0 && _cam.Sticky) { try { if (_cam.HandBusy != null && _cam.HandBusy(hand)) hand = 0; } catch { } }
             string extra = null;
             if (_timerAt >= 0f) extra = $"<color=#ffa030>PHOTO IN {Mathf.CeilToInt(_timerAt - now)}</color>  (tap = cancel)";
             if (hand != 0 && _lastHand == 0 && !_hintShown)
@@ -1009,7 +1021,7 @@ namespace QuestShade
                     _chatYt = yt; _chatTw = tw;
                     if (yt.Length == 0 && tw.Length == 0) ChatReader.Stop(); else ChatReader.Restart(tw, yt);
                 }
-                if (WristChat.Hand == null) { WristChat.Hand = BoneMenuUi.HandTransform; WristChat.HiddenLayer = () => _cam.LensHiddenLayer; }
+                if (WristChat.Hand == null) { WristChat.Hand = BoneMenuUi.HandTransform; WristChat.HiddenLayer = () => _cam.LensHiddenLayer; WristChat.Stream = () => (Streaming, Streaming && _wasLive, Time.unscaledTime - _liveSince); }
                 WristChat.Tick(_cfg, _fx.BoundCamera, want);
             }
             catch { }
@@ -1203,6 +1215,8 @@ namespace QuestShade
         {
             if (!_cam.Open) ToggleCamera();
             if (!_cam.Open) return;
+            // In your hand it should film from your hand.
+            if (_cam.Mode != CamMode.Hand && _cam.Mode != CamMode.Selfie) SetCameraMode(CamMode.Hand);
             _handWanted = hand; _handUntil = Time.unscaledTime + 6f;
             TickCameraToHand(Time.unscaledTime);
         }
@@ -1210,8 +1224,8 @@ namespace QuestShade
         private void TickCameraToHand(float now)
         {
             if (now > _handUntil || !_cam.Open) { if (_handWanted != 0 && _cam.Open) Notify("Couldn't put the camera in your hand (is that hand holding something?)", 2.5f); _handWanted = 0; return; }
-            if (!_cam.BringToHand(_handWanted)) return;
-            Notify($"Camera in your {(_handWanted == 1 ? "left" : "right")} hand", 1.2f);
+            if (!_cam.BringToHand(_cfg, _fx.BoundCamera, _handWanted)) return;
+            Notify($"Camera in your {(_handWanted == 1 ? "left" : "right")} hand. Squeeze grip and let go to place it", 3f);
             _handWanted = 0;
         }
 

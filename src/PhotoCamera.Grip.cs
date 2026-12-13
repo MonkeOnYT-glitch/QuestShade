@@ -19,7 +19,7 @@ namespace QuestShade
             bool downL = gripL && !_prevGripL, downR = gripR && !_prevGripR;
             _prevGripL = gripL; _prevGripR = gripR;
             float now = Time.unscaledTime;
-            if (LockTick(cfg, head)) return;
+            if (StickyTick(cfg, head, downL, downR, gripL, gripR)) return;
 
             if (_held >= 0)
             {

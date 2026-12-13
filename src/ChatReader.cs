@@ -16,7 +16,7 @@ namespace QuestShade
     // Runs on background threads; messages are handed to the game through a queue.
     internal static class ChatReader
     {
-        public struct Msg { public string Site, User, Text; }
+        public struct Msg { public string Site, User, Text; public bool Paid; }
         public static readonly ConcurrentQueue<Msg> Incoming = new ConcurrentQueue<Msg>();
         public static volatile string TwitchStatus = "off", YouTubeStatus = "off";
 
@@ -38,10 +38,10 @@ namespace QuestShade
 
         public static void Stop() { _gen++; TwitchStatus = YouTubeStatus = "off"; }
 
-        private static void Post(string site, string user, string text)
+        private static void Post(string site, string user, string text, bool paid = false)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            Incoming.Enqueue(new Msg { Site = site, User = user ?? "?", Text = text });
+            Incoming.Enqueue(new Msg { Site = site, User = user ?? "?", Text = text, Paid = paid });
             while (Incoming.Count > 200 && Incoming.TryDequeue(out _)) { }
         }
 
@@ -60,6 +60,7 @@ namespace QuestShade
                     using var s = tcp.GetStream();
                     var w = new StreamWriter(s, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
                     var r = new StreamReader(s, Encoding.UTF8);
+                    w.WriteLine("CAP REQ :twitch.tv/tags"); // the name the way people write it themselves
                     w.WriteLine("PASS SCHMOOPIIE");
                     w.WriteLine("NICK justinfan" + new Random().Next(10000, 99999));
                     w.WriteLine("JOIN #" + chan);
@@ -69,12 +70,23 @@ namespace QuestShade
                     while (gen == _gen && (line = r.ReadLine()) != null)
                     {
                         if (line.StartsWith("PING")) { w.WriteLine("PONG" + line.Substring(4)); continue; }
+                        string shown = null; bool bits = false;
+                        if (line.StartsWith("@"))
+                        {
+                            int sp = line.IndexOf(' '); if (sp < 0) continue;
+                            foreach (var tag in line.Substring(1, sp - 1).Split(';'))
+                            {
+                                if (tag.StartsWith("display-name=")) shown = tag.Substring(13);
+                                else if (tag.StartsWith("bits=")) bits = true;
+                            }
+                            line = line.Substring(sp + 1);
+                        }
                         int pm = line.IndexOf(" PRIVMSG #", StringComparison.Ordinal);
                         if (pm < 0 || !line.StartsWith(":")) continue;
                         int bang = line.IndexOf('!');
                         int colon = line.IndexOf(" :", pm, StringComparison.Ordinal);
                         if (bang < 1 || colon < 0) continue;
-                        Post("Twitch", line.Substring(1, bang - 1), line.Substring(colon + 2));
+                        Post("Twitch", string.IsNullOrWhiteSpace(shown) ? line.Substring(1, bang - 1) : shown, line.Substring(colon + 2), bits);
                     }
                 }
                 catch (Exception e) { if (gen == _gen) { TwitchStatus = "reconnecting (" + e.Message + ")"; Mod.Log.Warning("Chat: Twitch: " + e.Message); } }
@@ -125,7 +137,7 @@ namespace QuestShade
                         YouTubeStatus = "looking for your live stream";
                         string page = Http.GetStringAsync(ChannelLiveUrl(target)).GetAwaiter().GetResult();
                         var m = Regex.Match(page, "<link rel=\"canonical\" href=\"https://www\\.youtube\\.com/watch\\?v=([\\w-]{11})\"");
-                        if (!m.Success || !page.Contains("\"isLive\":true")) { YouTubeStatus = "not live right now (checking again in 30 s)"; Nap(gen, 30000); continue; }
+                        if (!m.Success || !page.Contains("\"isLive\":true")) { YouTubeStatus = "not live right now (checking again in 15 s)"; Nap(gen, 15000); continue; }
                         vid = m.Groups[1].Value;
                     }
                     string chat = Http.GetStringAsync("https://www.youtube.com/live_chat?is_popout=1&v=" + vid).GetAwaiter().GetResult();
@@ -194,7 +206,7 @@ namespace QuestShade
                         if (run.TryGetProperty("text", out var t)) sb.Append(t.GetString());
                         else if (run.TryGetProperty("emoji", out var em) && em.TryGetProperty("shortcuts", out var sc) && sc.GetArrayLength() > 0) sb.Append(sc[0].GetString());
                     }
-                Post("YouTube", user, sb.ToString());
+                Post("YouTube", user, sb.ToString(), paid);
             }
             return next;
         }

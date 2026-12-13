@@ -77,6 +77,9 @@ namespace QuestShade
         }
 
 
+        // A plain request to the server (stream setup uses it).
+        public static void Ask(string path, Action<string, string> done) => Send("GET", path, null, done);
+
         public static void List(string sort, string search, Action<List<Entry>, string> done)
         {
             string q = "/api/presets?sort=" + Uri.EscapeDataString(sort ?? "new");

@@ -322,7 +322,12 @@ namespace QuestShade
         }
 
         private void OnBeginRender(ScriptableRenderContext ctx, Camera cam) { }
-        private void OnEndRender(ScriptableRenderContext ctx, Camera cam) { }
+        // The plain preview goes straight to the screen, so the timestamp is added right after the camera has drawn it.
+        private void OnEndRender(ScriptableRenderContext ctx, Camera cam)
+        {
+            if ((!_stampOn && _hud == Overlay.Off) || _cam == null || cam == null || Recording || cam.Pointer != _cam.Pointer) return;
+            try { if (cam.targetTexture == _previewRT) DrawStamp(_previewRT); } catch { }
+        }
 
         public Action<bool, int> HeadToLayer;
         public Action<bool, int> OwnBodyToLayer;
@@ -549,8 +554,13 @@ namespace QuestShade
 
         private void Build(Config cfg, Camera head)
         {
-            bool sizeChanged = _builtPW != cfg.PreviewWidth || _builtPH != cfg.PreviewHeight ||
-                               _builtFW != cfg.PhotoWidth || _builtFH != cfg.PhotoHeight || _builtMsaa != cfg.PhotoMsaa;
+            // Settings can change while the camera is busy (video, stream, photo): leave the picture it draws into alone then.
+            // And let go of the preview's glow/blur picture first: the camera used to go back to drawing straight to the screen while the
+            // old picture was still being copied over it, so the two took turns (the flickering after every menu change).
+            bool busy = Recording || PhotoBusy;
+            if (!busy) LeavePreviewHQ();
+            bool sizeChanged = !busy && (_builtPW != cfg.PreviewWidth || _builtPH != cfg.PreviewHeight ||
+                               _builtFW != cfg.PhotoWidth || _builtFH != cfg.PhotoHeight || _builtMsaa != cfg.PhotoMsaa);
             if (_device == null || sizeChanged)
             {
                 DestroyRTs();
@@ -604,7 +614,7 @@ namespace QuestShade
                 _hover.transform.localScale = new Vector3(0.32f, 0.18f, 1f);
                 BuildLabel(cfg);
             }
-            _screenMat.mainTexture = cfg.PreviewEnabled ? _previewRT : Texture2D.blackTexture;
+            if (!busy) _screenMat.mainTexture = cfg.PreviewEnabled ? _previewRT : Texture2D.blackTexture;
             _screenStereo = !ShaderPack.HeadsetActive;
 
             _cam.depth = head.depth - 1;
@@ -613,15 +623,17 @@ namespace QuestShade
             _fullFar = _cam.farClipPlane;
             _cam.clearFlags = head.clearFlags;
             _cam.backgroundColor = head.backgroundColor;
-            _cam.allowMSAA = false;
             _cam.allowHDR = false;
             _cam.useOcclusionCulling = true;
-            _cam.targetTexture = _previewRT;
-
-            _camData.renderShadows = cfg.PreviewShadows;
+            if (!busy)
+            {
+                _cam.allowMSAA = false;
+                _cam.targetTexture = _previewRT;
+                _camData.renderShadows = cfg.PreviewShadows;
+                _camData.requiresDepthTexture = KeepDepth;
+            }
             _camData.renderPostProcessing = false;
             _camData.antialiasing = AntialiasingMode.None;
-            _camData.requiresDepthTexture = false;
             _camData.requiresColorTexture = false;
             _camData.stopNaN = false;
             _camData.dithering = false;
@@ -765,6 +777,7 @@ namespace QuestShade
                         _gradeRT ??= new RenderTexture(_recRT.width, _recRT.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "QuestShade_RecordGraded", hideFlags = HideFlags.HideAndDontSave };
                         if (Fx.GradeAgain(_recRT, _gradeRT)) frame = _gradeRT;
                     }
+                    DrawStamp(_recRT); if (frame != _recRT) DrawStamp(frame);
                     { long ts = Prof.Now; _rec.SubmitFrame(frame); Prof.Add("cam: frame to encoder", ts); }
                     _recRendered = false;
                 }
@@ -793,7 +806,7 @@ namespace QuestShade
                 else { EndHQ(); _cam.targetTexture = _previewRT; Free(ref _rawPreviewRT); }
                 _previewRendered = false;
             }
-            if (_previewHQ && _previewRendered) { CamDiag.Step("preview bloom/dof"); Fx.ProcessHQ(_rawPreviewRT, _previewRT, true, light: true); _previewRendered = false; CamDiag.Step("preview bloom/dof done"); }
+            if (_previewHQ && _previewRendered) { CamDiag.Step("preview bloom/dof"); Fx.ProcessHQ(_rawPreviewRT, _previewRT, true, light: true); DrawStamp(_previewRT); _previewRendered = false; CamDiag.Step("preview bloom/dof done"); }
 
             _accum += dt;
             int pfps = Perf.PreviewFps(cfg.PreviewFps, HoldingHand != 0);

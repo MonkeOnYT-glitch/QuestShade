@@ -27,6 +27,8 @@ namespace QuestShade
             {
                 var m = Menu?.Invoke();
                 if (m != null && m.Value.t != null) Set(n++, FromRect(m.Value.t, m.Value.r));
+                var c = WristChat.Panel();
+                if (c != null) Set(n++, FromRect(c.Value.Item1, c.Value.Item2));
                 _screens.Clear(); Screens?.Invoke(_screens);
                 foreach (var r in _screens)
                 {

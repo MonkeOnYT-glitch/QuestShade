@@ -164,17 +164,12 @@ Shader "Hidden/QuestShade/FinalBlit"
 
             #include "QSWorld.hlsl"
 
-            // 1 = lit, 0 = shadowed, with bilinear blending between the 4 nearest shadow-map texels.
-            half QSLit(float2 uv, float d, float t)
+            // 1 = lit, 0 = shadowed, with bilinear blending between the 4 nearest shadow-map texels (read in one go).
+            half QSPcf(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float t)
             {
-                float2 p = uv / t - 0.5;
-                float2 f = frac(p);
-                float2 b = (floor(p) + 0.5) * t;
-                half a0 = SAMPLE_TEXTURE2D_LOD(_QS_SMTex, sampler_QS_SMTex, b, 0).r >= d ? 1 : 0;
-                half a1 = SAMPLE_TEXTURE2D_LOD(_QS_SMTex, sampler_QS_SMTex, b + float2(t, 0), 0).r >= d ? 1 : 0;
-                half a2 = SAMPLE_TEXTURE2D_LOD(_QS_SMTex, sampler_QS_SMTex, b + float2(0, t), 0).r >= d ? 1 : 0;
-                half a3 = SAMPLE_TEXTURE2D_LOD(_QS_SMTex, sampler_QS_SMTex, b + float2(t, t), 0).r >= d ? 1 : 0;
-                return lerp(lerp(a0, a1, f.x), lerp(a2, a3, f.x), f.y);
+                float2 p = uv / t - 0.5, f = frac(p);
+                half4 g = GATHER_RED_TEXTURE2D(tex, smp, (floor(p) + 1) * t) >= d ? 1 : 0;
+                return lerp(lerp(g.w, g.z, f.x), lerp(g.x, g.y, f.x), f.y);
             }
 
             float4 _QS_SMParams; // x: world size of one shadow-map texel (m)
@@ -197,10 +192,9 @@ Shader "Hidden/QuestShade/FinalBlit"
                 if (edge.x <= 0 || edge.y <= 0) return 1;
                 float d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz) - _QS_SMOpts.z * close;
                 float t = _QS_SMDir.w;
-                float r = max(_QS_SMOpts.w, 0.5) * t * close;
                 // One bilinear-filtered comparison (4 texels): a crisp edge one shadow-map texel wide. The old "4 quick samples,
                 // then blur near edges" left a sharp edge with a second, lighter ring around it; this is sharper and 4x cheaper.
-                half lit = QSLit(suv, d, t);
+                half lit = QSPcf(TEXTURE2D_ARGS(_QS_SMTex, sampler_QS_SMTex), suv, d, t);
                 half shade = (1 - lit) * face * saturate(min(edge.x, edge.y) * 10); // fade out near the edge of the map
                 return 1 - shade * _QS_SMOrigin.w;
             }
@@ -221,12 +215,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float2 edge = min(uv, 1 - uv);
                 if (edge.x <= 0 || edge.y <= 0) return 1;
                 float d = dot(w - _QS_SWOrigin.xyz, _QS_SWDir.xyz) - 0.03, t = _QS_SWDir.w;
-                float2 p = uv / t - 0.5, f = frac(p), b = (floor(p) + 0.5) * t;
-                half a0 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b, 0).r >= d ? 1 : 0;
-                half a1 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b + float2(t, 0), 0).r >= d ? 1 : 0;
-                half a2 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b + float2(0, t), 0).r >= d ? 1 : 0;
-                half a3 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b + float2(t, t), 0).r >= d ? 1 : 0;
-                half lit = lerp(lerp(a0, a1, f.x), lerp(a2, a3, f.x), f.y);
+                half lit = QSPcf(TEXTURE2D_ARGS(_QS_SWTex, sampler_QS_SWTex), uv, d, t);
                 // Levels already have many of these shadows painted into their light: don't darken what is dark already.
                 half room = smoothstep(0.01, 0.12, dot(c, half3(0.3, 0.6, 0.1)));
                 return 1 - (1 - lit) * face * room * saturate(min(edge.x, edge.y) * 8) * _QS_SWOrigin.w;
@@ -239,23 +228,8 @@ Shader "Hidden/QuestShade/FinalBlit"
             float4 _QS_FLDir;     // xyz: beam direction, w: cos(outer half-angle)
             float4 _QS_FLParams;  // x: range, y: 1/res, z: cos(inner half-angle), w: bias (m)
             float4 _QS_FLParams2; // x: extra flashlight light on every surface (0 = off)
-            float _QS_FLURP;      // 1 = the engine is drawing a shadow map for the flashlight (slice 0)
-            TEXTURE2D_SHADOW(_AdditionalLightsShadowmapTexture); SAMPLER_CMP(sampler_AdditionalLightsShadowmapTexture);
-            float4x4 _AdditionalLightsWorldToShadow[4];
 
             // x: flashlight shadow (1 = not blocked), y: how strongly the flashlight lights this spot (0..1)
-            half QSLitFL(float2 uv, float d, float t)
-            {
-                float2 p = uv / t - 0.5;
-                float2 f = frac(p);
-                float2 b = (floor(p) + 0.5) * t;
-                half a0 = SAMPLE_TEXTURE2D_LOD(_QS_FLTex, sampler_QS_FLTex, b, 0).r >= d ? 1 : 0;
-                half a1 = SAMPLE_TEXTURE2D_LOD(_QS_FLTex, sampler_QS_FLTex, b + float2(t, 0), 0).r >= d ? 1 : 0;
-                half a2 = SAMPLE_TEXTURE2D_LOD(_QS_FLTex, sampler_QS_FLTex, b + float2(0, t), 0).r >= d ? 1 : 0;
-                half a3 = SAMPLE_TEXTURE2D_LOD(_QS_FLTex, sampler_QS_FLTex, b + float2(t, t), 0).r >= d ? 1 : 0;
-                return lerp(lerp(a0, a1, f.x), lerp(a2, a3, f.x), f.y);
-            }
-
             half2 QSFlash(float3 w, float3 nrm)
             {
                 UNITY_BRANCH if (_QS_FLPos.w <= 0) return half2(1, 0);
@@ -277,19 +251,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float d = length(wo - _QS_FLPos.xyz) - _QS_FLParams.w;
                 float t = _QS_FLParams.y;
                 // One bilinear-filtered comparison: crisp edges, no ring, cheap.
-                half lit = QSLitFL(fuv, d, t);
-                // Level geometry (walls, floors...) from the engine's own shadow map for this flashlight, so light and shadows
-                // don't pass through walls. Our map above covers you, held items and props.
-                UNITY_BRANCH if (_QS_FLURP > 0.5)
-                {
-                    float4 sc = mul(_AdditionalLightsWorldToShadow[0], float4(wo, 1));
-                    if (sc.w > 0)
-                    {
-                        sc.xyz /= sc.w;
-                        if (sc.x > 0 && sc.x < 1 && sc.y > 0 && sc.y < 1)
-                            lit *= SAMPLE_TEXTURE2D_SHADOW(_AdditionalLightsShadowmapTexture, sampler_AdditionalLightsShadowmapTexture, sc.xyz);
-                    }
-                }
+                half lit = QSPcf(TEXTURE2D_ARGS(_QS_FLTex, sampler_QS_FLTex), fuv, d, t);
                 // Smooth falloffs: soft beam edge and a light-like fade with distance (bright close, long gentle tail),
                 // instead of straight lines that left bright bands and dark patches.
                 half cone = smoothstep(_QS_FLDir.w, _QS_FLParams.z, cosA);
@@ -402,10 +364,10 @@ Shader "Hidden/QuestShade/FinalBlit"
                 {
                     float qa = q * 2.3999632 + k.x * 6.28, qr = sqrt((q + 0.5) / 9.0) * 0.17;
                     half3 s = min(FetchRaw(saturate(cuv + float2(cos(qa), sin(qa)) * qr / asp)), 4);
-                    g += s * smoothstep(0.35, 1.1, max(s.r, max(s.g, s.b)));
+                    g += s * smoothstep(0.8, 1.0, max(s.r, max(s.g, s.b)));
                 }
-                c *= 1 - m * 0.10 * saturate(amount);           // it also blocks a little
-                return c + g * (m * amount * 0.055);
+                // Nothing bright near it: the speck can't be seen at all.
+                return c + g * (m * amount * 0.07);
             }
 
             // Headset depth of field: only what is further away than what you look at goes soft. Near things stay sharp (blurred hands are

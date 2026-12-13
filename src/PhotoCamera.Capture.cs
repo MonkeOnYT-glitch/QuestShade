@@ -20,7 +20,7 @@ namespace QuestShade
         {
             error = null;
             if (Recording) { error = Streaming ? null : "Stop recording first"; return Streaming; }
-            if (reuse == null && string.IsNullOrWhiteSpace(cfg.StreamKey)) { error = "Add your stream key in QuestShade.ini under [Stream] first"; return false; }
+            if (reuse == null && string.IsNullOrWhiteSpace(cfg.StreamKey)) { error = "Set up your stream first: Livestream > Patch here"; return false; }
             if (reuse != null) { reuse.Resume(); _rec.Stream = reuse; }
             else _rec.Stream = new RtmpClient(cfg.StreamServer, cfg.StreamKey);
             // Vertical streams render sideways exactly like vertical recordings (same preview, timestamp and framing);
@@ -159,6 +159,7 @@ namespace QuestShade
                     _photoGraded = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                     if (Fx.GradeAgain(_photoRT, _photoGraded)) shot = _photoGraded; else { RenderTexture.ReleaseTemporary(_photoGraded); _photoGraded = null; }
                 }
+                DrawStamp(shot);
                 _photoReq = AsyncGPUReadback.Request(shot, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
                 _photoW = w; _photoH = h; _photoVertical = _vertical; _photoReqTag = PhotoTag; _photoReading = true;
                 PhotoTag = null;

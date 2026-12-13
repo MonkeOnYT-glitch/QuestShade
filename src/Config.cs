@@ -90,6 +90,27 @@ namespace QuestShade
         public bool ChatOnWrist = true, ChatRightWrist; public int ChatLines = 6; public string ChatYouTube = "", ChatTwitch = ""; // wrist chat (beta)
         public bool BetaOverride; // [Beta] Enabled = true shows beta features without the test-builds updater
 
+        // Everything the stream page sent: used right away and written to the ini so it's there next time.
+        public string ApplyStream(Dictionary<string, string> set)
+        {
+            string G(string k) => set.TryGetValue(k, out var v) ? v : "";
+            string server = G("server"), key = G("key");
+            if (key.Length == 0 || key.IndexOf(' ') >= 0 || !Uri.TryCreate(server, UriKind.Absolute, out var u) || (u.Scheme != "rtmp" && u.Scheme != "rtmps")) return "The server or key didn't look right. Try again.";
+            // Kick shows its server without the last part it needs.
+            if (u.AbsolutePath.Trim('/').Length == 0 && u.Host.EndsWith(".live-video.net", StringComparison.OrdinalIgnoreCase)) server = server.TrimEnd('/') + "/app";
+            EnsureStreamSection();
+            StreamServer = server; StreamKey = key; StreamVertical = G("vertical") == "true";
+            string q = G("quality"); if (q != "480p" && q != "1080p") q = "720p";
+            (StreamWidth, StreamHeight, StreamBitrateKbps) = q switch { "480p" => (848, 480, 2500), "1080p" => (1920, 1080, 6000), _ => (1280, 720, 4500) };
+            SetKey("Stream", "Server", server); SetKey("Stream", "Key", key); SetKey("Stream", "Quality", q); SetKey("Stream", "Bitrate", "auto");
+            SetKey("Stream", "Vertical", StreamVertical ? "true" : "false");
+            // Chat follows the site you stream to.
+            ChatYouTube = G("chat.youtube"); ChatTwitch = G("chat.twitch").TrimStart('@');
+            int slash = ChatTwitch.LastIndexOf('/'); if (slash >= 0) ChatTwitch = ChatTwitch.Substring(slash + 1);
+            SetKey("Stream", "ChatYouTube", ChatYouTube); SetKey("Stream", "ChatTwitch", ChatTwitch);
+            return null;
+        }
+
         // Writes a [Stream] section people can fill in (only once someone opens the livestream page).
         public void EnsureStreamSection()
         {
@@ -98,7 +119,7 @@ namespace QuestShade
                 if (File.Exists(MainIniPath) && File.ReadAllText(MainIniPath).IndexOf("[Stream]", StringComparison.OrdinalIgnoreCase) >= 0) return;
                 File.AppendAllText(MainIniPath,
                     "\n[Stream]\n" +
-                    "; Livestream. Server + stream key from your streaming site:\n" +
+                    "; Livestream. Easiest: in the game press Livestream > Patch here. By hand: server + stream key from your streaming site:\n" +
                     ";   Twitch:  rtmp://live.twitch.tv/app            (key: dashboard.twitch.tv > Settings > Stream)\n" +
                     ";   YouTube: rtmp://a.rtmp.youtube.com/live2      (key: YouTube Studio > Go live > Stream)\n" +
                     ";   Kick:    the rtmps:// server from Kick > Settings > Stream\n" +

@@ -4,7 +4,7 @@ using UnityEngine.XR;
 
 namespace QuestShade
 {
-    // 2.0 camera features: zoom by hand, throwing, gun cam, camera light, hand lock, steady cam, wrist preview.
+    // 2.0 camera features: zoom by hand, throwing, gun cam, camera light, steady cam, wrist preview.
     internal sealed partial class PhotoCamera
     {
         public bool TrigL, TrigR;             // set by Mod each frame
@@ -45,13 +45,29 @@ namespace QuestShade
             if (Mathf.Abs(fov - _zoomBuzz) > 5f) { _zoomBuzz = fov; Feedback?.Invoke(null, hand != 1); }
         }
 
-        // ---- Lock to a hand: the camera stays in that hand without holding grip.
-        private bool LockTick(Config cfg, Camera head)
+        // ---- Put in a hand from the menu: it stays there without holding grip. Squeeze that hand's grip and let go to place it.
+        internal bool Sticky => _sticky >= 0;
+        private int _sticky = -1; private bool _stickyArmed;
+        public bool BringToHand(Config cfg, Camera head, int hand)
         {
-            if (cfg.LockHand == 0 || !Mod.BetaOn || Hidden || !_hasDevicePose) return false;
-            int h = cfg.LockHand - 1;
-            if (_held != h) StartHold(cfg, head, h, h == 0 ? 1 : 0);
-            return _held == h;
+            if (PropActive) return BringToHand(hand);
+            if (!Open || Hidden || head == null || HandBusySafe(hand)) return false;
+            if (!_hasDevicePose) { SpawnPose(head, out _devPos, out _devRot); _hasDevicePose = true; }
+            _flying = false;
+            StartHold(cfg, head, hand - 1, hand == 1 ? 1 : 0);
+            if (_held != hand - 1) return false;
+            _sticky = _held; _stickyArmed = false;
+            return true;
+        }
+        private bool StickyTick(Config cfg, Camera head, bool downL, bool downR, bool gripL, bool gripR)
+        {
+            if (_held < 0 || _sticky != _held) { _sticky = -1; return false; }
+            if (Hidden) { _sticky = -1; return false; }
+            int other = 1 - _held;
+            if ((other == 0 ? downL : downR) && !HandBusySafe(other + 1) && Reach(head, other, out int handle) < float.MaxValue) { _sticky = -1; StartHold(cfg, head, other, handle); return true; }
+            if (_held == 0 ? downL : downR) _stickyArmed = true;
+            if (_stickyArmed && !(_held == 0 ? gripL : gripR)) { _sticky = -1; DropHold(cfg, false); }
+            return true;
         }
 
         // ---- Throwing / dropping. Our own small simulation instead of a Rigidbody: nothing in the game can grab, break or

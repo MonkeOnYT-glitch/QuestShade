@@ -37,6 +37,7 @@ const MAX_INI = 6000, MAX_NAME = 40, MAX_AUTHOR = 24, SHARES_PER_HOUR = 5;
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(discordTick(env).catch(e => console.log("discord tick failed", e)));
+    ctx.waitUntil(env.DB.prepare("DELETE FROM setups WHERE created < ?1").bind(Date.now() - SETUP_MS).run().catch(e => console.log("setup cleanup failed", e)));
     ctx.waitUntil(hideSlop(env).catch(e => console.log("slop cleanup failed", e)));
   },
 
@@ -46,6 +47,7 @@ export default {
     try {
       if (req.method === "POST" && parts[0] === "discord" && parts[1] === "interactions") return await interaction(req, env, ctx);
       if (parts.length === 0) return json({ ok: true, service: "QuestShade presets" });
+      if (parts[0] === "api" && parts[1] === "stream") return await setup(req, env, parts[2], parts[3]);
       if (parts[0] !== "api" || parts[1] !== "presets") return err(404, "Not found");
       const id = parts[2], action = parts[3];
       if (req.method === "GET" && id === "share" && !action) {
@@ -69,6 +71,38 @@ export default {
     }
   },
 };
+
+// Stream setup. The game opens a box under an id only it and the person with the code can work out, the website puts one locked
+// message in, the game takes it out once. The server can't read it and never logs it.
+const SETUP_MS = 15 * 60_000;
+async function setup(req, env, id, action) {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" } });
+  if (!/^[0-9a-f]{32}$/.test(id || "")) return err(400, "Bad request");
+  const since = Date.now() - SETUP_MS;
+  if (req.method === "GET" && action === "open") {
+    const who = (await sha("setup|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 24);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM setups WHERE who = ?1 AND created > ?2").bind(who, since).first();
+    if (n && n.n >= 20) return err(429, "Too many tries. Wait a few minutes");
+    await env.DB.prepare("INSERT OR IGNORE INTO setups (id, who, created) VALUES (?1, ?2, ?3)").bind(id, who, Date.now()).run();
+    return json({ ok: true });
+  }
+  const row = await env.DB.prepare("SELECT d, taken FROM setups WHERE id = ?1 AND created > ?2").bind(id, since).first();
+  if (!row) return err(404, "That code isn't right, or it ran out. Press Patch here in the game for a new one");
+  if (req.method === "GET" && action === "state") return json({ state: row.taken ? "done" : row.d ? "sent" : "open" });
+  if (req.method === "GET" && action === "take") {
+    if (!row.d) return json({ d: null });
+    await env.DB.prepare("UPDATE setups SET d = NULL, taken = 1 WHERE id = ?1").bind(id).run();
+    return json({ d: row.d });
+  }
+  if (req.method === "POST" && !action) {
+    if (row.taken) return err(409, "This code was already used. Press Patch here in the game for a new one");
+    const d = (await req.text()).trim();
+    if (d.length < 60 || d.length > 4000 || !/^[A-Za-z0-9_-]+$/.test(d)) return err(400, "Bad request");
+    await env.DB.prepare("UPDATE setups SET d = ?2 WHERE id = ?1 AND taken = 0").bind(id, d).run();
+    return json({ ok: true });
+  }
+  return err(405, "Not allowed");
+}
 
 async function list(url, env) {
   const sort = url.searchParams.get("sort") === "top" ? "likes DESC, created DESC" : "created DESC";
@@ -222,6 +256,6 @@ async function notify(env, content) {
 }
 function json(o, status = 200) {
   return new Response(JSON.stringify(o), { status, headers: {
-    "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*" } });
+    "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
 }
 function err(status, message) { return json({ error: message }, status); }

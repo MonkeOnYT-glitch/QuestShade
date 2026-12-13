@@ -9,6 +9,10 @@ namespace QuestShade
     {
         public const int Size = 32;
 
+        // Every section Bake reads.
+        public static bool Uses(string section) => section.StartsWith("RS ", StringComparison.OrdinalIgnoreCase) || Array.IndexOf(Sections, section.ToLowerInvariant()) >= 0;
+        private static readonly string[] Sections = { "color", "whitebalance", "liftgammagain", "shadowsmidtoneshighlights", "splittoning", "channelmixer", "reshadechain" };
+
         public static bool HasGrading(Ini p) =>
             p.Enabled("Color") || p.Enabled("WhiteBalance") || p.Enabled("LiftGammaGain") || p.Enabled("ShadowsMidtonesHighlights") ||
             p.Enabled("SplitToning") || p.Enabled("ChannelMixer") || p.Has("ReShadeChain");

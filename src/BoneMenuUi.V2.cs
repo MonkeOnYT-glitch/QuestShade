@@ -5,18 +5,18 @@ using UnityEngine;
 
 namespace QuestShade
 {
-    // Menu pages added in 2.0: performance modes, hand lock and blood.
+    // Menu pages added in 2.0: performance modes and blood.
     internal static class MenuV2
     {
         private static readonly Color Info = new Color(1f, 0.75f, 0.35f);
-        private static readonly FunctionElement[] _perf = new FunctionElement[4], _lock = new FunctionElement[3];
+        private static readonly FunctionElement[] _perf = new FunctionElement[4];
         private static Page _blood;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Performance(Page root, Mod mod, Config cfg)
         {
-            var perf = root.CreatePage("Performance (more fps)", Color.white, 8, true);
-            string[] names = { "Custom (your own settings)", "Max FPS", "Balanced", "Best looking" };
+            var perf = root.CreatePage("Performance", Color.white, 8, true);
+            string[] names = { "My own settings", "Max FPS", "Balanced", "Best looking" };
             for (int i = 0; i < 4; i++)
             {
                 int m = i;
@@ -27,15 +27,6 @@ namespace QuestShade
                 });
             }
             Mark(_perf, (int)cfg.Perf);
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void LockHand(Page lk, Config cfg)
-        {
-            lk.CreateFunction("What's this?", Info, () => BoneMenuUi.Notify("The camera stays on that hand until you turn this off. If that hand holds a gun, its trigger only shoots the gun.", 6f));
-            string[] hands = { "Off", "Left hand", "Right hand" };
-            for (int i = 0; i < 3; i++) { int h = i; _lock[i] = lk.CreateFunction(hands[i], Color.white, () => { cfg.LockHand = h; cfg.SaveMenuSettings(); Mark(_lock, h); }); }
-            Mark(_lock, cfg.LockHand);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

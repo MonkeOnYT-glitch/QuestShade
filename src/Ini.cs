@@ -44,6 +44,19 @@ namespace QuestShade
             return d;
         }
 
+        // All settings of some sections as one string, to see whether they changed.
+        public string Key(Func<string, bool> sections)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var s in _data)
+            {
+                if (!sections(s.Key)) continue;
+                sb.Append('[').Append(s.Key).Append(']');
+                foreach (var kv in s.Value) sb.Append(kv.Key).Append('=').Append(kv.Value).Append(';');
+            }
+            return sb.ToString();
+        }
+
         public bool Has(string section) => _data.ContainsKey(section);
 
         public void Set(string section, string key, string value) => GetOrAdd(section)[key] = value;

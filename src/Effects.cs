@@ -45,6 +45,7 @@ namespace QuestShade
         private static bool IsQuest => Application.platform == RuntimePlatform.Android;
 
         public void MarkDirty() => _dirty = true;
+        private float _rebuiltAt = -10f; private string _lutKey;
 
         private bool EnsureShader()
         {
@@ -77,20 +78,8 @@ namespace QuestShade
         public bool WantsPreviewHQ => HQReady && _cfg.BloomDofPreview;
         public bool WantsDepth => _dofStrength > 0f;
 
-        private bool _liveDof, _depthForced, _origDepth;
-        private void ApplyHeadsetDepth()
-        {
-            bool want = Active && _liveDof && _data != null;
-            if (want == _depthForced) return;
-            try
-            {
-                if (want) { _origDepth = _data.requiresDepthTexture; _data.requiresDepthTexture = true; }
-                else if (_data != null) _data.requiresDepthTexture = _origDepth;
-            }
-            catch { }
-            _depthForced = want;
-        }
-
+        private bool _liveDof;
+        private void ApplyHeadsetDepth() { if (Active && _liveDof && _data != null) HeadDepth.Want(); }
 
         private void SetLive(Config cfg, Ini p)
         {
@@ -247,6 +236,32 @@ namespace QuestShade
                 }
             }
         }
+
+        // The timestamp, on top of the finished picture (see the last pass of QSPost).
+        public bool CanStamp => _post != null && _post.passCount > 9;
+        public void DrawStamp(RenderTexture dst, Texture2D letters, Matrix4x4 a, Matrix4x4 b, Matrix4x4 c, bool sideways)
+        {
+            if (!CanStamp || dst == null || letters == null) return;
+            _post.SetMatrix(StA, a); _post.SetMatrix(StB, b); _post.SetMatrix(StC, c);
+            _post.SetVector(StSize, new Vector4(dst.width, dst.height, sideways ? 1f : 0f, Mathf.Min(dst.width, dst.height) * (sideways ? 0.05f : 0.046f)));
+            Graphics.Blit(letters, dst, _post, 9);
+        }
+        public bool CanHud => _post != null && _post.passCount > 12;
+        public void HudArt(Texture art, RenderTexture to) => Graphics.Blit(art, to, _post, 10);
+        public void HudText(Texture letters, RenderTexture to, Matrix4x4 a, Matrix4x4 b, Matrix4x4 c, Vector4 line, Vector4 font, Vector4 col)
+        {
+            _post.SetMatrix(HdA, a); _post.SetMatrix(HdB, b); _post.SetMatrix(HdC, c); _post.SetVector(HdLine, line); _post.SetVector(HdFont, font); _post.SetVector(HdCol, col);
+            Graphics.Blit(letters, to, _post, 11);
+        }
+        public void HudDraw(RenderTexture hud, RenderTexture dst, bool sideways, Vector4 place, Vector4 dot, Vector4 edge)
+        {
+            if (!CanHud) return;
+            _post.SetVector(StSize, new Vector4(dst.width, dst.height, sideways ? 1f : 0f, 0f)); _post.SetVector(HdPlace, place); _post.SetVector(HdDot, dot); _post.SetVector(HdEdge, edge);
+            Graphics.Blit(hud, dst, _post, 12);
+        }
+        private static readonly int HdA = Shader.PropertyToID("_QS_HdA"), HdB = Shader.PropertyToID("_QS_HdB"), HdC = Shader.PropertyToID("_QS_HdC"), HdLine = Shader.PropertyToID("_QS_HdLine"), HdFont = Shader.PropertyToID("_QS_HdFont"),
+            HdCol = Shader.PropertyToID("_QS_HdCol"), HdPlace = Shader.PropertyToID("_QS_HdPlace"), HdDot = Shader.PropertyToID("_QS_HdDot"), HdEdge = Shader.PropertyToID("_QS_HdEdge");
+        private static readonly int StA = Shader.PropertyToID("_QS_StA"), StB = Shader.PropertyToID("_QS_StB"), StC = Shader.PropertyToID("_QS_StC"), StSize = Shader.PropertyToID("_QS_StSize");
 
         private Vector4 _dofV; private bool _autoFocus; private float _headFocus = -1f, _headFocusTo, _headFocusIn;
         public bool AutoFocus => _autoFocus && _dofStrength > 0f;
@@ -508,6 +523,7 @@ namespace QuestShade
                 if (photo) CamDiag.Step(PhotoHQ ? "lens render (bloom/dof prepass)" : "lens render");
                 var pass = stereo ? _mat : head ? _matMono : photo ? (PhotoHQ && _matPre != null ? _matPre : _matMono) : null;
                 PickVariant(pass, head);
+                if (head) HeadDepth.Begin(_cfg, _renderer, _data);
                 fbp.m_BlitMaterial = pass != null ? pass : _origBlit;
                 if (photo && cam.targetTexture != null)
                 {
@@ -567,8 +583,7 @@ namespace QuestShade
                 Mod.Log.Msg("Final blit restored to the game's original");
             }
             if (_postChanged && _data != null) { try { _data.renderPostProcessing = _origPost; } catch { } }
-            if (_depthForced && _data != null) { try { _data.requiresDepthTexture = _origDepth; } catch { } }
-            _depthForced = false;
+            HeadDepth.Unhooked();
             _postChanged = false;
             _hooked = false; _renderer = null; _origBlit = null;
             Active = false;
@@ -576,9 +591,10 @@ namespace QuestShade
 
         public void Tick(Config cfg)
         {
-            if (_dirty)
+            // Applying everything takes a moment, so holding a menu button down only does it a few times a second, not on every click.
+            if (_dirty && Time.unscaledTime - _rebuiltAt > 0.35f)
             {
-                _dirty = false;
+                _dirty = false; _rebuiltAt = Time.unscaledTime;
                 try { Rebuild(cfg); }
                 catch (Exception e) { Mod.Log.Error("Failed to apply preset: " + e); }
                 EnsureCamera(cfg);
@@ -812,7 +828,9 @@ BokehIntensity = 0.3
             bool grade = Grade.HasGrading(p);
             if (grade)
             {
-                _lut = Grade.Bake(p, _lut);
+                // The colour table only changes with the colour settings, and working it out is the slow part.
+                string lk = p.Key(Grade.Uses);
+                if (_lut == null || lk != _lutKey) { _lut = Grade.Bake(p, _lut); _lutKey = lk; }
                 m.SetTexture(ID.Lut, _lut);
                 m.SetVector(ID.LutParams, new Vector4(1f / (Grade.Size * Grade.Size), 1f / Grade.Size, Grade.Size - 1, 1));
                 n++;
@@ -900,7 +918,7 @@ BokehIntensity = 0.3
             _variant.Clear(); // the materials were just copied from each other, sizes included
             bool beta = Mod.BetaOn;
             var head = beta && cfg.OverlayHeadset != Overlay.Off ? new Vector4((int)cfg.OverlayHeadset, cfg.OverlayStrength, 1, 0) : Vector4.zero;
-            var lens = beta && cfg.OverlayCamera != Overlay.Off ? new Vector4((int)cfg.OverlayCamera, cfg.OverlayStrength, 0, 0) : Vector4.zero;
+            var lens = beta && cfg.OverlayCamera != Overlay.Off && cfg.OverlayCamera < Overlay.Bodycam ? new Vector4((int)cfg.OverlayCamera, cfg.OverlayStrength, 0, 0) : Vector4.zero;
             if (!OverlayMaps(_mat, cfg.OverlayHeadset, head.x > 0)) head = Vector4.zero;
             if (!OverlayMaps(_matMono, cfg.OverlayCamera, lens.x > 0) || !OverlayMaps(_matPre, cfg.OverlayCamera, lens.x > 0) || !OverlayMaps(_post, cfg.OverlayCamera, lens.x > 0)) lens = Vector4.zero;
             _mat.SetVector(ID.Overlay, head);

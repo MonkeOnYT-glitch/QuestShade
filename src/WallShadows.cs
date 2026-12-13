@@ -35,6 +35,7 @@ namespace QuestShade
 
         public static void OnLevel()
         {
+            _flOn = 0; _flDraw.Clear();
             _items.Clear(); _draw.Clear(); _found = null; _next = 0; _ready = false; _logged = false; _scenes = -1;
             _findAt = Time.unscaledTime + 3f;
             Shader.SetGlobalVector(OriginId, Vector4.zero);
@@ -49,7 +50,8 @@ namespace QuestShade
         private static string Guard => System.IO.Path.Combine(Config.Root, "wall-shadows.txt");
         private static bool _checked; private static int _maps; private static float _safeAt;
 
-        public static void Tick(Vector3 head, Vector3 dir)
+        // sun: draw the sun's map too, not only keep the list of level objects ready for the flashlight.
+        public static void Tick(Vector3 head, Vector3 dir, bool sun)
         {
             if (_failed || ShaderPack.WallCaster == null) return;
             if (!_checked)
@@ -57,18 +59,18 @@ namespace QuestShade
                 _checked = true;
                 try { if (System.IO.File.Exists(Guard) && System.IO.File.ReadAllText(Guard) == Mod.BuildVersion) { _failed = true; Mod.Log.Warning("Wall shadows: the game closed while they were starting last time, so they stay off in this version. Delete wall-shadows.txt to try again."); return; } } catch { }
             }
-            try { Run(head, dir); }
+            try { Run(head, dir, sun); }
             catch (Exception e) { _failed = true; Off(); Mod.Log.Warning("Wall shadows: turned off after an error (not a crash): " + e); }
         }
 
-        private static void Run(Vector3 head, Vector3 dir)
+        private static void Run(Vector3 head, Vector3 dir, bool sun)
         {
             float now = Time.unscaledTime;
             int scenes = SceneManager.sceneCount;
             if (scenes != _scenes) { if (_scenes >= 0 || _findAt < 0f) _findAt = now + 1.5f; _scenes = scenes; } // the level streamed a part in or out
             if (_findAt >= 0f && now >= _findAt && _found == null) { _findAt = -1f; _found = UnityEngine.Object.FindObjectsOfType<MeshRenderer>(); _next = 0; _fresh.Clear(); }
             if (_found != null) Sort();
-            if (_items.Count == 0) { Off(); return; }
+            if (_items.Count == 0 || !sun) { Off(); return; }
 
             // Indoors the sun would be blocked by the ceiling and the whole room would go dark (its baked light is dark enough already),
             // so only what is below the ceiling over your head casts.
@@ -124,6 +126,64 @@ namespace QuestShade
             if (!_logged) { _logged = true; Mod.Log.Msg($"Wall shadows: {_items.Count} fixed level objects can cast ({total} looked at)"); }
         }
 
+        // ---- The flashlight: everything fixed inside its cone, added to the map that already has your hands, props and NPCs in it.
+        private const int MaxFlash = 90;
+        private static CommandBuffer _flCb; private static readonly List<Item> _flDraw = new List<Item>(); private static int _flOn; private static bool _flFailed;
+        private static float _flPickAt; private static Vector3 _flAt, _flDir;
+
+        public static void DrawFlash(RenderTexture rt, Vector3 at, Vector3 fwd, float angle, float range, Matrix4x4 vp)
+        {
+            if (_flFailed || _failed || _items.Count == 0 || ShaderPack.WallCaster == null || rt == null) return;
+            try
+            {
+                long t0 = Prof.Now;
+                if (_mat == null) _mat = new Material(ShaderPack.WallCaster) { name = "QuestShade_WallCaster", hideFlags = HideFlags.HideAndDontSave };
+                if (_mat.passCount < 2) { _flFailed = true; return; }
+                // Which walls: worked out a few times a second with some room around the beam, not every frame.
+                float now = Time.unscaledTime;
+                if (now >= _flPickAt || _flOn == 0 || (at - _flAt).sqrMagnitude > 0.25f || Vector3.Angle(fwd, _flDir) > 8f) { _flPickAt = now + 0.5f; _flAt = at; _flDir = fwd; PickFlash(at, fwd, angle * 0.5f + 12f, range); RecordFlash(rt); }
+                if (_flDraw.Count == 0) return;
+                Shader.SetGlobalMatrix(VPId, vp);
+                Shader.SetGlobalVector(DrawId, new Vector4(at.x, at.y, at.z, 0f));
+                Graphics.ExecuteCommandBuffer(_flCb);
+                Prof.Add("(drawing flashlight walls)", t0);
+            }
+            catch (Exception e) { _flFailed = true; Mod.Log.Warning("Flashlight walls: turned off after an error (not a crash): " + e); }
+        }
+
+        private static void RecordFlash(RenderTexture rt)
+        {
+            _flCb ??= new CommandBuffer { name = "QuestShade flashlight walls" };
+            _flCb.Clear();
+            _flCb.SetRenderTarget(new RenderTargetIdentifier(rt));
+            foreach (var it in _flDraw)
+            {
+                if (it.R == null || !it.R.enabled || !it.R.gameObject.activeInHierarchy) continue;
+                for (int s = 0; s < it.Subs; s++) if ((it.Solid & (1u << s)) != 0) _flCb.DrawRenderer(it.R, _mat, s, 1);
+            }
+        }
+
+        private static void PickFlash(Vector3 at, Vector3 fwd, float half, float range)
+        {
+            _flDraw.Clear();
+            float cos = Mathf.Cos(half * Mathf.Deg2Rad), sin = Mathf.Sin(half * Mathf.Deg2Rad);
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var it = _items[i]; var v = it.C - at;
+                float r = it.E.magnitude, along = Vector3.Dot(v, fwd), d2 = v.sqrMagnitude;
+                if (along < -r || along > range + r) continue;
+                // Ball against cone.
+                float side = Mathf.Sqrt(Mathf.Max(0f, d2 - along * along));
+                if (d2 > r * r && side * cos - along * sin > r) continue;
+                var q = new Vector3(Mathf.Max(0f, Mathf.Abs(v.x) - it.E.x), Mathf.Max(0f, Mathf.Abs(v.y) - it.E.y), Mathf.Max(0f, Mathf.Abs(v.z) - it.E.z));
+                it.D = q.sqrMagnitude;
+                if (it.D > range * range) continue;
+                _flDraw.Add(it);
+            }
+            if (_flDraw.Count > MaxFlash) { _flDraw.Sort((a, b) => a.D.CompareTo(b.D)); _flDraw.RemoveRange(MaxFlash, _flDraw.Count - MaxFlash); }
+            if (_flOn++ == 0) Mod.Log.Msg($"Flashlight: {_flDraw.Count} walls / fixed objects block the beam");
+        }
+
         private static float Reach(Vector3 e, Vector3 a) => Mathf.Abs(a.x) * e.x + Mathf.Abs(a.y) * e.y + Mathf.Abs(a.z) * e.z;
 
         private static void Draw(Vector3 head, Vector3 dir)
@@ -161,13 +221,13 @@ namespace QuestShade
 
             var view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(origin, rot, Vector3.one).inverse;
             var proj = Matrix4x4.Ortho(-Range, Range, -Range, Range, 0.02f, Depth);
-            Shader.SetGlobalMatrix(VPId, GL.GetGPUProjectionMatrix(proj, true) * view);
             Shader.SetGlobalMatrix(MId, Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f)) * proj * view);
-            Shader.SetGlobalVector(DrawId, new Vector4(origin.x, origin.y, origin.z, _clip));
             Shader.SetGlobalVector(DirId, new Vector4(dir.x, dir.y, dir.z, 1f / Res));
             Shader.SetGlobalVector(ParamsId, new Vector4(texel, 0f, 0f, 0f));
 
             _cb.Clear();
+            _cb.SetGlobalMatrix(VPId, GL.GetGPUProjectionMatrix(proj, true) * view);
+            _cb.SetGlobalVector(DrawId, new Vector4(origin.x, origin.y, origin.z, _clip));
             _cb.SetRenderTarget(new RenderTargetIdentifier(_rt));
             _cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
             int drawn = 0;

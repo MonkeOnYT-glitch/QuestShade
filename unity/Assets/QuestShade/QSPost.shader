@@ -166,7 +166,8 @@ Shader "Hidden/QuestShade/Post"
                         half3 flare = SAMPLE_TEXTURE2D_LOD(_QS_FlareTex, sampler_QS_FlareTex, uv, 0).rgb * _QS_Flare.x;
                         add += flare;
                         UNITY_BRANCH if (_QS_Dirt.x > 0)
-                            add += flare * SAMPLE_TEXTURE2D_LOD(_QS_DirtTex, sampler_QS_DirtTex, uv, 0).r * _QS_Dirt.x * 5;
+                            // Dirt only lights up when something really bright is in the shot.
+                            add += flare * SAMPLE_TEXTURE2D_LOD(_QS_DirtTex, sampler_QS_DirtTex, uv, 0).r * _QS_Dirt.x * 6 * smoothstep(0.03, 0.18, max(flare.r, max(flare.g, flare.b)) );
                     }
                     c += add;
                 }
@@ -265,6 +266,102 @@ Shader "Hidden/QuestShade/Post"
                 half3 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv, 0).rgb;
                 half3 p = SAMPLE_TEXTURE2D_LOD(_QS_PrevTex, sampler_QS_PrevTex, i.uv, 0).rgb;
                 return half4(Safe(lerp(c, p, _QS_MotionBlur)), 1);
+            }
+            ENDHLSL
+        }
+        // Timestamp: drawn onto the finished picture, after every blur and effect, so it is always sharp.
+        Pass
+        {
+            Blend SrcAlpha OneMinusSrcAlpha
+            ColorMask RGB
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 _QS_StSize;   // xy: picture size in pixels, z: 1 = the picture lies on its side (vertical video), w: letter height in pixels
+            float4x4 _QS_StA, _QS_StB, _QS_StC; // 2 lines of 24 letters (numbers into the letter sheet, 0 = empty)
+            half4 Frag(V i) : SV_Target
+            {
+                float2 size = _QS_StSize.z > 0.5 ? _QS_StSize.yx : _QS_StSize.xy;
+                float2 px = _QS_StSize.z > 0.5 ? float2((1 - i.uv.y) * size.x, i.uv.x * size.y) : i.uv * size;
+                float h = _QS_StSize.w, w = h * 0.58;
+                float2 f = (size - h * 0.9 - px) / float2(w, h); // letters counted from the top right corner
+                int2 c = (int2)floor(f);
+                if (any(f < 0) || c.x >= 24 || c.y >= 2) return 0;
+                int at = c.y * 24 + 23 - c.x, e = at & 15;
+                float4x4 m = at < 16 ? _QS_StA : at < 32 ? _QS_StB : _QS_StC;
+                int g = (int)(m[e >> 2][e & 3] + 0.5);
+                if (g <= 0) return 0;
+                float2 in1 = 1 - frac(f);
+                float2 uv = (float2(g & 7, 2 - (g >> 3)) + in1) / float2(8, 3);
+                half2 a = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, max(0, log2(64 / h))).rg;
+                return half4(a.rrr / max(max(a.r, a.g * 0.75), 1e-3), max(a.r, a.g * 0.75));
+            }
+            ENDHLSL
+        }
+        // Camera overlays with writing on them (bodycam, GoPro). First the fixed picture...
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            half4 Frag(V i) : SV_Target { half4 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv, 0); return half4(c.rgb * c.a, c.a); }
+            ENDHLSL
+        }
+        // ...then the name, date and clock on it, once a second...
+        Pass
+        {
+            Blend One OneMinusSrcAlpha
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4x4 _QS_HdA, _QS_HdB, _QS_HdC; // 24 letters (number in the sheet), then the middle of each one
+            float4 _QS_HdLine;  // xy: size of the overlay, z: middle of the line, w: letter size / 64
+            float4 _QS_HdFont, _QS_HdCol; // which channel of the sheet, colour; _QS_HdCol.w: pixels per unit
+            half4 Frag(V i) : SV_Target
+            {
+                float2 p = float2(i.uv.x, 1 - i.uv.y) * _QS_HdLine.xy; float s = _QS_HdLine.w;
+                float ly = (p.y - _QS_HdLine.z) / (80 * s) + 0.5;
+                if (ly <= 0 || ly >= 1) return 0;
+                float lod = max(0, log2(1 / (s * _QS_HdCol.w))); half cov = 0;
+                UNITY_LOOP for (int k = 0; k < 24; k++)
+                {
+                    int at = 24 + k; float4x4 xs = at < 32 ? _QS_HdB : _QS_HdC;
+                    int g = (int)((k < 16 ? _QS_HdA : _QS_HdB)[(k & 15) >> 2][k & 3] + 0.5);
+                    float lx = (p.x - xs[(at & 15) >> 2][at & 3]) / (64 * s) + 0.5;
+                    if (g <= 0 || lx <= 0 || lx >= 1) continue;
+                    float2 uv = float2(((g & 15) + lx) / 16, 1 - ((g >> 4) + ly) / 6);
+                    cov = max(cov, dot(SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, lod).rgb, _QS_HdFont.xyz));
+                }
+                return half4(_QS_HdCol.rgb * cov, cov);
+            }
+            ENDHLSL
+        }
+        // ...and the whole thing onto every finished picture of the camera.
+        Pass
+        {
+            Blend One OneMinusSrcAlpha
+            ColorMask RGB
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 _QS_StSize;   // as above
+            float4 _QS_HdPlace;  // xy: size of the overlay, z: picture pixels per unit, w: 1 = top right, 0 = top left
+            float4 _QS_HdDot;    // the blinking light. xy: middle, z: radius (0 = none), w: how bright now
+            float4 _QS_HdEdge;   // xy: gap to the edges, z: overlay pixels per unit
+            half4 Frag(V i) : SV_Target
+            {
+                float2 size = _QS_StSize.z > 0.5 ? _QS_StSize.yx : _QS_StSize.xy;
+                float2 px = _QS_StSize.z > 0.5 ? float2((1 - i.uv.y) * size.x, i.uv.x * size.y) : i.uv * size;
+                float2 p = float2(_QS_HdPlace.w > 0.5 ? px.x - (size.x - _QS_HdEdge.x - _QS_HdPlace.x * _QS_HdPlace.z) : px.x - _QS_HdEdge.x, size.y - _QS_HdEdge.y - px.y) / _QS_HdPlace.z;
+                if (any(p < 0) || any(p > _QS_HdPlace.xy)) return 0;
+                half4 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, float2(p.x, _QS_HdPlace.y - p.y) / _QS_HdPlace.xy, max(0, log2(_QS_HdEdge.z / _QS_HdPlace.z)));
+                UNITY_BRANCH if (_QS_HdDot.z > 0)
+                {
+                    float d = length(p - _QS_HdDot.xy) - _QS_HdDot.z;
+                    half a = max(saturate(0.5 - d * _QS_HdPlace.z), 0.55 * exp(-max(d, 0) * 0.45) * step(d, 8)) * _QS_HdDot.w;
+                    c = half4(half3(1, 0.176, 0.176) * a, a) + c * (1 - a);
+                }
+                return half4(SRGBToLinear(saturate(c.rgb / max(c.a, 1e-3))) * c.a, c.a);
             }
             ENDHLSL
         }

@@ -93,12 +93,6 @@ namespace QuestShade
             return true;
         }
 
-        private static FunctionElement _chatLeft, _chatRight;
-        private static void MarkChat(Config cfg)
-        {
-            try { if (_chatLeft != null) _chatLeft.ElementColor = cfg.ChatRightWrist ? Color.white : Color.green; if (_chatRight != null) _chatRight.ElementColor = cfg.ChatRightWrist ? Color.green : Color.white; } catch { }
-        }
-
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static Transform HandTransform(int hand)
         {
@@ -741,6 +735,7 @@ namespace QuestShade
         public static void RefreshPresets(Config cfg)
         {
             try { RefreshImports(cfg); } catch { }
+            try { DrawLive(); } catch { } // the stream settings may have changed in the ini
             try { PresetEditorUi.Refresh(); } catch (Exception e) { Mod.Log.Warning("Preset editor: " + e.Message); }
             if (_presetPage == null || _builtinPage == null) return;
             _presetPage.RemoveAll();

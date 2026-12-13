@@ -87,7 +87,7 @@ namespace QuestShade
             _color = _editor.CreatePage("Colour: saturation, warmth", Color.white, 8, false);
             _lens = _editor.CreatePage("Lens: sharpness, glow", Color.white, 8, false);
             _retro = _editor.CreatePage("Retro: CRT, scanlines, grain", Color.white, 8, false);
-            if (mod.Beta)
+            if (cfg.MoreOptions)
             {
                 _rgb = _editor.CreatePage("RGB channels", Color.white, 8, false);
                 _exact = _editor.CreatePage("Type exact numbers", Color.white, 8, false);
