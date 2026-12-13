@@ -14,44 +14,50 @@ namespace QuestShade
         public static Func<int> HeadsetLayer, LensLayer;
         private const int MaxNpcs = 6;
 
-        private sealed class Glow { public Transform Npc; public readonly List<(SkinnedMeshRenderer head, SkinnedMeshRenderer lens)> Copies = new List<(SkinnedMeshRenderer, SkinnedMeshRenderer)>(); }
+        private sealed class Glow { public Transform Npc; public readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer head, SkinnedMeshRenderer lens)> Copies = new List<(SkinnedMeshRenderer, SkinnedMeshRenderer, SkinnedMeshRenderer)>(); }
         private static readonly Dictionary<IntPtr, Glow> _glows = new Dictionary<IntPtr, Glow>();
         private static Material _matHead, _matLens;
         private static float _nextScan;
-        private static bool _on, _logged, _namesLogged;
+        private static bool _on, _logged, _namesLogged, _stereo;
         private static Color _color;
 
-        public static void OnLevel() { _glows.Clear(); _nextScan = Time.unscaledTime + 4f; }
+        public static void OnLevel() { _glows.Clear(); NullColor.Sweep(); _nextScan = Time.unscaledTime + 4f; }
 
         public static void Tick(Config cfg, Vector3 player, bool beta)
         {
             bool want = beta && cfg.NullbodyGlow && cfg.Enabled && ShaderPack.Glow != null;
-            if (!want) { if (_on) { Clear(); _on = false; } return; }
+            if (!want) { if (_on) { Clear(); NullColor.Restore(); _on = false; } return; }
             _on = true;
             if (!Ensure(cfg)) return;
             float now = Time.unscaledTime;
             int hl = HeadsetLayer != null ? HeadsetLayer() : -1, ll = LensLayer != null ? LensLayer() : -1;
             // Keep the camera copies on whatever layer the camera currently draws alone (it changes when the camera opens / closes).
             foreach (var g in _glows.Values)
-                foreach (var (h, l) in g.Copies)
+                foreach (var (s, h, l) in g.Copies)
                 {
                     try
                     {
+                        // The body has four detail levels and the game shows one at a time: only that one glows.
+                        bool seen = s != null && s.enabled && s.isVisible;
+                        if (h != null && h.enabled != seen) h.enabled = seen;
                         if (h != null && hl >= 0 && h.gameObject.layer != hl) h.gameObject.layer = hl;
-                        if (l != null) { bool show = ll >= 0; if (show && l.gameObject.layer != ll) l.gameObject.layer = ll; if (l.enabled != show) l.enabled = show; }
+                        if (l != null) { bool show = ll >= 0 && seen; if (show && l.gameObject.layer != ll) l.gameObject.layer = ll; if (l.enabled != show) l.enabled = show; }
                     }
                     catch { }
                 }
             if (now < _nextScan) return;
             _nextScan = now + 3f;
-            Scan(player, hl, ll);
+            Scan(cfg, player, hl, ll);
         }
 
         private static bool Ensure(Config cfg)
         {
-            if (_matHead == null) { _matHead = new Material(ShaderPack.Glow) { hideFlags = HideFlags.HideAndDontSave }; ShaderPack.SetStereo(_matHead, true); _color = default; }
+            if (_matHead == null) { _matHead = new Material(ShaderPack.Glow) { hideFlags = HideFlags.HideAndDontSave }; _stereo = ShaderPack.HeadsetActive; ShaderPack.SetStereo(_matHead, _stereo); _color = default; }
             if (_matLens == null) { _matLens = new Material(ShaderPack.Glow) { hideFlags = HideFlags.HideAndDontSave }; ShaderPack.SetStereo(_matLens, false); _color = default; }
-            if (_color != cfg.NullbodyColor) { _color = cfg.NullbodyColor; _matHead.SetColor("_Color", _color); _matLens.SetColor("_Color", _color); }
+            // The headset can come on after this was made: without this, the right eye got the left eye's picture.
+            bool stereo = ShaderPack.HeadsetActive;
+            if (stereo != _stereo) { _stereo = stereo; ShaderPack.SetStereo(_matHead, stereo); }
+            if (_color != cfg.NullbodyColor) { _color = cfg.NullbodyColor; NullColor.Recolor(_color); _matHead.SetColor("_Color", _color); _matLens.SetColor("_Color", _color); }
             return true;
         }
 
@@ -81,7 +87,7 @@ namespace QuestShade
             return false;
         }
 
-        private static void Scan(Vector3 player, int hl, int ll)
+        private static void Scan(Config cfg, Vector3 player, int hl, int ll)
         {
             try
             {
@@ -98,7 +104,7 @@ namespace QuestShade
                     if (brain == null || !brain.gameObject.activeInHierarchy) continue;
                     var p = brain.GetComponentInParent<Poolee>();
                     var root = p != null ? p.transform : brain.transform.root;
-                    if (root == null || !seen.Add(root.Pointer) || _glows.ContainsKey(root.Pointer)) continue;
+                    if (root == null || _glows.ContainsKey(root.Pointer) || !seen.Add(root.Pointer)) continue;
                     if (!IsNullbody(root, p)) continue;
                     found.Add((root, p, (root.position - player).sqrMagnitude));
                 }
@@ -117,9 +123,10 @@ namespace QuestShade
                     foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(false))
                     {
                         if (smr == null || smr.sharedMesh == null || !smr.enabled) continue;
+                        NullColor.Apply(smr, cfg.NullbodyColor);
                         var head = Copy(smr, _matHead, hl >= 0 ? hl : smr.gameObject.layer);
                         var lens = ll >= 0 ? Copy(smr, _matLens, ll) : null;
-                        g.Copies.Add((head, lens));
+                        g.Copies.Add((smr, head, lens));
                     }
                     if (g.Copies.Count > 0)
                     {
@@ -155,7 +162,7 @@ namespace QuestShade
         private static void Clear()
         {
             foreach (var g in _glows.Values)
-                foreach (var (h, l) in g.Copies)
+                foreach (var (_, h, l) in g.Copies)
                 {
                     try { if (h != null) UnityEngine.Object.Destroy(h.gameObject); } catch { }
                     try { if (l != null) UnityEngine.Object.Destroy(l.gameObject); } catch { }

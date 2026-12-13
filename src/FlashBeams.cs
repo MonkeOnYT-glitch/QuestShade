@@ -45,14 +45,16 @@ namespace QuestShade
             if (dead != null) foreach (var k in dead) _beams.Remove(k);
         }
 
+        private static bool _stereo;
         private static bool Ensure()
         {
             if (_mesh == null) _mesh = Cone(24);
             if (_matHead == null)
             {
                 _matHead = new Material(ShaderPack.Beam) { hideFlags = HideFlags.HideAndDontSave };
-                ShaderPack.SetStereo(_matHead, true);
+                _stereo = ShaderPack.HeadsetActive; ShaderPack.SetStereo(_matHead, _stereo);
             }
+            else if (_stereo != ShaderPack.HeadsetActive) { _stereo = !_stereo; ShaderPack.SetStereo(_matHead, _stereo); } // the headset came on later
             if (_matLens == null)
             {
                 _matLens = new Material(ShaderPack.Beam) { hideFlags = HideFlags.HideAndDontSave };

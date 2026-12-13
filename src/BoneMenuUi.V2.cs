@@ -47,6 +47,26 @@ namespace QuestShade
             ("Purple", new Color(0.6f, 0.15f, 1f)), ("Pink", new Color(1f, 0.35f, 0.75f)), ("Orange", new Color(1f, 0.45f, 0.05f)), ("Yellow", new Color(1f, 0.85f, 0.1f)), ("White", Color.white), ("Black", new Color(0.02f, 0.02f, 0.02f)),
         };
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void NullbodyPage(Page world, Config cfg)
+        {
+            void Save() => cfg.SaveMenuSettings();
+            var page = world.CreatePage("Nullbodies", new Color(0.72f, 0.32f, 1f), 8, true);
+            page.CreateBool("Glowing Nullbodies", Color.white, cfg.NullbodyGlow, v => { cfg.NullbodyGlow = v; Save(); });
+            page.CreateString("Colour code", Color.white, Config.Hex(cfg.NullbodyColor), v =>
+            {
+                var t = (v ?? "").Trim(); if (t.Length == 6) t = "#" + t;
+                if (ColorUtility.TryParseHtmlString(t, out var c)) { cfg.NullbodyColor = c; cfg.NullbodyGlow = true; Save(); }
+                else BoneMenuUi.Notify("Type a colour like #26E6FF", 3f);
+            });
+            foreach (var (name, col) in Colours)
+            {
+                if (name == "Black") continue; // can't glow
+                var c = name == "Purple" ? new Color(0.72f, 0.32f, 1f) : col; var n = name;
+                page.CreateFunction(n, c, () => { cfg.NullbodyColor = c; cfg.NullbodyGlow = true; Save(); BoneMenuUi.Notify("Nullbodies: " + n, 1.5f); });
+            }
+        }
+
         private static void Blood(Config cfg)
         {
             void Save() => cfg.SaveMenuSettings();

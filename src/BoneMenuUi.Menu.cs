@@ -145,7 +145,7 @@ namespace QuestShade
             MenuV2.BloodPage(world, cfg);
             world.CreateFloat("Wet floors", Color.white, cfg.Wet, 0.1f, 0f, 1f, v => { cfg.Wet = v; Save(); });
             world.CreateFloat("Clouds", Color.white, cfg.Clouds, 0.1f, 0f, 1f, v => { cfg.Clouds = v; Save(); });
-            world.CreateBool("Glowing Nullbodies", Color.white, cfg.NullbodyGlow, v => { cfg.NullbodyGlow = v; Save(); });
+            MenuV2.NullbodyPage(world, cfg);
         }
 
         private static void MorePage(Page root, Mod mod, Config cfg)

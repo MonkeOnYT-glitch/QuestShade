@@ -677,7 +677,7 @@ namespace QuestShade
             SetKey("General", "FlashlightBoost", FlashlightBoost.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("Camera", "HurtEffect", HurtEffect ? "true" : "false");
             SetKey("General", "HeadsetHurt", HeadsetHurt ? "true" : "false");
-            SetKey("Lighting", "NullbodyGlow", NullbodyGlow ? "true" : "false");
+            SetKey("Lighting", "NullbodyGlow", NullbodyGlow ? "true" : "false"); SetKey("Lighting", "NullbodyGlowColor", Hex(NullbodyColor));
             
             SetKey("Camera", "SlowMoZoom", SlowMoZoom ? "true" : "false");
             SetKey("Camera", "CameraSeesMenu", CameraSeesMenu ? "true" : "false");
