@@ -402,7 +402,7 @@ namespace QuestShade
         private const int MaxOthers = 10, MaxOtherMeshes = 24, MaxOtherSkins = 6, PlacePerFrame = 2;
         private const float OthersReach = 12f;
         private static readonly List<GameObject> _others = new List<GameObject>(), _othersLens = new List<GameObject>();
-        private static readonly List<(Transform t, float d)> _near = new List<(Transform, float)>();
+        private static readonly List<(Transform t, float d, int id, Transform body)> _near = new List<(Transform, float, int, Transform)>();
         private static readonly HashSet<int> _seenRoots = new HashSet<int>();
         private static int _othersKey, _placeNext;
         private static float _othersRebuildAt;
@@ -411,7 +411,7 @@ namespace QuestShade
         private static Vector3 _placedDir;
         private sealed class Group
         {
-            public Transform Root; public Renderer Src; public int RootId, Meshes, Skins;
+            public Transform Root; public Renderer Src; public int RootId, Meshes, Skins; public bool Player;
             public readonly List<GameObject> Objs = new List<GameObject>();
             public readonly List<Renderer> Copies = new List<Renderer>(), WallCopies = new List<Renderer>();
             public bool Placed, WallPlaced; public Vector3 P, N, WP, WN;
@@ -421,6 +421,10 @@ namespace QuestShade
         // Physics results come from the allocating calls (OverlapSphere / RaycastAll): the NonAlloc versions either
         // return an empty copy (plain C# arrays) or crash the game (Il2Cpp arrays made at load time) in BONELAB.
         private static MaterialPropertyBlock _mpb;
+
+        public delegate bool OtherPlayerFn(Rigidbody rb, out Transform chest, out Transform avatar);
+        public static OtherPlayerFn OtherPlayer;
+        public static bool PlayersOn;
 
         private static void ClearOthers()
         {
@@ -453,6 +457,20 @@ namespace QuestShade
                 var rb = col.attachedRigidbody;
                 if (rb == null) { noBody++; continue; } // static level geometry has no body: skip it
                 if (!_seenBodies.Add(rb.GetInstanceID())) { dup++; continue; }
+                // Another player (Fusion): their body is an avatar beside the physics rig, so it was never found and only
+                // their holsters threw a shadow. Group everything under the avatar and measure from their chest.
+                if (PlayersOn && OtherPlayer != null)
+                {
+                    Transform pc = null, pa = null; int pid = 0;
+                    try { if (OtherPlayer(rb, out pc, out pa)) pid = pa.GetInstanceID(); } catch { pid = 0; }
+                    if (pid != 0)
+                    {
+                        if (pc == null || pa.IsChildOf(rig)) { mine++; continue; }
+                        if (!_seenRoots.Add(pid)) { dup++; continue; }
+                        _near.Add((pc, (pc.position - at).sqrMagnitude, pid, pa));
+                        continue;
+                    }
+                }
                 // Group by the spawned/BONELAB object it belongs to. Kinematic bodies count too: NPCs are kinematic while
                 // animated and sleeping props can be, and skipping them left nearly everything without a shadow.
                 Transform root = null;
@@ -465,14 +483,14 @@ namespace QuestShade
                 bool isHeld = false;
                 foreach (var r in _roots) if (root == r || root.IsChildOf(r) || r.IsChildOf(root)) { isHeld = true; break; }
                 if (isHeld) { held++; continue; }
-                _near.Add((root, (root.position - at).sqrMagnitude));
+                _near.Add((root, (root.position - at).sqrMagnitude, root.GetInstanceID(), null));
             }
             if (_scanLogs < 4 && n > 0) { _scanLogs++; Mod.Log.Msg($"Shadows: scan {n} colliders -> {_near.Count} objects (no body {noBody}, same object {dup}, you {mine}, held {held})"); }
             _near.Sort((x, y) => x.d.CompareTo(y.d));
             if (_near.Count > MaxOthers) _near.RemoveRange(MaxOthers, _near.Count - MaxOthers);
             // Incremental: keep copies for things still nearby, drop the ones that left, build only newcomers.
             _keepRoots.Clear();
-            foreach (var e in _near) _keepRoots.Add(e.t.GetInstanceID());
+            foreach (var e in _near) _keepRoots.Add(e.id);
             // Hysteresis: a prop that already has a shadow keeps it until it is 3 m past the search edge, so things near the edge
             // don't lose and regain their shadow every second as your head moves.
             float keepR = (OthersReach + 3f) * (OthersReach + 3f);
@@ -481,28 +499,28 @@ namespace QuestShade
             for (int i = _groups.Count - 1; i >= 0; i--)
             {
                 var g = _groups[i];
-                if (g.Root != null && _keepRoots.Contains(g.RootId)) continue;
+                if (g.Root != null && g.Src != null && (!g.Player || PlayersOn) && _keepRoots.Contains(g.RootId)) continue;
                 foreach (var o in g.Objs) { if (o == null) continue; _others.Remove(o); _othersLens.Remove(o); UnityEngine.Object.Destroy(o); }
                 _groups.RemoveAt(i); changed = true;
             }
             int meshes = 0, skins = 0;
             foreach (var g in _groups) { meshes += g.Meshes; skins += g.Skins; }
-            foreach (var (root, _) in _near)
+            foreach (var (root, _, id, body) in _near)
             {
                 if (meshes >= MaxOtherMeshes) break;
-                int id = root.GetInstanceID();
                 if (_skipRoots.Contains(id)) continue;
                 bool have = false;
                 foreach (var g in _groups) if (g.RootId == id) { have = true; break; }
                 if (have) continue;
                 T("npcs: build " + root.name);
-                var grp = new Group { Root = root, RootId = id };
-                var smrs = root.GetComponentsInChildren<SkinnedMeshRenderer>(false);
-                var mrs = root.GetComponentsInChildren<MeshRenderer>(false);
-                if (smrs.Length + mrs.Length > MaxRootRenderers) { _skipRoots.Add(id); continue; } // a whole building or level chunk, not a prop
+                var grp = new Group { Root = root, RootId = id, Player = body != null };
+                var from = body != null ? body : root;
+                var smrs = from.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                var mrs = from.GetComponentsInChildren<MeshRenderer>(false);
+                if (body == null && smrs.Length + mrs.Length > MaxRootRenderers) { _skipRoots.Add(id); continue; } // a whole building or level chunk, not a prop
                 foreach (var smr in smrs)
                 {
-                    if (meshes >= MaxOtherMeshes || skins >= MaxOtherSkins) break;
+                    if (meshes >= MaxOtherMeshes || skins >= (body != null ? MaxOtherSkins + 6 : MaxOtherSkins)) break;
                     if (smr == null || !smr.enabled || smr.sharedMesh == null || NotLod0(smr.name)) continue;
                     var mesh = smr.sharedMesh; int subs = mesh.subMeshCount;
                     if (!ReadSolid(smr, subs, true)) continue;

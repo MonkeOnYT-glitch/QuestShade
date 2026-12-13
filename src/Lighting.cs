@@ -65,7 +65,7 @@ namespace QuestShade
 
         private static void Shine(Config cfg)
         {
-            float k = 1f - Mathf.Clamp01(cfg.LessShine) * 0.75f;
+            float k = (1f - Mathf.Clamp01(cfg.LessShine) * 0.75f) * (Mod.BetaOn ? cfg.Reflections : 1f);
             if (_oReflection < 0f) _oReflection = RenderSettings.reflectionIntensity;
             RenderSettings.reflectionIntensity = _oReflection * k;
             if (_probes.Count == 0)

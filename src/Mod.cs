@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "1.7.94-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.1-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "1.7.93", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.0", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -44,6 +44,8 @@ namespace QuestShade
                 _cam.Fx = _fx;
                 _cam.SetHoverPreview(_cfg.HoverPreview);
                 _cam.Feedback += (msg, left) => { _ctl.Buzz(_cfg, left, 0.5f, 0.05f); if (msg != null) Notify(msg, 1f); };
+                _cam.ZoomChanged = f => { _cfg.SetKey("Camera", "FieldOfView", _cfg.Fov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); _cfg.SetKey("Camera", "ChestFieldOfView", _cfg.ChestFov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); Notify($"Zoom saved ({60f / f:0.0}x)", 1f); };
+                Flashlights.CameraLight = () => _cam.LightOn;
                 _ready = true;
                 _startNotice = VideoRecorder.RecoverInterrupted();
                 Log.Msg($"Ready on {Application.platform}. Config: {Config.Root}  Presets: {string.Join(", ", _cfg.Presets)}");
@@ -61,7 +63,7 @@ namespace QuestShade
             if (_boneLib)
             {
                 try { BoneMenuUi.Build(this, _cfg); _cam.ChestProvider = BoneMenuUi.Chest; Focus.PlayerRoot = BoneMenuUi.PlayerRoot; _cam.HideHead = BoneMenuUi.HideHead; _cam.RestoreHead = BoneMenuUi.RestoreHead; _cam.UiLayerMask = BoneMenuUi.UiLayerMask; _cam.ActorPose = BoneMenuUi.ActorPose; _cam.HideHeadOf = BoneMenuUi.HideHeadOf; _cam.HeadToLayer = BoneMenuUi.HeadToLayer; Effects.LensHide = BoneMenuUi.LensHide; _cam.HeadRestore = BoneMenuUi.RestoreHeadLayer; _cam.OwnBodyToLayer = BoneMenuUi.OwnBodyToLayer;
-                    _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; FlashBeams.HeadsetLayer = () => _cam.LensHiddenLayer; FlashBeams.LensLayer = () => _cam.LensOnlyLayer; NullGlow.HeadsetLayer = () => _cam.LensHiddenLayer; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.PlayerDying = () => _dyingNow; NullGlow.LensLayer = () => _cam.LensOnlyLayer; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
+                    _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; _cam.GunMuzzle = BoneMenuUi.GunMuzzle; _cam.OwnRoot = BoneMenuUi.PlayerRoot; Shadows.OtherPlayer = BoneMenuUi.RigOf; FlashBeams.HeadsetLayer = () => _cam.LensHiddenLayer; FlashBeams.LensLayer = () => _cam.LensOnlyLayer; NullGlow.HeadsetLayer = () => _cam.LensHiddenLayer; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.PlayerDying = () => _dyingNow; NullGlow.LensLayer = () => _cam.LensOnlyLayer; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
                 catch (Exception e) { _boneLib = false; Log.Warning("BoneLib found but menu failed (gestures still work): " + e.Message); }
             }
             else Log.Msg("BoneLib not found - using controller gestures only");
@@ -72,14 +74,15 @@ namespace QuestShade
             if (!_ready) return;
             // Livestreams carry on through level changes (the picture holds while it loads); recordings stop and save.
             if (_cam.Streaming) ParkStreamForLevel();
-            else if (_cam.Recording) { var f = _cam.StopRecording(); if (f != null) Log.Msg("Recording stopped by level change: " + f); }
+            else if (_cam.Recording) { var f = _cam.StopRecording(); if (f != null) Log.Msg("Recording stopped by level change: " + f); ResumeRecordingSoon(); }
+            if (_recResumeAt > 0f) _recResumeAt = Time.unscaledTime + 3f;
             if (_parked != null) { _parkedSince = Time.unscaledTime; _resumeAt = Time.unscaledTime + 3f; } // loading screen then the level: wait for the last one
             if (_boneLib) { try { BoneMenuUi.OutlineSelected(false); } catch { } }
             _cam.OnSceneLoaded();
             Flashlights.Reset();
             Lighting.OnLevel();
             Shadows.OnLevel();
-            NullGlow.OnLevel(); WristChat.OnLevel();
+            NullGlow.OnLevel(); WristChat.OnLevel(); WorldFx.OnLevel(); SelfHide.OnLevel(); Blood.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
             Director.Clear(); _tlManual = _tlRender = false;
             SlowMo.OnLevel();
             _fx.ResetCalibration();
@@ -114,6 +117,8 @@ namespace QuestShade
                 { long t0 = Prof.Now; Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
                 { long t0 = Prof.Now; try { var hc = _fx.BoundCamera; if (hc != null) NullGlow.Tick(_cfg, hc.transform.position, BetaOn); } catch { } Prof.Add("nullbody glow", t0); }
                 BetaOn = Beta;
+                Shadows.PlayersOn = _cfg.PlayerShadows && BetaOn;
+                { long t0 = Prof.Now; V2Tick(); Prof.Add("2.0 effects", t0); }
                 { long t0 = Prof.Now; TickChat(); Prof.Add("wrist chat", t0); }
                 SlowMo.Tick(Time.unscaledDeltaTime);
                 {
@@ -185,11 +190,13 @@ namespace QuestShade
             {
                 var head = _fx.BoundCamera;
                 _fx.PhotoCamera = _cam.Open ? _cam.LensCamera : null;
+                _cam.TrigL = _ctl.Trigger(true); _cam.TrigR = _ctl.Trigger(false);
+                if (head == null && _cam.Recording && !_cam.Streaming) ResumeRecordingSoon(); // the camera closes below and saves the clip
                 // A level starting to load takes the headset camera away for a moment, and the in-game camera closes when
                 // that happens, which used to end the livestream. Hold the stream first; it comes back once the level is up.
                 if (head == null && _cam.Streaming) { ParkStreamForLevel(); if (_parked != null) Log.Msg("Stream: headset camera gone (level loading), holding the stream"); }
                 { long t0 = Prof.Now; _cam.LateTick(_cfg, head, Time.unscaledDeltaTime, _ctl.GripL, _ctl.GripR); Prof.Add("camera", t0); }
-                { long t0 = Prof.Now; StreamTick(); Prof.Add("stream", t0); }
+                { long t0 = Prof.Now; StreamTick(); ResumeRecordingTick(head); Prof.Add("stream", t0); }
                 { long t0 = Prof.Now; TimelineTick(); Prof.Add("timeline+menus", t0); }
                 if (!_cam.Open)
                 {
@@ -233,12 +240,35 @@ namespace QuestShade
             Log.Msg($"Perf: {dt * 1000f:0} ms frame (QuestShade {_ownMs:0.0} ms{(gcRan ? ", .NET GC ran" : "")}{(_cam.Recording ? ", recording" : "")}{(_cam.Open ? ", camera open" : "")}) - {_spikes} spikes so far");
         }
 
+        // Each 2.0 feature on its own: one that breaks gets switched off instead of taking the rest of QuestShade down with it.
+        private readonly int[] _v2Fails = new int[4];
+        private void V2Tick()
+        {
+            for (int i = 0; i < _v2Fails.Length; i++)
+            {
+                if (_v2Fails[i] >= 3) continue;
+                try
+                {
+                    switch (i)
+                    {
+                        case 0: WorldFx.Tick(_cfg, _fx.BoundCamera, _cam.Open ? _cam.LensCamera : null, _fx.HeadsetMaterial); break;
+                        case 1: if (_boneLib) SelfHide.Tick(_cfg.HideSelf && BetaOn); break;
+                        case 2: if (_boneLib) MenuSkin.Tick(); break;
+                        case 3: Blood.Tick(_cfg, BetaOn); break;
+                    }
+                }
+                catch (Exception e) { _v2Fails[i]++; Log.Error($"2.0 {(i == 0 ? "world effects" : i == 1 ? "hide body" : i == 2 ? "menu look" : "blood")} failed{(_v2Fails[i] >= 3 ? ", off until you restart" : "")}: {e}"); }
+            }
+        }
+
+        private float _guardAt;
         private void Guard(Exception e)
         {
             _errors++;
             if (_errors <= 5) Log.Error(e.ToString());
             if (_errors == 5) Log.Error("Further QuestShade errors suppressed.");
-            _nextCamCheck = Time.unscaledTime + 3f;
+            // Back off a little, but never forever: an error every frame used to push this ahead each time, so the headset camera was never found again.
+            if (Time.unscaledTime >= _guardAt) { _guardAt = Time.unscaledTime + 4f; _nextCamCheck = Time.unscaledTime + 3f; }
         }
 
 
@@ -542,6 +572,25 @@ namespace QuestShade
                 Notify("Going live... connecting", 2f);
             }
             else Notify(err ?? "Stream failed to start (see log)", 3f);
+        }
+
+        // A level change ends the video file (the game drops the camera). Start the next clip by itself once you're in.
+        private float _recResumeAt = -1f, _recResumeGiveUp;
+        private void ResumeRecordingSoon()
+        {
+            if (!_cfg.ResumeRecording || !BetaOn || _tlRender) return;
+            _recResumeAt = Time.unscaledTime + 3f; _recResumeGiveUp = Time.unscaledTime + 120f;
+        }
+        private void ResumeRecordingTick(Camera head)
+        {
+            if (_recResumeAt < 0f) return;
+            float now = Time.unscaledTime;
+            if (_cam.Recording || now > _recResumeGiveUp) { _recResumeAt = -1f; return; }
+            if (now < _recResumeAt || head == null) return;
+            _recResumeAt = now + 2f;
+            if (_cam.Blocked) { _recResumeAt = -1f; return; }
+            if (!_cam.Open) _cam.Toggle(_cfg, head);
+            if (_cam.Open && _cam.StartRecording(_cfg, out _)) { _recResumeAt = -1f; _recStart = now; Log.Msg("Recording: carried on after the level change (new clip)"); Notify("Recording again (new clip)", 2f); }
         }
 
         private void StreamTick()
@@ -855,6 +904,8 @@ namespace QuestShade
         private void CameraTrigger(float now)
         {
             int hand = _cam.HoldingHand;
+            // Camera locked to a hand that is also holding something: that trigger belongs to the item (a gun), not to photos.
+            if (hand != 0 && _cfg.LockHand != 0 && BetaOn) { try { if (_cam.HandBusy != null && _cam.HandBusy(hand)) hand = 0; } catch { } }
             string extra = null;
             if (_timerAt >= 0f) extra = $"<color=#ffa030>PHOTO IN {Mathf.CeilToInt(_timerAt - now)}</color>  (tap = cancel)";
             if (hand != 0 && _lastHand == 0 && !_hintShown)
@@ -991,7 +1042,7 @@ namespace QuestShade
 
         private static string Pretty(CamMode m) => m switch
         {
-            CamMode.ThirdPerson => "Third person", CamMode.Chest => "Chest (bodycam)", CamMode.FirstPerson => "First person (head cam)", CamMode.Helmet => "Helmet cam", CamMode.PoliceCam => "Police bodycam", CamMode.HelmetView => "Helmet cam (shows your helmet)", CamMode.Shoulder => "Shoulder bodycam", _ => m.ToString()
+            CamMode.ThirdPerson => "Third person", CamMode.Chest => "Chest (bodycam)", CamMode.FirstPerson => "First person (head cam)", CamMode.Helmet => "Helmet cam", CamMode.PoliceCam => "Police bodycam", CamMode.HelmetView => "Helmet cam (shows your helmet)", CamMode.Shoulder => "Shoulder bodycam", CamMode.Gun => "Gun cam", _ => m.ToString()
         };
 
         private void RefreshPresetMenu()
@@ -1154,6 +1205,7 @@ namespace QuestShade
             _cam.MicOn = _cfg.RecordMic;
             _cam.ControlsHint = _cfg.ControllerShortcuts ? "Menu: QuestShade > Camera  (mode, flip, timer, vertical)" : "Trigger is off: take photos from QuestShade > Camera > Shoot";
             if (_handWanted != 0) TickCameraToHand(Time.unscaledTime);
+            if (_cfg.QuickRecord && BetaOn && _ctl.Fired(_cfg.Record)) { if (_cam.Blocked && !_cam.Open) ToggleCamera(); else ToggleRecording(); }
             if (!_cam.Open) return;
             if (!_cfg.ControllerShortcuts) { _cam.LabelExtra = null; return; }
             CameraTrigger(Time.unscaledTime);

@@ -8,21 +8,10 @@
 
 float Hash12(float2 p) { float3 p3 = frac(float3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return frac((p3.x + p3.y) * p3.z); }
 
-float2 DistortUV(float2 uv)
+float VNoise(float2 p)
 {
-    UNITY_BRANCH if (_QS_Curve.x > 0)
-    {
-        float2 c = uv * 2 - 1;
-        c *= 1 + _QS_Curve.x * dot(c.yx, c.yx) * float2(0.25, 0.35);
-        uv = c * 0.5 + 0.5;
-    }
-    UNITY_BRANCH if (_QS_Distort.x != 0)
-    {
-        float2 c = (uv - 0.5) * _QS_Distort.y;
-        float r2 = dot(c, c);
-        uv = 0.5 + c * (1 + _QS_Distort.x * r2 * 1.5);
-    }
-    return uv;
+    float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f);
+    return lerp(lerp(Hash12(i), Hash12(i + float2(1, 0)), f.x), lerp(Hash12(i + float2(0, 1)), Hash12(i + 1), f.x), f.y);
 }
 
 half3 Tonemap(half3 c)
@@ -39,6 +28,29 @@ half3 Tonemap(half3 c)
         r = saturate(m / w);
     }
     return r;
+}
+
+#include "QSOverlay.hlsl"
+
+float2 DistortUV(float2 uv)
+{
+    UNITY_BRANCH if (_QS_Curve.x > 0)
+    {
+        float2 c = uv * 2 - 1;
+        c *= 1 + _QS_Curve.x * dot(c.yx, c.yx) * float2(0.25, 0.35);
+        uv = c * 0.5 + 0.5;
+    }
+    UNITY_BRANCH if (_QS_Distort.x != 0)
+    {
+        float2 c = (uv - 0.5) * _QS_Distort.y;
+        float r2 = dot(c, c);
+        uv = 0.5 + c * (1 + _QS_Distort.x * r2 * 1.5);
+    }
+    UNITY_BRANCH if (_QS_Overlay.x > 0.5) uv = OvBend(uv);
+#ifdef QS_ZOOM
+    uv = QS_ZOOM(uv);
+#endif
+    return uv;
 }
 
 half3 ApplyLut(half3 lin)
@@ -76,6 +88,12 @@ half3 QSStack(float2 uv, float2 pixelPos)
         col = half3(QS_FETCH(suv - d).r, baseC.g, QS_FETCH(suv + d).b) + (mainC - baseC);
     }
     else col = QS_FETCH_MAIN_FROM(QS_FETCH(suv), suv);
+
+    UNITY_BRANCH if (_QS_Overlay.x > 1.5 && _QS_Overlay.x < 2.5) // concussed: double vision
+    {
+        float2 o = float2(sin(t * 0.9), cos(t * 0.7) * 0.5) * (_QS_Overlay.z > 0.5 ? 0.006 : 0.011) * _QS_Overlay.y * smoothstep(0.02, 0.3, length(OvC(uv)));
+        col = lerp(col, (QS_FETCH(suv + o) + QS_FETCH(suv - o)) * 0.5, 0.55 * _QS_Overlay.y);
+    }
 
     // _QS_Hurt: x = hurt amount, y = death fade, z = 1 skips the hurt blur (headset: blur in VR makes people sick).
     UNITY_BRANCH if (_QS_Hurt.x > 0.001 && _QS_Hurt.z < 0.5)
@@ -155,6 +173,8 @@ half3 QSStack(float2 uv, float2 pixelPos)
         col = lerp(col, lum.xxx * half3(0.92, 0.84, 0.84), _QS_Hurt.y * 0.92);
         col *= 1.0 - _QS_Hurt.y * (0.2 + de * 0.65);
     }
+
+    UNITY_BRANCH if (_QS_Overlay.x > 0.5) col = QSOverlay(col, uv);
 
     UNITY_BRANCH if (_QS_Scan.x > 0)
     {

@@ -12,8 +12,8 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>1.7.93</Version>
-    <Version Condition="'$(ShadowDebug)' == 'true'">1.7.93</Version>
+    <Version>2.0.0</Version>
+    <Version Condition="'$(ShadowDebug)' == 'true'">2.0.0</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>

@@ -9,7 +9,7 @@ using InputDevice = UnityEngine.XR.InputDevice;
 
 namespace QuestShade
 {
-    public enum CamMode { Hand, Selfie, FirstPerson, Helmet, Chest, PoliceCam, ThirdPerson, HelmetView, Shoulder }
+    public enum CamMode { Hand, Selfie, FirstPerson, Helmet, Chest, PoliceCam, ThirdPerson, HelmetView, Shoulder, Gun }
 
     internal sealed partial class PhotoCamera
     {
@@ -97,7 +97,7 @@ namespace QuestShade
         public void SetMode(CamMode m)
         {
             // The helmet-view and shoulder cams are beta-only for now.
-            if (!Mod.BetaOn && (m == CamMode.HelmetView || m == CamMode.Shoulder)) m = m == CamMode.HelmetView ? CamMode.Helmet : CamMode.Chest;
+            if (!Mod.BetaOn && (m == CamMode.HelmetView || m == CamMode.Shoulder || m == CamMode.Gun)) m = m == CamMode.HelmetView ? CamMode.Helmet : m == CamMode.Gun ? CamMode.Hand : CamMode.Chest;
             if (m == Mode) return;
             Mode = m;
             _hasLensPose = false;
@@ -225,7 +225,7 @@ namespace QuestShade
 
         private static string ModeName(CamMode m) => m switch
         {
-            CamMode.ThirdPerson => "mode: third person", CamMode.Chest => "mode: chest (bodycam)", CamMode.FirstPerson => "mode: first person (head cam)", CamMode.Helmet => "mode: helmet cam", CamMode.PoliceCam => "mode: police bodycam", CamMode.HelmetView => "mode: helmet cam (shows helmet)", CamMode.Shoulder => "mode: shoulder bodycam",
+            CamMode.ThirdPerson => "mode: third person", CamMode.Chest => "mode: chest (bodycam)", CamMode.FirstPerson => "mode: first person (head cam)", CamMode.Helmet => "mode: helmet cam", CamMode.PoliceCam => "mode: police bodycam", CamMode.HelmetView => "mode: helmet cam (shows helmet)", CamMode.Shoulder => "mode: shoulder bodycam", CamMode.Gun => "mode: gun cam",
             _ => "mode: " + m.ToString().ToLowerInvariant()
         };
 
@@ -335,19 +335,19 @@ namespace QuestShade
             _headWasActor = _following;
             try { HeadToLayer(_following, _screenLayer); _headOnLayer = true; } catch { }
         }
-        private static readonly CamMode[] CycleOrder = { CamMode.Hand, CamMode.Selfie, CamMode.FirstPerson, CamMode.Helmet, CamMode.HelmetView, CamMode.Chest, CamMode.Shoulder, CamMode.PoliceCam, CamMode.ThirdPerson };
+        private static readonly CamMode[] CycleOrder = { CamMode.Hand, CamMode.Selfie, CamMode.FirstPerson, CamMode.Helmet, CamMode.HelmetView, CamMode.Chest, CamMode.Shoulder, CamMode.PoliceCam, CamMode.ThirdPerson, CamMode.Gun };
         public void CycleMode()
         {
             int i = Array.IndexOf(CycleOrder, Mode);
             for (int k = 1; k <= CycleOrder.Length; k++)
             {
                 var next = CycleOrder[(i + k + CycleOrder.Length) % CycleOrder.Length];
-                if (!Mod.BetaOn && (next == CamMode.HelmetView || next == CamMode.Shoulder)) continue;
+                if (!Mod.BetaOn && (next == CamMode.HelmetView || next == CamMode.Shoulder || next == CamMode.Gun)) continue;
                 SetMode(next); return;
             }
         }
 
-        private bool Detached => Mode == CamMode.ThirdPerson || BodyMode;
+        private bool Detached => Mode == CamMode.ThirdPerson || Mode == CamMode.Gun || BodyMode;
         private bool BodyMode => Mode == CamMode.Chest || Mode == CamMode.PoliceCam || Mode == CamMode.FirstPerson || Mode == CamMode.Helmet || Mode == CamMode.HelmetView || Mode == CamMode.Shoulder;
         // Helmet view keeps your head drawn so the edge of your helmet shows in the shot, like a real side-mounted helmet cam.
         private bool HidesHead => BodyMode && Mode != CamMode.HelmetView;
@@ -526,7 +526,7 @@ namespace QuestShade
         public void OnSceneLoaded()
         {
             SchedulePrewarm();
-            _hasDevicePose = _hasLensPose = false;
+            _hasDevicePose = _hasLensPose = false; OnSceneLoadedV2();
             _prop = null; _propSpawning = false; _propRetryAt = Time.unscaledTime + 2f;
             _keys.Clear(); _pathPlaying = false; _move.Clear(); _moveRecording = _movePlaying = false; // timeline keyframes and moves belong to the old level
         }
@@ -714,7 +714,12 @@ namespace QuestShade
             CamDiag.Step("body ok");
             if (PropActive != _propWasActive) { _propWasActive = PropActive; _layoutMode = -1; }
             if (!PropActive) UpdateGrab(cfg, head, gripL, gripR);
+            if (_v2Fails < 3) try { FlyTick(head, dt); } catch (Exception e) { V2Failed(e); }
             UpdatePoses(cfg, head, dt);
+            if (_v2Fails < 3) try { TrackHoldSpeed(dt); } catch (Exception e) { V2Failed(e); }
+            if (_v2Fails < 3) try { ZoomTick(cfg, head); } catch (Exception e) { V2Failed(e); }
+            if (_v2Fails < 3) try { LightTick(cfg); } catch (Exception e) { V2Failed(e); }
+            if (_v2Fails < 3) try { WristTick(cfg, head); } catch (Exception e) { V2Failed(e); }
             bool hideBody = Open && _screenLayer >= 0 && _following && OwnBodyToLayer != null;
             if (!hideBody) UpdateOwnBody(false);
             UpdateHeadLayer();
@@ -779,7 +784,7 @@ namespace QuestShade
             _accum += dt;
             int pfps = Perf.PreviewFps(cfg.PreviewFps, HoldingHand != 0);
             float step = pfps > 0 ? 1f / pfps : float.MaxValue;
-            bool render = _accum >= step && !Hidden && cfg.PreviewEnabled && (_hoverWanted || ScreenInView(head));
+            bool render = _accum >= step && !Hidden && cfg.PreviewEnabled && (_hoverWanted || _wristShown || ScreenInView(head));
             if (render) SetFar(Mathf.Min(_fullFar, PreviewFar));
             if (render) { _accum = Mathf.Min(_accum - step, step); _previewRendered = _previewHQ; }
             if (_cam.enabled != render) _cam.enabled = render;

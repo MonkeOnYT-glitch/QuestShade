@@ -7,7 +7,18 @@ namespace QuestShade
 {
     internal static class ShaderPack
     {
-        public static Shader FinalBlit, Screen, Yuv, Post, Body, Outline, Beam, Shadow, ShadowCaster, Glow;
+        public static Shader FinalBlit, Screen, Yuv, Post, Body, Outline, Beam, Shadow, ShadowCaster, Glow, Blood, BloodPaint;
+        private static Il2CppAssetBundle _bundle; private static readonly System.Collections.Generic.Dictionary<string, Texture2D> _tex = new System.Collections.Generic.Dictionary<string, Texture2D>();
+
+        // Overlay pictures are big: each one is only loaded when you pick it.
+        public static Texture2D Tex(string name)
+        {
+            if (_tex.TryGetValue(name, out var t) && t != null) return t;
+            if (_bundle == null) return null;
+            try { t = _bundle.LoadAsset<Texture2D>("Assets/QuestShade/Overlays/" + name + ".png"); if (t != null) t.hideFlags = HideFlags.DontUnloadUnusedAsset; else Mod.Log.Warning("Overlay picture missing: " + name); }
+            catch (Exception e) { Mod.Log.Warning("Overlay picture " + name + ": " + e.Message); t = null; }
+            return _tex[name] = t;
+        }
         public static GameObject Handheld;
         public static string Error;
         private static bool _tried;
@@ -26,6 +37,7 @@ namespace QuestShade
                 int read = 0; while (read < bytes.Length) { int n = s.Read(bytes, read, bytes.Length - read); if (n <= 0) break; read += n; }
                 var bundle = Il2CppAssetBundleManager.LoadFromMemory(bytes);
                 if (bundle == null) { Error = "shader pack failed to load"; Mod.Log.Error(Error); return false; }
+                _bundle = bundle;
                 FinalBlit = Get(bundle, "Assets/QuestShade/QSFinalBlit.shader");
                 Screen = Get(bundle, "Assets/QuestShade/QSScreen.shader");
                 Yuv = Get(bundle, "Assets/QuestShade/QSYUV.shader");
@@ -34,6 +46,8 @@ namespace QuestShade
                 Outline = Get(bundle, "Assets/QuestShade/QSOutline.shader");
                 Beam = Get(bundle, "Assets/QuestShade/QSBeam.shader");
                 Glow = Get(bundle, "Assets/QuestShade/QSGlow.shader");
+                Blood = Get(bundle, "Assets/QuestShade/QSBlood.shader"); BloodPaint = Get(bundle, "Assets/QuestShade/QSBloodPaint.shader");
+                if (BloodPaint == null) Blood = null;
                 Shadow = Get(bundle, "Assets/QuestShade/QSShadow.shader");
                 ShadowCaster = Get(bundle, "Assets/QuestShade/QSShadowCaster.shader");
                 try

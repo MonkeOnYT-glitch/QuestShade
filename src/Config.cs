@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace QuestShade
 {
-    internal sealed class Config
+    internal sealed partial class Config
     {
         public static string Root, PresetDir, MainIniPath;
 
@@ -356,6 +356,7 @@ namespace QuestShade
             GameVolume = Mathf.Clamp(ini.Float("Camera", "GameVolume", 1f), 0f, 4f);
             MicVolume = Mathf.Clamp(ini.Float("Camera", "MicVolume", 1f), 0f, 4f);
             AudioBitrateKbps = Mathf.Clamp(ini.Int("Camera", "AudioBitrate", 128), 64, 320);
+            LoadV2(ini);
         }
 
         public void ScanPresets()
@@ -584,7 +585,7 @@ namespace QuestShade
         {
             try
             {
-                var lines = File.Exists(path) ? File.ReadAllLines(path).ToList() : new List<string>();
+                var lines = _batch != null && path == _batchPath ? _batch : File.Exists(path) ? File.ReadAllLines(path).ToList() : new List<string>();
                 bool inSec = false; int secEnd = -1;
                 for (int i = 0; i < lines.Count; i++)
                 {
@@ -619,12 +620,25 @@ namespace QuestShade
             }
             catch (Exception e) { Mod.Log.Warning($"Couldn't save {section}.{key} in {Path.GetFileName(path)}: {e.Message}"); return false; }
 
-            void Write(List<string> l) => File.WriteAllLines(path, l);
+            void Write(List<string> l) { if (!ReferenceEquals(l, _batch)) File.WriteAllLines(path, l); }
         }
 
         private static string F(float f) => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
+        // Saving everything used to read and write the file once per setting (about 250 ms on Quest, a visible freeze). Now: one read, one write.
+        private static List<string> _batch; private static string _batchPath;
         public void SaveMenuSettings()
+        {
+            try { _batchPath = MainIniPath; _batch = File.Exists(_batchPath) ? File.ReadAllLines(_batchPath).ToList() : new List<string>(); }
+            catch (Exception e) { _batch = null; Mod.Log.Warning("Couldn't read QuestShade.ini to save: " + e.Message); return; }
+            try { SaveAll(); }
+            catch (Exception e) { Mod.Log.Warning("Some settings couldn't be saved: " + e); }
+            var lines = _batch; _batch = null;
+            try { File.WriteAllLines(_batchPath, lines); _mainTime = Mtime(_batchPath); }
+            catch (Exception e) { Mod.Log.Warning("Couldn't save QuestShade.ini: " + e.Message); }
+        }
+
+        private void SaveAll()
         {
             SetKey("General", "Enabled", Enabled ? "true" : "false");
             SetKey("General", "Preset", PresetName);
@@ -690,6 +704,7 @@ namespace QuestShade
             SetKey("Camera", "ChestHeight", F(ChestHeight));
             SetKey("Camera", "ChestSide", F(ChestSide));
             SetKey("Camera", "ChestPitch", F(ChestPitch));
+            SaveV2();
         }
         private volatile bool _statBusy, _statReady;
         private DateTime _sMain, _sPreset;

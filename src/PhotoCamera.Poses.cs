@@ -122,6 +122,7 @@ namespace QuestShade
                     lr = ht.rotation * Quaternion.Euler(6f, 4f, 0f);
                     break;
                 }
+                case CamMode.Gun: GunPose(cfg, ht, out lp, out lr); break;
                 case CamMode.FirstPerson:
                 {
                     lp = ht.position + ht.forward * 0.06f;
@@ -173,11 +174,12 @@ namespace QuestShade
                     break;
             }
             RagdollLock(head.transform, dt, ref lp, ref lr); // ragdolled / dying: stay locked to the body bone
+            SteadyTick(cfg, dt, ref lp, ref lr);
             _vertical = _orientOverride == 0 ? cfg.Vertical : _orientOverride == 2; // a livestream picks its own orientation
             if (_vertical) lr *= Quaternion.Euler(0f, 0f, 90f);
             bool onDevice = Mode == CamMode.Hand || Mode == CamMode.Selfie;
             float lk = onDevice && _held < 0 ? 1f : SmoothK(cfg, dt);
-            bool bodyLocked = BodyMode;
+            bool bodyLocked = BodyMode || Mode == CamMode.Gun;
             _lensPos = _hasLensPose && !bodyLocked ? Vector3.Lerp(_lensPos, lp, lk) : lp;
             _lensRot = _hasLensPose ? Quaternion.Slerp(_lensRot, lr, lk) : lr;
             _hasLensPose = true;
@@ -230,6 +232,7 @@ namespace QuestShade
                 ShaderPack.SetStereo(_bezelMat, stereo);
                 foreach (var m in _modelMats) if (m != null) ShaderPack.SetStereo(m, stereo);
                 if (_hoverMat != null) ShaderPack.SetStereo(_hoverMat, stereo);
+                if (_wristMat != null) ShaderPack.SetStereo(_wristMat, stereo);
             }
         }
     }

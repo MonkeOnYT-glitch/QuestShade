@@ -110,7 +110,7 @@ namespace QuestShade
             var scaleBias = Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f));
             Shader.SetGlobalMatrix(SMId, scaleBias * _cam.projectionMatrix * _cam.worldToCameraMatrix);
             Shader.SetGlobalTexture(SMTexId, _rt);
-            Shader.SetGlobalVector(ParamsId, new Vector4(texel, 0f, 0f, 0f));
+            Shader.SetGlobalVector(ParamsId, new Vector4(texel, cfg.SoftShadows && Mod.BetaOn && Perf.Level < 2 ? 1.6f : 0f, 0f, 0f));
             Shader.SetGlobalVector(DirId, new Vector4(dir.x, dir.y, dir.z, 1f / res));
             Shader.SetGlobalVector(OptsId, new Vector4(cfg.ShadowMapCpuMatrices ? 1f : 0f, cfg.ShadowMapFlipY ? 1f : 0f, Mathf.Clamp(cfg.ShadowMapBias, 0f, 0.5f), Mathf.Clamp(cfg.ShadowMapSoftness, 0.5f, 4f)));
             // The casters measure distance from this point; w (darkness) is set per camera in BeginCamera.
@@ -142,6 +142,13 @@ namespace QuestShade
             Shader.SetGlobalVector(OriginId, new Vector4(_originXYZ.x, _originXYZ.y, _originXYZ.z, head || lens ? _dark : 0f));
             Shader.SetGlobalVector(FLPosId, new Vector4(_flPos.x, _flPos.y, _flPos.z, head || lens ? _flStrength : 0f));
             if (!head && !lens) return;
+            Matrices(cam, lens, _cfg);
+        }
+
+        // How the final pass turns a pixel back into a world position (shadows and the 2.0 world effects both need it).
+        public static void Matrices(Camera cam, bool lens, Config _cfg)
+        {
+            if (_cfg == null) return;
             // The in-game camera always uses its own (CPU) matrices; the headset uses the built-in eye matrices unless switched.
             bool cpu = lens || _cfg.ShadowMapCpuMatrices;
             bool flip = lens ? _cfg.ShadowMapCameraFlipY : _cfg.ShadowMapFlipY;
@@ -304,8 +311,9 @@ namespace QuestShade
             Shader.SetGlobalVector(FLDirId, new Vector4(fwd.x, fwd.y, fwd.z, Mathf.Cos(spot * 0.5f * Mathf.Deg2Rad)));
             Shader.SetGlobalVector(FLParamsId, new Vector4(range, 1f / res, Mathf.Cos(inner * 0.5f * Mathf.Deg2Rad), 0.06f));
             _flStrength = Mathf.Clamp01(cfg.FlashShadowDarkness) * (lamp ? 0.85f : 1f);
+            float soft = cfg.SoftShadows && Mod.BetaOn && Perf.Level < 2 ? 1.8f : 0f;
             // y = 1: a lamp only throws shadows (no extra light, and it doesn't brighten the sun's shadows).
-            Shader.SetGlobalVector(FLParams2Id, lamp ? new Vector4(0f, 1f, 0f, 0f) : new Vector4(Mathf.Clamp(cfg.FlashlightLight, 0f, 3f), 0f, 0f, 0f));
+            Shader.SetGlobalVector(FLParams2Id, lamp ? new Vector4(0f, 1f, soft, 0f) : new Vector4(Mathf.Clamp(cfg.FlashlightLight, 0f, 3f), 0f, soft, 0f));
             if (lamp && !_lampLogged) { _lampLogged = true; Mod.Log.Msg($"Lamp shadows on: '{l.gameObject.name}' ({l.type}, {range:0} m)"); }
             if (!lamp && !_flLogged) { _flLogged = true; Mod.Log.Msg($"Flashlight shadows on ({spot:0} deg, {range:0} m)"); }
         }

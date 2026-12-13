@@ -95,13 +95,13 @@ namespace QuestShade
         private void SetLive(Config cfg, Ini p)
         {
             bool live = cfg.HeadsetBloom && _bloomIntensity > 0f;
-            _liveDof = false;
+            _liveDof = cfg.HeadsetDof && Mod.BetaOn && _dofStrength > 0f;
             _matMono.SetVector(ID.Live, Vector4.zero);
             _matMono.SetVector(ID.LiveFlare, Vector4.zero);
-            if (!live) { _mat.SetVector(ID.Live, Vector4.zero); _mat.SetVector(ID.LiveFlare, Vector4.zero); return; }
+            if (!live && !_liveDof) { _mat.SetVector(ID.Live, Vector4.zero); _mat.SetVector(ID.LiveFlare, Vector4.zero); return; }
             int eyeH = XRSettings.enabled && XRSettings.eyeTextureHeight > 0 ? XRSettings.eyeTextureHeight : (_cam != null ? _cam.pixelHeight : 1080);
             float blur = Mathf.Min(_dofMaxBlur, 14f) * eyeH / 1080f;
-            _mat.SetVector(ID.Live, new Vector4(Level(_bloomIntensity) * 0.85f * _calInt, 0, blur, _dofBokeh));
+            _mat.SetVector(ID.Live, new Vector4(live ? Level(_bloomIntensity) * 0.85f * _calInt : 0f, _liveDof ? 1f : 0f, blur, _dofBokeh));
             float flare = 0f; // headset lens flare off (stacked ghost reflections on the bloom); photos/video keep theirs
             _mat.SetVector(ID.LiveFlare, new Vector4(flare * 0.45f * _calInt, Mathf.Clamp(p.Float("LensFlare", "Spacing", 0.35f), 0.1f, 0.8f),
                 Mathf.Clamp(p.Float("LensFlare", "Halo", 0.4f), 0.05f, 0.7f) * 0.6f, 0f));
@@ -109,7 +109,7 @@ namespace QuestShade
             _mat.SetVector(ID.LiveBloom, new Vector4(thr, thr * Mathf.Clamp01(p.Float("Bloom", "SoftKnee", 0.5f)), 0.006f + 0.01f * Mathf.Clamp01(p.Float("Bloom", "Scatter", 0.7f)), 0));
             var tint = p.Color("Bloom", "Tint", Color.white);
             _mat.SetVector(ID.LiveTint, new Vector4(tint.r, tint.g, tint.b, 1));
-            Mod.Log.Msg($"Headset bloom {(_bloomIntensity > 0 ? "on" : "off")}, depth of field {(_liveDof ? "on" : "off")} (light version)");
+            Mod.Log.Msg($"Headset bloom {(live ? "on" : "off")}, depth of field {(_liveDof ? "on" : "off")} (light version)");
         }
         private readonly RenderTexture[] _down = new RenderTexture[6], _up = new RenderTexture[6];
 
@@ -134,6 +134,7 @@ namespace QuestShade
                 _matGrade.CopyPropertiesFromMaterial(_matMono);
                 foreach (var id in GradeZeroIds)
                     _matGrade.SetVector(id, Vector4.zero);
+                _matGrade.SetFloat(ID.NoWorld, 1f);
                 _matGrade.SetVector(ID.Texel, new Vector4(1f / dst.width, 1f / dst.height, dst.width, dst.height));
                 _matGrade.SetTexture(SourceTexId, src);
                 Graphics.Blit(src, dst, _matGrade);
@@ -386,12 +387,22 @@ namespace QuestShade
                 _data = main.GetComponent<UniversalAdditionalCameraData>();
                 Mod.Log.Msg($"Bound to camera '{main.name}'");
             }
+            RegisterCameraEvent(); // hiding your body needs it even with effects off
             if (_data == null) return;
 
             bool want = cfg.Enabled && _hasAnything && EnsureShader();
             if (want) Hook(cfg); else Unhook();
             Active = want && _hooked;
             ApplyHeadsetDepth();
+        }
+
+        private void RegisterCameraEvent()
+        {
+            if (_cbRegistered) return;
+            _cbRegistered = true;
+            RenderPipelineManager.add_beginCameraRendering(
+                DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
+                    new Action<ScriptableRenderContext, Camera>(OnBeginCamera)));
         }
 
         private void Hook(Config cfg)
@@ -412,14 +423,6 @@ namespace QuestShade
                 _hooked = true;
                 Mod.Log.Msg($"Hooked final blit (intermediate texture was {_origMode}, shader was {(_origBlit != null ? _origBlit.shader.name : "null")})");
             }
-            if (!_cbRegistered)
-            {
-                RenderPipelineManager.add_beginCameraRendering(
-                    DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
-                        new Action<ScriptableRenderContext, Camera>(OnBeginCamera)));
-                _cbRegistered = true;
-            }
-
             if (!IsQuest)
             {
                 if (!_postChanged) { _origPost = _data.renderPostProcessing; _postChanged = true; }
@@ -430,9 +433,19 @@ namespace QuestShade
 
         public static Action<bool> LensHide;
 
+        private void BeginV2(Camera cam)
+        {
+            if (cam == null) return;
+            bool head = _cam != null && cam.Pointer == _cam.Pointer, lens = !head && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer;
+            SelfHide.BeginCamera(head);
+            if (WorldFx.Active && (head || lens)) ShadowMap.Matrices(cam, lens, _cfg);
+            WorldFx.BeginCamera(cam, head, lens, _mat);
+        }
+
         private void OnBeginCamera(ScriptableRenderContext ctx, Camera cam)
         {
             try { ShadowMap.BeginCamera(cam); } catch { }
+            try { BeginV2(cam); } catch { }
             try
             {
                 if (cam != null && LensHide != null)
@@ -637,7 +650,7 @@ namespace QuestShade
         private readonly System.Collections.Generic.Dictionary<IntPtr, (Vector4 ca, Vector4 grain, Vector4 vig, Vector4 vigC)> _slowBases =
             new System.Collections.Generic.Dictionary<IntPtr, (Vector4, Vector4, Vector4, Vector4)>();
 
-        private static readonly int[] GradeZeroIds = { ID.Vignette, ID.Sharpen, ID.CA, ID.Distort, ID.Grain, ID.Scan, ID.Glitch, ID.Noise, ID.Posterize, ID.Curve, ID.Hurt };
+        private static readonly int[] GradeZeroIds = { ID.Vignette, ID.Sharpen, ID.CA, ID.Distort, ID.Grain, ID.Scan, ID.Glitch, ID.Noise, ID.Posterize, ID.Curve, ID.Hurt, ID.Overlay, ID.LiveDirt };
         private readonly Material[] _slowMats = new Material[4];
         public void SetSlowMoFx(float k, Config cfg)
         {
@@ -685,7 +698,7 @@ namespace QuestShade
             if (!float.IsNaN(_appliedEv) && Mathf.Abs(ev - _appliedEv) < 0.004f && Mathf.Abs(lift - _appliedLift) < 0.004f) return;
             _appliedEv = ev; _appliedLift = lift;
             var tone = new Vector4(MathF.Pow(2f, _baseExposure + ev), _tonemap, lift, _slowSat);
-            _mat.SetVector(ID.Tone, tone);
+            _mat.SetVector(ID.Tone, _plainHeadset ? new Vector4(1f, 0f, 0f, _slowSat) : tone);
             _matMono.SetVector(ID.Tone, tone);
             if (_matPre != null) _matPre.SetVector(ID.Tone, tone);
             if (_post != null) _post.SetVector(ID.Tone, tone);
@@ -829,9 +842,57 @@ BokehIntensity = 0.3
             try { SetLive(cfg, p); } catch (Exception e) { _liveDof = false; Mod.Log.Warning("Headset bloom/DOF setup failed: " + e.Message); }
             _hasHQ = _bloomIntensity > 0f || _dofStrength > 0f || LensFx || MotionBlurOn;
             if (_hasHQ) n++;
+            n += ApplyV2(cfg);
             _hasAnything = n > 0;
             Mod.Log.Msg($"Preset '{cfg.PresetName}' applied ({n} effect{(n == 1 ? "" : "s")})");
         }
+
+        // 2.0 extras that sit on top of the preset. Runs last in Rebuild, after the camera's materials copied the headset's.
+        private bool _plainHeadset;
+        private static readonly int OvTexId = Shader.PropertyToID("_QS_OvTex"), OvTileId = Shader.PropertyToID("_QS_OvTile"), UnderId = Shader.PropertyToID("_QS_Under");
+        private static bool OverlayMaps(Material m, Overlay o, bool on)
+        {
+            if (!on || m == null) return true;
+            var t = ShaderPack.Tex(o == Overlay.Frost ? "QSOvFrost" : o == Overlay.Blood ? "QSOvBlood" : "QSOvLens"); var tile = ShaderPack.Tex("QSOvTile");
+            if (t == null || tile == null) return false;
+            m.SetTexture(OvTexId, t); m.SetTexture(OvTileId, tile);
+            return true;
+        }
+        private int ApplyV2(Config cfg)
+        {
+            bool beta = Mod.BetaOn;
+            var head = beta && cfg.OverlayHeadset != Overlay.Off ? new Vector4((int)cfg.OverlayHeadset, cfg.OverlayStrength, 1, 0) : Vector4.zero;
+            var lens = beta && cfg.OverlayCamera != Overlay.Off ? new Vector4((int)cfg.OverlayCamera, cfg.OverlayStrength, 0, 0) : Vector4.zero;
+            if (!OverlayMaps(_mat, cfg.OverlayHeadset, head.x > 0)) head = Vector4.zero;
+            if (!OverlayMaps(_matMono, cfg.OverlayCamera, lens.x > 0) || !OverlayMaps(_matPre, cfg.OverlayCamera, lens.x > 0) || !OverlayMaps(_post, cfg.OverlayCamera, lens.x > 0)) lens = Vector4.zero;
+            _mat.SetVector(ID.Overlay, head);
+            _matMono.SetVector(ID.Overlay, lens);
+            float under = lens.x > 0 && cfg.OverlayCamera == Overlay.Underwater ? cfg.OverlayStrength : 0f; var mid = new Vector4(0.5f, 0.5f, 0.5f, 0.5f);
+            _mat.SetFloat(UnderId, head.x > 0 && cfg.OverlayHeadset == Overlay.Underwater ? cfg.OverlayStrength : 0f);
+            _matMono.SetFloat(UnderId, under); _matMono.SetVector(WorldFx.OvMidId, mid);
+            if (_matPre != null) { _matPre.SetFloat(UnderId, under); _matPre.SetVector(WorldFx.OvMidId, mid); }
+            if (_matPre != null) _matPre.SetVector(ID.Overlay, Vector4.zero); // the last pass (_post) draws it
+            if (_post != null) _post.SetVector(ID.Overlay, lens);
+
+            float dirt = beta ? cfg.HeadsetDirt : 0f;
+            _mat.SetVector(ID.LiveDirt, new Vector4(dirt, 0, 0, 0));
+            if (dirt > 0f) _mat.SetTexture(ID.DirtTex, DirtTexture());
+            _matMono.SetVector(ID.LiveDirt, Vector4.zero);
+            _matMono.SetVector(WorldFx.ZoomId, Vector4.zero); // it was copied from the headset's
+
+            // "Effects in your headset" off: the preset only goes on the camera.
+            _plainHeadset = beta && !cfg.HeadsetEffects;
+            if (_plainHeadset)
+            {
+                foreach (var id in HeadsetPlainIds) _mat.SetVector(id, Vector4.zero);
+                _mat.SetVector(ID.Tone, new Vector4(1f, 0f, 0f, 0f));
+                var lv = _mat.GetVector(ID.Live); lv.x = 0f; lv.y = 0f; _mat.SetVector(ID.Live, lv); _liveDof = false;
+            }
+            bool world = beta && (cfg.Wet > 0.01f || cfg.Clouds > 0.01f || cfg.HeadsetBlur > 0.01f || cfg.HeadsetZoom > 1.01f);
+            return (head.x > 0 ? 1 : 0) + (lens.x > 0 ? 1 : 0) + (dirt > 0f ? 1 : 0) + (world ? 1 : 0);
+        }
+        private static readonly int[] HeadsetPlainIds = { ID.LutParams, ID.Vignette, ID.Sharpen, ID.CA, ID.Distort, ID.Grain, ID.Scan, ID.Glitch, ID.Noise, ID.Posterize, ID.Curve };
+        public Material HeadsetMaterial => _mat;
 
         private static int Set(Material m, int id, Ini p, string section, Func<string, Vector4> read, Func<Vector4, bool> on)
         {
@@ -860,7 +921,7 @@ BokehIntensity = 0.3
                 God = Shader.PropertyToID("_QS_God"), GodTex = Shader.PropertyToID("_QS_GodTex"), Sun = Shader.PropertyToID("_QS_Sun"),
                 SunL = Shader.PropertyToID("_QS_SunL"), SunR = Shader.PropertyToID("_QS_SunR"),
                 Dirt = Shader.PropertyToID("_QS_Dirt"), DirtTex = Shader.PropertyToID("_QS_DirtTex"),
-                SS = Shader.PropertyToID("_QS_SS"), Hurt = Shader.PropertyToID("_QS_Hurt"),
+                SS = Shader.PropertyToID("_QS_SS"), Overlay = Shader.PropertyToID("_QS_Overlay"), NoWorld = Shader.PropertyToID("_QS_NoWorld"), Hurt = Shader.PropertyToID("_QS_Hurt"),
                 Live = Shader.PropertyToID("_QS_Live"), LiveBloom = Shader.PropertyToID("_QS_LiveBloom"), LiveTint = Shader.PropertyToID("_QS_LiveTint"), LiveFlare = Shader.PropertyToID("_QS_LiveFlare"), LiveDirt = Shader.PropertyToID("_QS_LiveDirt");
             public static readonly int[] Stack = { LutParams, Tone, Vignette, VignetteColor, VignetteCenter, Sharpen, CA, Distort,
                 Grain, Scan, Glitch, Noise, Posterize, Time, Curve, Hurt };

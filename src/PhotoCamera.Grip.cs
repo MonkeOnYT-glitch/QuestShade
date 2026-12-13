@@ -19,11 +19,12 @@ namespace QuestShade
             bool downL = gripL && !_prevGripL, downR = gripR && !_prevGripR;
             _prevGripL = gripL; _prevGripR = gripR;
             float now = Time.unscaledTime;
+            if (LockTick(cfg, head)) return;
 
             if (_held >= 0)
             {
-                if (now < _grabCheckUntil && HandBusySafe(_held + 1)) { DropHold(true); return; }
-                if (Hidden || !(_held == 0 ? gripL : gripR)) { DropHold(false); return; }
+                if (now < _grabCheckUntil && HandBusySafe(_held + 1)) { DropHold(cfg, true); return; }
+                if (Hidden || !(_held == 0 ? gripL : gripR)) { DropHold(cfg, false); return; }
                 int other = 1 - _held;
                 if ((other == 0 ? downL : downR) && Reach(head, other, out int handle) < float.MaxValue) StartHold(cfg, head, other, handle);
                 return;
@@ -93,13 +94,14 @@ namespace QuestShade
             Feedback?.Invoke(null, h == 0);
         }
 
-        private void DropHold(bool cancel)
+        private void DropHold(Config cfg, bool cancel)
         {
             bool left = _held == 0;
             _held = -1;
             _pinned = true;
             if (cancel) { _devPos = _blendPos; _devRot = _blendRot; Mod.Log.Msg("Camera grab skipped (your hand took an item)"); return; }
-            Mod.Log.Msg("Camera placed");
+            Release(cfg);
+            Mod.Log.Msg(_flying ? $"Camera let go ({_vel.magnitude:0.0} m/s)" : "Camera placed");
             ControlsDebug.Event("camera placed");
             Feedback?.Invoke(null, left);
         }

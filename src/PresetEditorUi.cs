@@ -11,7 +11,7 @@ namespace QuestShade
     {
         private static Mod _mod;
         private static Config _cfg;
-        private static Page _editor, _light, _color, _lens, _retro, _startFrom;
+        private static Page _editor, _light, _color, _lens, _retro, _startFrom, _rgb, _exact;
 
         private sealed class Knob
         {
@@ -19,6 +19,7 @@ namespace QuestShade
             public float Min, Max, Step;
             public float Def;
             public bool Vec4W;
+            public int Axis = -1; // part of a "r, g, b" value
             public float? Off;
         }
 
@@ -67,6 +68,16 @@ namespace QuestShade
             new Knob { Label = "Posterize (0 = off)", Section = "Posterize", Key = "Levels", Min = 0f, Max = 32f, Step = 1f },
         };
 
+        // How much of each input channel goes into each output channel, in percent.
+        private static readonly Knob[] RgbKnobs =
+        {
+            Mix("Red from red", "Red", 0, 100f), Mix("Red from green", "Red", 1, 0f), Mix("Red from blue", "Red", 2, 0f),
+            Mix("Green from red", "Green", 0, 0f), Mix("Green from green", "Green", 1, 100f), Mix("Green from blue", "Green", 2, 0f),
+            Mix("Blue from red", "Blue", 0, 0f), Mix("Blue from green", "Blue", 1, 0f), Mix("Blue from blue", "Blue", 2, 100f),
+        };
+        private static Knob Mix(string label, string key, int axis, float def) => new Knob { Label = label, Section = "ChannelMixer", Key = key, Axis = axis, Min = -200f, Max = 200f, Step = 5f, Def = def };
+        private static Vector3 MixDef(string key) => new Vector3(key == "Red" ? 100f : 0f, key == "Green" ? 100f : 0f, key == "Blue" ? 100f : 0f);
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Build(Page effects, Mod mod, Config cfg)
         {
@@ -76,6 +87,11 @@ namespace QuestShade
             _color = _editor.CreatePage("Colour: saturation, warmth", Color.white, 8, false);
             _lens = _editor.CreatePage("Lens: sharpness, glow", Color.white, 8, false);
             _retro = _editor.CreatePage("Retro: CRT, scanlines, grain", Color.white, 8, false);
+            if (mod.Beta)
+            {
+                _rgb = _editor.CreatePage("RGB channels", Color.white, 8, false);
+                _exact = _editor.CreatePage("Type exact numbers", Color.white, 8, false);
+            }
             _startFrom = _editor.CreatePage("Copy a different preset...", Color.cyan, 8, false);
             BrowserUi.Build(effects, mod, cfg);
             Refresh();
@@ -106,6 +122,12 @@ namespace QuestShade
             _editor.CreatePageLink(_color);
             _editor.CreatePageLink(_lens);
             _editor.CreatePageLink(_retro);
+            if (_rgb != null)
+            {
+                _editor.CreatePageLink(_rgb);
+                _editor.CreatePageLink(_exact);
+                _editor.CreateBool("Fine sliders (10x smaller steps)", Color.white, _cfg.FineSliders, v => { _cfg.FineSliders = v; _cfg.SaveMenuSettings(); FillAll(); });
+            }
 
             Heading("- MAKE A NEW PRESET -", "Start from nothing, from the one you have on, or from any other preset (built-in ones too).");
             _editor.CreateFunction("New blank preset", Color.green, () => _mod.NewPreset(false));
@@ -132,10 +154,29 @@ namespace QuestShade
                 _startFrom.CreateFunction(Config.IsBuiltIn(src) ? src + "  (built-in)" : src, Color.white, () => _mod.NewPresetFrom(src));
             }
 
+            FillAll();
+        }
+
+        private static void FillAll()
+        {
             Fill(_light, LightKnobs);
             Fill(_color, ColorKnobs);
             Fill(_lens, LensKnobs);
             Fill(_retro, RetroKnobs);
+            if (_rgb == null) return;
+            Fill(_rgb, RgbKnobs);
+            _exact.RemoveAll();
+            var p = _cfg.Preset ?? Ini.Parse("");
+            foreach (var set in new[] { LightKnobs, ColorKnobs, LensKnobs, RetroKnobs, RgbKnobs })
+                foreach (var k in set)
+                {
+                    var knob = k;
+                    _exact.CreateString($"{knob.Label} [{F(knob.Min)} to {F(knob.Max)}]", Color.white, F(Current(p, knob)), v =>
+                    {
+                        if (float.TryParse((v ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n)) Changed(knob, n);
+                        else BoneMenuUi.Notify("That isn't a number", 2f);
+                    });
+                }
         }
 
         private static string Short(string s) => s.Length <= 22 ? s : s.Substring(0, 19) + "...";
@@ -170,7 +211,7 @@ namespace QuestShade
             foreach (var k in knobs)
             {
                 var knob = k;
-                page.CreateFloat(knob.Label, Color.white, Current(p, knob), knob.Step, knob.Min, knob.Max, v => Changed(knob, v));
+                page.CreateFloat(knob.Label, Color.white, Current(p, knob), _rgb != null && _cfg.FineSliders ? knob.Step * 0.1f : knob.Step, knob.Min, knob.Max, v => Changed(knob, v));
             }
         }
 
@@ -181,8 +222,10 @@ namespace QuestShade
             if (!p.Enabled(k.Section))
             {
                 if (k.Section == "Bloom" && _cfg.BloomDofAll) return 0.6f;
+                if (k.Axis >= 0) return k.Def;
                 return IsPrimary(k) ? 0f : k.Def;
             }
+            if (k.Axis >= 0) return p.Vec3(k.Section, k.Key, MixDef(k.Key))[k.Axis];
             if (k.Vec4W) return p.Vec4(k.Section, k.Key, new Vector4(1, 1, 1, 0)).w;
             return p.Float(k.Section, k.Key, k.Def);
         }
@@ -193,7 +236,13 @@ namespace QuestShade
             var p = _cfg.Preset ?? Ini.Parse("");
             if (!p.Has(k.Section) && !IsPrimary(k)) _mod.EditPreset(k.Section, Primary[k.Section], "0");
             string value;
-            if (k.Vec4W)
+            if (k.Axis >= 0)
+            {
+                var cur = p.Enabled(k.Section) ? p.Vec3(k.Section, k.Key, MixDef(k.Key)) : MixDef(k.Key);
+                cur[k.Axis] = v;
+                value = $"{F(cur.x)}, {F(cur.y)}, {F(cur.z)}";
+            }
+            else if (k.Vec4W)
             {
                 var cur = p.Vec4(k.Section, k.Key, new Vector4(1, 1, 1, 0));
                 value = $"{F(cur.x)}, {F(cur.y)}, {F(cur.z)}, {F(v)}";

@@ -18,6 +18,7 @@ namespace QuestShade
         private static IntPtr _lastL, _lastR;
         private static float _next, _applied = -1f;
         private static bool _logged, _diag;
+        public static Func<Light> CameraLight;
         public static float Scale = 1f; // extra multiplier on the flashlight brightness (turned down while QuestShade's own flashlight light is on)
         public static bool AnyOn { get; private set; }
 
@@ -25,7 +26,8 @@ namespace QuestShade
         public static Light ActiveSpot()
         {
             foreach (var kv in _lights) { var l = kv.Value.L; if (l != null && l.isActiveAndEnabled && l.type == LightType.Spot && l.intensity > 0.01f) return l; }
-            return null;
+            // No flashlight in hand: the in-game camera's own light gets the same treatment.
+            try { return CameraLight?.Invoke(); } catch { return null; }
         }
 
         public static void Tick(float boost, bool beams)
@@ -45,6 +47,7 @@ namespace QuestShade
             }
             bool any = false;
             foreach (var kv in _lights) { var l = kv.Value.L; if (l != null && l.isActiveAndEnabled && l.intensity > 0.01f) { any = true; break; } }
+            if (!any) { try { any = CameraLight?.Invoke() != null; } catch { } }
             AnyOn = any;
             Check(1, ref _lastL, boost);
             Check(2, ref _lastR, boost);

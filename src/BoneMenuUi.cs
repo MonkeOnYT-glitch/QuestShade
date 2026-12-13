@@ -101,6 +101,8 @@ namespace QuestShade
             PresetEditorUi.Build(presets, mod, cfg);
             _importPage = presets.CreatePage("ReShade imports", Color.cyan, 8, true);
 
+            // A problem in here must never cost you the rest of the menu (or the camera hookups that come after it).
+            if (mod.Beta) { try { MenuV2.Build(root, mod, cfg); } catch (Exception e) { Mod.Log.Warning("2.0 menu page failed: " + e); } }
             if (mod.Beta)
             {
                 // Beta features (Testers only): everything new from the roadmap, in one place to try out.
@@ -171,6 +173,7 @@ namespace QuestShade
                 var cams = beta.CreatePage("New camera styles", Color.white, 8, true);
                 _styleBtns[0] = cams.CreateFunction("Helmet cam (shows your helmet)", Color.white, () => { mod.SetCameraMode(CamMode.HelmetView); MarkStyles(CamMode.HelmetView); });
                 _styleBtns[1] = cams.CreateFunction("Shoulder bodycam", Color.white, () => { mod.SetCameraMode(CamMode.Shoulder); MarkStyles(CamMode.Shoulder); });
+                _styleBtns[2] = cams.CreateFunction("Gun cam (on the gun you hold)", Color.white, () => { mod.SetCameraMode(CamMode.Gun); MarkStyles(CamMode.Gun); });
 
                 beta.CreateBool("Hurt + death effects in headset", new Color(1f, 0.5f, 0.5f), cfg.HeadsetHurt, v => { cfg.HeadsetHurt = v; cfg.SaveMenuSettings(); });
                 beta.CreateBool("Glowing Nullbodies", new Color(0.75f, 0.45f, 1f), cfg.NullbodyGlow, v => { cfg.NullbodyGlow = v; cfg.SaveMenuSettings(); });
@@ -215,6 +218,7 @@ namespace QuestShade
             extra.CreateFunction("Save settings to ini", Color.yellow, () => { cfg.SaveMenuSettings(); Notify("Settings saved to QuestShade.ini"); });
             RefreshPresets(cfg);
             _root = root;
+            MenuSkin.Install(root, cfg);
         }
 
         private static Page _root;
@@ -352,6 +356,33 @@ namespace QuestShade
         {
             var rig = BoneLib.Player.PhysicsRig;
             return rig != null ? rig.m_chest : null;
+        }
+
+        // The rig a body part belongs to, yours or another player's: its chest and its avatar.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static bool RigOf(Rigidbody rb, out Transform chest, out Transform avatar)
+        {
+            chest = avatar = null;
+            var rm = rb.GetComponentInParent<Il2CppSLZ.Marrow.RigManager>();
+            if (rm == null || rm.avatar == null) return false;
+            avatar = rm.avatar.transform;
+            chest = rm.physicsRig != null ? rm.physicsRig.m_chest : null;
+            return true;
+        }
+
+        // Muzzle of the gun you're holding (right hand first).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static Transform GunMuzzle()
+        {
+            for (int h = 2; h >= 1; h--)
+            {
+                var go = HeldObject(h);
+                if (go == null) continue;
+                var gun = go.GetComponentInParent<Il2CppSLZ.Marrow.Gun>();
+                if (gun == null) { var root = ItemRoot(go); if (root != null) gun = root.GetComponentInChildren<Il2CppSLZ.Marrow.Gun>(); }
+                if (gun != null && gun.firePointTransform != null) return gun.firePointTransform;
+            }
+            return null;
         }
 
         // Your live avatar's humanoid head bone (used to learn which way that avatar's head bone faces).
@@ -902,7 +933,7 @@ namespace QuestShade
         }
 
         // Beta page highlights: the active slow-mo level and camera style are shown in green; the record button says what it does.
-        private static readonly FunctionElement[] _slowBtns = new FunctionElement[4], _styleBtns = new FunctionElement[2];
+        private static readonly FunctionElement[] _slowBtns = new FunctionElement[4], _styleBtns = new FunctionElement[3];
         private static FunctionElement _moveRecBtn;
         // Timeline page: live status, play / render labels and the time slider following the playhead.
         private static FunctionElement _tlStatus, _tlPlay, _tlRender;
@@ -951,6 +982,7 @@ namespace QuestShade
             _markedMode = mode;
             if (_styleBtns[0] != null) _styleBtns[0].ElementColor = mode == CamMode.HelmetView ? Color.green : Color.white;
             if (_styleBtns[1] != null) _styleBtns[1].ElementColor = mode == CamMode.Shoulder ? Color.green : Color.white;
+            if (_styleBtns[2] != null) _styleBtns[2].ElementColor = mode == CamMode.Gun ? Color.green : Color.white;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
