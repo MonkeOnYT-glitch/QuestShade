@@ -21,7 +21,7 @@ namespace QuestShade
         public float OverlayStrength = 0.7f;
         // World
         public float Wet = 0f, Reflections = 1f, Clouds = 0f, CloudSpeed = 1f;
-        public bool SoftEdges, PlayerShadows = true;
+        public bool PlayerShadows = true, WallShadows = true;
         public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow = 0f; public string BloodTexture = "";
         // Menu
         public bool FineSliders, MenuSkin = true; public PerfMode Perf = PerfMode.Custom;
@@ -63,16 +63,13 @@ namespace QuestShade
             Reflections = Mathf.Clamp(ini.Float("Lighting", "Reflections", 1f), 0f, 3f);
             Clouds = Mathf.Clamp01(ini.Float("Lighting", "Clouds", 0f));
             CloudSpeed = Mathf.Clamp(ini.Float("Lighting", "CloudSpeed", 1f), 0f, 5f);
-            SoftEdges = ini.Bool("Lighting", "SoftShadowEdges", false); // new name: 2.0.1 switched it on for everyone and it costs fps
-            PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true);
+            PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true); WallShadows = ini.Bool("Lighting", "WallShadows", true);
             BloodOn = ini.Bool("Blood", "Enabled", false);
             if (ColorUtility.TryParseHtmlString((ini.Str("Blood", "Color", "#26E6FF") ?? "").Trim(), out var bc)) BloodColor = bc;
             BloodGlow = Mathf.Clamp(ini.Float("Blood", "Glow", 0f), 0f, 5f);
             BloodTexture = (ini.Str("Blood", "Texture", "") ?? "").Trim();
             FineSliders = ini.Bool("General", "FineSliders", false); MenuSkin = ini.Bool("General", "NewMenuLook", true);
             Perf = Enum.TryParse<PerfMode>(ini.Str("General", "PerformanceMode", "Custom"), true, out var pm) ? pm : PerfMode.Custom;
-            // Max FPS picked before 2.0.2 left shadows on. Once only: after the next save the new key is there.
-            if (Perf == PerfMode.MaxFps && ini.Str("Lighting", "SoftShadowEdges", null) == null) Shadows = false;
         }
 
         private void SaveV2()
@@ -92,7 +89,7 @@ namespace QuestShade
             SetKey("General", "OverlayStrength", F(OverlayStrength));
             SetKey("Lighting", "WetFloors", F(Wet)); SetKey("Lighting", "Reflections", F(Reflections));
             SetKey("Lighting", "Clouds", F(Clouds)); SetKey("Lighting", "CloudSpeed", F(CloudSpeed));
-            SetKey("Lighting", "SoftShadowEdges", B(SoftEdges)); SetKey("Lighting", "PlayerShadows", B(PlayerShadows));
+            SetKey("Lighting", "PlayerShadows", B(PlayerShadows)); SetKey("Lighting", "WallShadows", B(WallShadows));
             SetKey("Blood", "Enabled", B(BloodOn)); SetKey("Blood", "Color", Hex(BloodColor));
             SetKey("Blood", "Glow", F(BloodGlow)); SetKey("Blood", "Texture", BloodTexture);
             SetKey("General", "FineSliders", B(FineSliders)); SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
@@ -111,8 +108,8 @@ namespace QuestShade
             HeadsetBloom = best;
             HeadsetBlur = 0f; HeadsetDof = false;
             RealLights = !max; FlashlightBeams = !max;
-            FlashlightWorldShadows = !max; LampShadows = best; NullbodyGlow = !max;
-            Shadows = !max; SoftEdges = best; PlayerShadows = !max;
+            FlashlightWorldShadows = !max; NullbodyGlow = !max;
+            Shadows = !max;
             ShadowMapRes = max ? 1024 : 2048;
             if (max) { Wet = 0f; Clouds = 0f; OverlayHeadset = Overlay.Off; }
             SetKey("Lighting", "ShadowMapRes", ShadowMapRes.ToString());

@@ -38,7 +38,6 @@ namespace QuestShade
         public bool HurtEffect = true;
         public bool HeadsetHurt = true;                  // PCVR-style hurt (red pulse) and death (colour drains) in your headset
         public bool NullbodyGlow = true; public Color NullbodyColor = new Color(0.72f, 0.32f, 1f, 1f);
-        public bool LampShadows;                         // the nearest map lamp casts shadows of you, props and NPCs
         public bool SlowMoZoom = true;                   // cinematic auto zoom on the camera while slow-mo is on
         public float TimelineSeconds = 3f;               // seconds between camera timeline keyframes
         public bool TimelineFilm = true, TimelineAutoRecord = true; // Timeline mod: follow its camera during playback, and record it
@@ -241,7 +240,6 @@ namespace QuestShade
             HeadsetHurt = ini.Bool("General", "HeadsetHurt", true);
             NullbodyGlow = ini.Bool("Lighting", "NullbodyGlow", true);
             if (ColorUtility.TryParseHtmlString((ini.Str("Lighting", "NullbodyGlowColor", "#B852FF") ?? "").Trim(), out var nbc)) NullbodyColor = nbc;
-            LampShadows = ini.Bool("Lighting", "LampShadows2", false); // new name: 2.0.1 switched it on for everyone and it costs fps
             SlowMoZoom = ini.Bool("Camera", "SlowMoZoom", true);
             TimelineSeconds = Mathf.Clamp(ini.Float("Camera", "TimelineSeconds", 3f), 0.5f, 30f);
             TimelineFilm = ini.Bool("Camera", "TimelineFilm", true);
@@ -659,7 +657,7 @@ namespace QuestShade
             SetKey("Camera", "HurtEffect", HurtEffect ? "true" : "false");
             SetKey("General", "HeadsetHurt", HeadsetHurt ? "true" : "false");
             SetKey("Lighting", "NullbodyGlow", NullbodyGlow ? "true" : "false");
-            SetKey("Lighting", "LampShadows2", LampShadows ? "true" : "false");
+            
             SetKey("Camera", "SlowMoZoom", SlowMoZoom ? "true" : "false");
             SetKey("Camera", "CameraSeesMenu", CameraSeesMenu ? "true" : "false");
             SetKey("Stream", "ChatOnWrist", ChatOnWrist ? "true" : "false"); SetKey("Stream", "ChatWrist", ChatRightWrist ? "Right" : "Left"); SetKey("Stream", "ChatLines", ChatLines.ToString());

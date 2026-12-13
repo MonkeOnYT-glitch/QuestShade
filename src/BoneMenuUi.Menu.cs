@@ -267,9 +267,8 @@ namespace QuestShade
             var shadow = world.CreatePage("Shadows", Color.white, 8, true);
             shadow.CreateBool("Shadows", Color.green, cfg.Shadows, v => { cfg.Shadows = v; Save(); if (v) Shadows.Retry(); });
             shadow.CreateFloat("Darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; Save(); });
-            shadow.CreateBool("Soft edges (costs fps)", Color.white, cfg.SoftEdges, v => { cfg.SoftEdges = v; Save(); });
+            shadow.CreateBool("Walls + fixed objects", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; Save(); });
             shadow.CreateBool("Other players' shadows", Color.white, cfg.PlayerShadows, v => { cfg.PlayerShadows = v; Save(); });
-            shadow.CreateBool("Lamps cast shadows (costs fps)", Color.white, cfg.LampShadows, v => { cfg.LampShadows = v; Save(); });
 
             MenuV2.BloodPage(world, cfg);
 
@@ -284,7 +283,7 @@ namespace QuestShade
             world.CreateFloat("Cloud speed", Color.white, cfg.CloudSpeed, 0.5f, 0f, 5f, v => { cfg.CloudSpeed = v; Save(); });
             world.CreateFloat("Reflections", Color.white, cfg.Reflections, 0.25f, 0f, 3f, v => { cfg.Reflections = v; Save(); Lighting.Reapply(); });
             world.CreateFloat("Less plastic shine", Color.white, cfg.LessShine, 0.1f, 0f, 1f, v => { cfg.LessShine = v; Save(); Lighting.Reapply(); });
-            Help(world, "What costs fps?", "Wet floors, clouds and soft shadow edges are the heaviest. If the game falls far behind they switch off until it catches up.");
+            Help(world, "What costs fps?", "Wet floors and clouds are the heaviest, and they switch off if the game falls far behind. Shadows cost some too.");
         }
 
         // ---------- Slow-mo ----------

@@ -148,6 +148,9 @@ namespace QuestShade
             return rig != null ? rig.m_chest : null;
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static bool InRig(Transform t) => t.GetComponentInParent<Il2CppSLZ.Marrow.RigManager>() != null;
+
         // The rig a body part belongs to, yours or another player's: its chest and its avatar.
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static bool RigOf(Rigidbody rb, out Transform chest, out Transform avatar)

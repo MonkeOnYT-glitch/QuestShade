@@ -164,31 +164,6 @@ Shader "Hidden/QuestShade/FinalBlit"
 
             #include "QSWorld.hlsl"
 
-            // Soft version: nine gathers read 6x6 shadow-map texels, weighted by a smooth bump about 5 texels wide. The edge fades with no
-            // steps, bands or second outline. (Five scattered copies of the crisp one, as in the first 2.0 beta, left ghost edges.)
-            // slope: how the surface's own depth changes across the map, so a floor isn't compared with the wrong height and shades itself.
-            half QSSoft(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float t, float2 slope)
-            {
-                float2 p = uv / t - 0.5, b = floor(p), f = p - b;
-                half3 wa, wb, wc, wd; // weight of texel -2..3 on each axis: (x even, x odd, y even, y odd)
-                float3 ex = float3(-2, 0, 2) - f.x, ox = float3(-1, 1, 3) - f.x, ey = float3(-2, 0, 2) - f.y, oy = float3(-1, 1, 3) - f.y;
-                const float k = 1.0 / (2.9 * 2.9);
-                ex = saturate(1 - ex * ex * k); ox = saturate(1 - ox * ox * k); ey = saturate(1 - ey * ey * k); oy = saturate(1 - oy * oy * k);
-                wa = ex * ex; wb = ox * ox; wc = ey * ey; wd = oy * oy;
-                half lit = 0;
-                UNITY_UNROLL for (int y = 0; y < 3; y++)
-                    UNITY_UNROLL for (int x = 0; x < 3; x++)
-                    {
-                        float2 c = (b + float2(x, y) * 2 - 1) * t; // the corner shared by four texels
-                        float dc = d + dot(slope, c - uv);
-                        float2 h = slope * (t * 0.5);
-                        // Gather order: (-,+) (+,+) (+,-) (-,-)
-                        half4 l = GATHER_RED_TEXTURE2D(tex, smp, c) >= dc + float4(h.y - h.x, h.x + h.y, h.x - h.y, -h.x - h.y) ? 1 : 0;
-                        lit += dot(l, half4(wa[x] * wd[y], wb[x] * wd[y], wb[x] * wc[y], wa[x] * wc[y]));
-                    }
-                return lit / (dot(wa + wb, 1) * dot(wc + wd, 1));
-            }
-
             // 1 = lit, 0 = shadowed, with bilinear blending between the 4 nearest shadow-map texels.
             half QSLit(float2 uv, float d, float t)
             {
@@ -202,7 +177,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 return lerp(lerp(a0, a1, f.x), lerp(a2, a3, f.x), f.y);
             }
 
-            float4 _QS_SMParams; // x: world size of one shadow-map texel (m), y: 1 = soft edges (0 = crisp)
+            float4 _QS_SMParams; // x: world size of one shadow-map texel (m)
 
             // Sun: world-space map along the light direction.
             half QSSunShadow(float3 w, float3 nrm, float vd)
@@ -222,19 +197,39 @@ Shader "Hidden/QuestShade/FinalBlit"
                 if (edge.x <= 0 || edge.y <= 0) return 1;
                 float d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz) - _QS_SMOpts.z * close;
                 float t = _QS_SMDir.w;
-                half lit;
-            #if QS_FULL
-                UNITY_BRANCH if (_QS_SMParams.y > 0)
-                {
-                    float3 r0 = _QS_SM[0].xyz, r1 = _QS_SM[1].xyz;
-                    float2 slope = float2(dot(nrm, r0) / dot(r0, r0), dot(nrm, r1) / dot(r1, r1)) / max(ndl, 0.2);
-                    lit = QSSoft(TEXTURE2D_ARGS(_QS_SMTex, sampler_QS_SMTex), suv, d, t, slope);
-                }
-                else
-            #endif
-                lit = QSLit(suv, d, t);
+                float r = max(_QS_SMOpts.w, 0.5) * t * close;
+                // One bilinear-filtered comparison (4 texels): a crisp edge one shadow-map texel wide. The old "4 quick samples,
+                // then blur near edges" left a sharp edge with a second, lighter ring around it; this is sharper and 4x cheaper.
+                half lit = QSLit(suv, d, t);
                 half shade = (1 - lit) * face * saturate(min(edge.x, edge.y) * 10); // fade out near the edge of the map
                 return 1 - shade * _QS_SMOrigin.w;
+            }
+
+            // Walls, floors and fixed objects: their own, larger map that is only redrawn now and then.
+            TEXTURE2D(_QS_SWTex); SAMPLER(sampler_QS_SWTex);
+            float4x4 _QS_SW;      // world -> wall map uv (xy)
+            float4 _QS_SWOrigin;  // xyz: light-side origin, w: darkness (0 = off)
+            float4 _QS_SWDir;     // xyz: light direction, w: 1 / map size
+            float4 _QS_SWParams;  // x: world size of one texel (m)
+            half QSWallShadow(float3 w, float3 nrm, half3 c)
+            {
+                float ndl = dot(nrm, -_QS_SWDir.xyz);
+                half face = saturate((ndl - 0.08) * 4);
+                if (face <= 0) return 1;
+                w += nrm * (_QS_SWParams.x * 2 + 0.01);
+                float2 uv = mul(_QS_SW, float4(w, 1)).xy;
+                float2 edge = min(uv, 1 - uv);
+                if (edge.x <= 0 || edge.y <= 0) return 1;
+                float d = dot(w - _QS_SWOrigin.xyz, _QS_SWDir.xyz) - 0.03, t = _QS_SWDir.w;
+                float2 p = uv / t - 0.5, f = frac(p), b = (floor(p) + 0.5) * t;
+                half a0 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b, 0).r >= d ? 1 : 0;
+                half a1 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b + float2(t, 0), 0).r >= d ? 1 : 0;
+                half a2 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b + float2(0, t), 0).r >= d ? 1 : 0;
+                half a3 = SAMPLE_TEXTURE2D_LOD(_QS_SWTex, sampler_QS_SWTex, b + float2(t, t), 0).r >= d ? 1 : 0;
+                half lit = lerp(lerp(a0, a1, f.x), lerp(a2, a3, f.x), f.y);
+                // Levels already have many of these shadows painted into their light: don't darken what is dark already.
+                half room = smoothstep(0.01, 0.12, dot(c, half3(0.3, 0.6, 0.1)));
+                return 1 - (1 - lit) * face * room * saturate(min(edge.x, edge.y) * 8) * _QS_SWOrigin.w;
             }
 
             // Flashlight: a perspective map from the held flashlight, storing distance from the light.
@@ -243,7 +238,7 @@ Shader "Hidden/QuestShade/FinalBlit"
             float4 _QS_FLPos;     // xyz: flashlight position, w: strength (0 = off)
             float4 _QS_FLDir;     // xyz: beam direction, w: cos(outer half-angle)
             float4 _QS_FLParams;  // x: range, y: 1/res, z: cos(inner half-angle), w: bias (m)
-            float4 _QS_FLParams2; // x: extra flashlight light on every surface (0 = off), z: 1 = soft edges
+            float4 _QS_FLParams2; // x: extra flashlight light on every surface (0 = off)
             float _QS_FLURP;      // 1 = the engine is drawing a shadow map for the flashlight (slice 0)
             TEXTURE2D_SHADOW(_AdditionalLightsShadowmapTexture); SAMPLER_CMP(sampler_AdditionalLightsShadowmapTexture);
             float4x4 _AdditionalLightsWorldToShadow[4];
@@ -272,8 +267,6 @@ Shader "Hidden/QuestShade/FinalBlit"
                 if (cosA <= _QS_FLDir.w) return half2(1, 0); // outside the beam
                 // Gentle angle term: screen-space normals are noisy along edges, a hard cut made the light blotchy.
                 half face = saturate(dot(nrm, -l) * 1.2 + 0.15);
-                // Smooth mode: normals come from screen depth, so every polygon got its own flat brightness. Lean on them less.
-                if (_QS_FLParams2.z > 0) face = smoothstep(-0.1, 0.55, dot(nrm, -l));
                 if (face <= 0) return half2(1, 0);
                 float3 wo = w + nrm * (0.008 * dist + 0.02); // off the surface (more further away, texels grow with distance): no self-shadow stripes on hands
                 float4 c = mul(_QS_FLM, float4(wo, 1));
@@ -283,12 +276,8 @@ Shader "Hidden/QuestShade/FinalBlit"
                 if (edge.x <= 0 || edge.y <= 0) return half2(1, 0);
                 float d = length(wo - _QS_FLPos.xyz) - _QS_FLParams.w;
                 float t = _QS_FLParams.y;
-                half lit;
-            #if QS_FULL
-                UNITY_BRANCH if (_QS_FLParams2.z > 0) lit = QSSoft(TEXTURE2D_ARGS(_QS_FLTex, sampler_QS_FLTex), fuv, d - 0.008 * dist, t, 0);
-                else
-            #endif
-                lit = QSLitFL(fuv, d, t);
+                // One bilinear-filtered comparison: crisp edges, no ring, cheap.
+                half lit = QSLitFL(fuv, d, t);
                 // Level geometry (walls, floors...) from the engine's own shadow map for this flashlight, so light and shadows
                 // don't pass through walls. Our map above covers you, held items and props.
                 UNITY_BRANCH if (_QS_FLURP > 0.5)
@@ -311,21 +300,34 @@ Shader "Hidden/QuestShade/FinalBlit"
             }
 
             bool QSShadowOn() { return _QS_NoWorld < 0.5 && (_QS_SMOrigin.w > 0 || _QS_FLPos.w > 0); }
-            half QSShadow(QSGeo g)
+            half QSShadow(float2 uv, half3 c)
             {
                 UNITY_BRANCH if (!QSShadowOn()) return 1;
-                if (g.sky || g.panel > 0.99) return 1;
-                float3 w = g.w, nrm = g.nrm, wn = g.wn;
+                // World position and surface direction first (screen derivatives must come before any per-pixel branch).
+                float raw = SampleSceneDepth(uv);
+                float3 w = QSWorldFromDepth(uv, raw);
+            #if UNITY_REVERSED_Z
+                float3 wn = QSWorldFromDepth(uv, 1);
+            #else
+                float3 wn = QSWorldFromDepth(uv, 0);
+            #endif
+                float3 nrm = normalize(cross(ddy(w), ddx(w)));
+                nrm = dot(nrm, wn - w) < 0 ? -nrm : nrm; // face the viewer
+                if (Linear01Depth(raw, _ZBufferParams) > 0.995) return 1; // sky / nothing there
                 half s = 1;
                 UNITY_BRANCH if (_QS_SMOrigin.w > 0) s = QSSunShadow(w, nrm, distance(w, wn));
+                // The darker of the two, never both on top of each other.
+                UNITY_BRANCH if (_QS_SWOrigin.w > 0) s = min(s, QSWallShadow(w, nrm, c));
                 half2 f = QSFlash(w, nrm);
                 // Where the flashlight reaches, it lights up the sun shadow (a flashlight pointed into a shadow brightens it);
                 // things blocking the beam still throw their own flashlight shadow.
-                // _QS_FLParams2.y = 1 for a map lamp: it only throws shadows, it doesn't light up the sun's shadows.
-                s = lerp(s, 1, saturate(f.y * 1.5) * (1 - _QS_FLParams2.y));
+                s = lerp(s, 1, saturate(f.y * 1.5));
                 // QuestShade's own flashlight light on top: BONELAB's flashlight only lights materials that take extra lights, so whole
                 // walls and floors stayed dark. This brightens every surface the beam actually reaches (not through blockers).
-                return lerp(s * f.x * (1 + f.y * _QS_FLParams2.x), 1, g.panel);
+                s *= f.x * (1 + f.y * _QS_FLParams2.x);
+                // Menus and screens have no depth of their own: keep the shadow of what is behind them off them.
+                UNITY_BRANCH if (_QS_Panels.x > 0) s = lerp(s, 1, QSPanels(wn, w));
+                return s;
             }
             float FocusDist()
             {
@@ -415,13 +417,11 @@ Shader "Hidden/QuestShade/FinalBlit"
             #if QS_FULL
                 bool dof = _QS_Live.y > 0 && _QS_Dof.x > 0;
                 QSGeo g = (QSGeo)0;
-                half sh = 1;
-                UNITY_BRANCH if (dof || QSWorldOn() || QSShadowOn())
+                UNITY_BRANCH if (dof || QSWorldOn())
                 {
                     g = QSGetGeo(uv);
-                    sh = QSShadow(g);
                     half3 raw0 = c;
-                    c = QSWorldFx(c * sh, uv, g);
+                    c = QSWorldFx(c, uv, g);
                     UNITY_BRANCH if (dof)
                     {
                         float f = FocusDist();
@@ -440,8 +440,8 @@ Shader "Hidden/QuestShade/FinalBlit"
                                 w *= 1 + min(_QS_Live.w * max(s.r, max(s.g, s.b)), 1);
                                 acc += s * w; wsum += w;
                             }
-                            // Only the difference is added: shadows, clouds and puddles stay where they are.
-                            c = max(c + (acc / wsum - raw0) * (sh * saturate(R - 0.6)), 0);
+                            // Only the difference is added: clouds and puddles stay where they are.
+                            c = max(c + (acc / wsum - raw0) * saturate(R - 0.6), 0);
                         }
                     }
                 }
@@ -451,8 +451,6 @@ Shader "Hidden/QuestShade/FinalBlit"
                     c = QSDust(c, uv, 13, 2, _QS_LiveDirt.x * 0.8, 0.45);
                     c = QSDust(c, uv, 24, 3, _QS_LiveDirt.x * 0.7, 0.35);
                 }
-            #elif QS_SHADOWS
-                UNITY_BRANCH if (QSShadowOn()) c *= QSShadow(QSGetGeo(uv));
             #endif
             #if QS_BLOOM
                 UNITY_BRANCH if (_QS_Live.x > 0)
@@ -536,15 +534,11 @@ Shader "Hidden/QuestShade/FinalBlit"
             {
                 half3 c = FetchSrc(uv);
                 c = (any(isnan(c)) || any(isinf(c))) ? half3(0, 0, 0) : min(max(c, 0), 32);
+            #if QS_SHADOWS
+                c *= QSShadow(uv, c); // shadows in camera photos/videos (the camera uses this pass when bloom / depth of field are on)
+            #endif
             #if QS_FULL
-                UNITY_BRANCH if (QSWorldOn() || QSShadowOn())
-                {
-                    QSGeo g = QSGetGeo(uv);
-                    c *= QSShadow(g); // shadows in camera photos/videos (the camera uses this pass when bloom / depth of field are on)
-                    c = QSWorldFx(c, uv, g);
-                }
-            #elif QS_SHADOWS
-                UNITY_BRANCH if (QSShadowOn()) c *= QSShadow(QSGetGeo(uv));
+                UNITY_BRANCH if (QSWorldOn()) c = QSWorldFx(c, uv, QSGetGeo(uv));
             #endif
                 half coc = 0;
                 UNITY_BRANCH if (_QS_Dof.x > 0) coc = CoC(SceneDist(uv), FocusDist());
@@ -560,6 +554,9 @@ Shader "Hidden/QuestShade/FinalBlit"
                 return Prepass(input.uv);
 #else
                 half4 outc = half4(QSStack(input.uv, input.positionCS.xy), 1);
+            #if QS_SHADOWS
+                outc.rgb *= QSShadow(input.uv, outc.rgb);
+            #endif
                 #ifdef _LINEAR_TO_SRGB_CONVERSION
                 outc = LinearToSRGB(outc);
                 #endif

@@ -43,7 +43,7 @@ namespace QuestShade
 
         public static void OnLevel()
         {
-            WorldCasters.OnLevel();
+            WallShadows.OnLevel();
             _skipRoots.Clear();
             _sun = null; _sunAt = Time.unscaledTime + 2f; _fade = 0f; _logged = false; _plane = false; _wall = false; _sunSeen = false;
             _wait = Time.unscaledTime + 4f;
@@ -96,7 +96,7 @@ namespace QuestShade
 
         private static void Show(bool on)
         {
-            WorldCasters.SetVisible(on);
+            if (!on) WallShadows.Off();
             if (!on && _mapMode) ShadowMap.Off();
             if (_root != null && _root.activeSelf != on) _root.SetActive(on);
             if (_othersOn != on) { _othersOn = on; foreach (var g in _others) if (g != null && g.activeSelf != on) g.SetActive(on); }
@@ -399,7 +399,7 @@ namespace QuestShade
         // ---- NPCs, spawned props and loose physics props near the player ----
         // Kept cheap on purpose: a local overlap check instead of scanning every object in the level, one shadow copy
         // (plus its camera copy) per mesh, and only a couple of objects re-cast onto their floor each frame.
-        private const int MaxOthers = 10, MaxOtherMeshes = 24, MaxOtherSkins = 6, PlacePerFrame = 2;
+        private const int MaxOthers = 10, MaxOtherMeshes = 24, MaxOtherSkins = 6, MaxPlayers = 4, MaxPlayerMeshes = 48, PlacePerFrame = 2;
         private const float OthersReach = 12f;
         private static readonly List<GameObject> _others = new List<GameObject>(), _othersLens = new List<GameObject>();
         private static readonly List<(Transform t, float d, int id, Transform body)> _near = new List<(Transform, float, int, Transform)>();
@@ -425,6 +425,7 @@ namespace QuestShade
         public delegate bool OtherPlayerFn(Rigidbody rb, out Transform chest, out Transform avatar);
         public static OtherPlayerFn OtherPlayer;
         public static bool PlayersOn;
+        private static int _playerLogs;
 
         private static void ClearOthers()
         {
@@ -503,11 +504,12 @@ namespace QuestShade
                 foreach (var o in g.Objs) { if (o == null) continue; _others.Remove(o); _othersLens.Remove(o); UnityEngine.Object.Destroy(o); }
                 _groups.RemoveAt(i); changed = true;
             }
-            int meshes = 0, skins = 0;
-            foreach (var g in _groups) { meshes += g.Meshes; skins += g.Skins; }
+            // Players don't eat into the budget for NPCs and props: an avatar can easily be 40 meshes on its own.
+            int meshes = 0, skins = 0, players = 0;
+            foreach (var g in _groups) { if (g.Player) { players++; continue; } meshes += g.Meshes; skins += g.Skins; }
             foreach (var (root, _, id, body) in _near)
             {
-                if (meshes >= MaxOtherMeshes) break;
+                if (body != null ? players >= MaxPlayers : meshes >= MaxOtherMeshes) continue;
                 if (_skipRoots.Contains(id)) continue;
                 bool have = false;
                 foreach (var g in _groups) if (g.RootId == id) { have = true; break; }
@@ -515,12 +517,13 @@ namespace QuestShade
                 T("npcs: build " + root.name);
                 var grp = new Group { Root = root, RootId = id, Player = body != null };
                 var from = body != null ? body : root;
+                int meshes0 = meshes, skins0 = skins;
                 var smrs = from.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                 var mrs = from.GetComponentsInChildren<MeshRenderer>(false);
                 if (body == null && smrs.Length + mrs.Length > MaxRootRenderers) { _skipRoots.Add(id); continue; } // a whole building or level chunk, not a prop
                 foreach (var smr in smrs)
                 {
-                    if (meshes >= MaxOtherMeshes || skins >= (body != null ? MaxOtherSkins + 6 : MaxOtherSkins)) break;
+                    if (body != null ? grp.Meshes >= MaxPlayerMeshes : meshes >= MaxOtherMeshes || skins >= MaxOtherSkins) break;
                     if (smr == null || !smr.enabled || smr.sharedMesh == null || NotLod0(smr.name)) continue;
                     var mesh = smr.sharedMesh; int subs = mesh.subMeshCount;
                     if (!ReadSolid(smr, subs, true)) continue;
@@ -533,7 +536,7 @@ namespace QuestShade
                 }
                 foreach (var mr in mrs)
                 {
-                    if (meshes >= MaxOtherMeshes) break;
+                    if (body != null ? grp.Meshes >= MaxPlayerMeshes : meshes >= MaxOtherMeshes) break;
                     if (mr == null || !mr.enabled || NotLod0(mr.name) || mr.gameObject.name.StartsWith("QuestShade", StringComparison.Ordinal)) continue;
                     var mf = mr.GetComponent<MeshFilter>();
                     var mesh = mf != null ? mf.sharedMesh : null;
@@ -549,6 +552,11 @@ namespace QuestShade
                     grp.Src ??= mr; grp.Copies.Add(go.GetComponent<Renderer>()); grp.Copies.Add(lens.GetComponent<Renderer>());
                     grp.Objs.Add(go); grp.Objs.Add(lens); grp.Meshes++;
                     _others.Add(go); _othersLens.Add(lens); meshes++;
+                }
+                if (body != null)
+                {
+                    meshes = meshes0; skins = skins0;
+                    if (grp.Copies.Count > 0) { players++; if (_playerLogs < 3) { _playerLogs++; Mod.Log.Msg($"Shadows: another player casts a shadow ({grp.Meshes} meshes)"); } }
                 }
                 if (grp.Copies.Count > 0) { foreach (var r in grp.Copies) if (r != null) r.enabled = false; _groups.Add(grp); changed = true; }
                 else _skipRoots.Add(id);
@@ -571,7 +579,7 @@ namespace QuestShade
             return av.parent != null ? av.parent : av;
         }
         // Lower-detail copies (LOD1, LOD2...) would stack extra shadows. Reading LODGroup data is fragile here, so go by name.
-        private static bool NotLod0(string name)
+        internal static bool NotLod0(string name)
         {
             int i = name.LastIndexOf("LOD", StringComparison.OrdinalIgnoreCase);
             return i >= 0 && i + 3 < name.Length && char.IsDigit(name[i + 3]) && name[i + 3] != '0';
@@ -775,8 +783,7 @@ namespace QuestShade
                 foreach (var g in _heldGroups) foreach (var r in g.Copies) if (r != null && !r.enabled) r.enabled = true;
             }
 
-            // Beta: walls, floors and fixed objects cast shadows too.
-            if (Mod.BetaOn) WorldCasters.Tick(head.transform.position, L); else WorldCasters.Clear();
+            if (cfg.WallShadows) WallShadows.Tick(head.transform.position, _dir); else WallShadows.Off();
             ShadowMap.Update(cfg, head, Lens, _dir, Mathf.Clamp01(cfg.ShadowDarkness) * 0.8f);
             if (!_mapLogged) { _mapLogged = true; Mod.Log.Msg($"Shadows: shadow map casters: {_skins.Count} body, {_parts.Count} held, {_others.Count} NPC/prop meshes"); }
         }

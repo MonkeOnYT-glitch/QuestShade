@@ -459,9 +459,9 @@ namespace QuestShade
         private void PickVariant(Material m, bool head)
         {
             if (m == null) return;
-            bool shadow = ShadowMap.Drawing(head);
+            bool shadow = ShadowMap.Drawing;
             var live = m.GetVector(ID.Live);
-            bool full = WorldFx.Active || (shadow && ShadowMap.Soft) || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
+            bool full = WorldFx.Active || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
             int v = full ? 0 : live.x > 0f ? 3 : shadow ? 2 : 1;
             if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : "colours + shadows + bloom")); }
         }

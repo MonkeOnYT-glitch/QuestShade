@@ -162,6 +162,13 @@ half QSPanelHit(float4x4 m, float on, float3 o, float3 dir, float dist)
 }
 
 // Needs screen derivatives: call before any per-pixel branch.
+// How much a menu or screen covers this pixel (o: at your eye, w: the surface behind).
+half QSPanels(float3 o, float3 w)
+{
+    float3 dir = w - o; float dist = max(length(dir), 1e-4); dir /= dist;
+    return max(QSPanelHit(_QS_Panel0, _QS_Panels.x, o, dir, dist), max(QSPanelHit(_QS_Panel1, _QS_Panels.y, o, dir, dist), QSPanelHit(_QS_Panel2, _QS_Panels.z, o, dir, dist)));
+}
+
 QSGeo QSGetGeo(float2 uv)
 {
     QSGeo g;
@@ -196,7 +203,7 @@ QSGeo QSGetGeo(float2 uv)
 #endif
     g.nrm = dot(g.nrm, g.dir) > 0 ? -g.nrm : g.nrm; // towards you
     g.panel = 0;
-    UNITY_BRANCH if (_QS_Panels.x > 0) g.panel = max(QSPanelHit(_QS_Panel0, _QS_Panels.x, g.wn, g.dir, g.dist), max(QSPanelHit(_QS_Panel1, _QS_Panels.y, g.wn, g.dir, g.dist), QSPanelHit(_QS_Panel2, _QS_Panels.z, g.wn, g.dir, g.dist)));
+    UNITY_BRANCH if (_QS_Panels.x > 0) g.panel = QSPanels(g.wn, g.w);
     return g;
 }
 

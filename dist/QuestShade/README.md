@@ -9,7 +9,7 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 - Imports ReShade presets (drop the .ini in `UserData/QuestShade/ReShade/`)
 - Eye adaptation, brighter dark maps, stronger flashlights and sun shadows
 - Headset view: field of view, far blur, lens dirt, hide your own body
-- Overlays (night vision, frost, underwater, old film...), wet floors, clouds, custom blood, soft shadows
+- Overlays (night vision, frost, underwater, old film...), wet floors, clouds, custom blood
 - Slow-mo modes, camera move recording and Timeline mod support
 - A physical camera with hand, selfie, first person, helmet, chest, shoulder, gun, police bodycam and third person modes
 - Livestreaming to YouTube, Twitch, Kick and TikTok, with chat on your wrist
