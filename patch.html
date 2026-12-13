@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuestShade: set up your stream</title>
+<meta name="description" content="Paste your stream key once and QuestShade sets up your running game. No files, no restart.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; connect-src https://questshade-presets.questshade.workers.dev https://gql.twitch.tv; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0b0b0d; --panel:#141418; --line:#2a2a31; --text:#f1f1f4; --dim:#a6a6b2; --orange:#ff8a1e; --amber:#ffc46b; --red:#ff5a50; --green:#4fd18b;
+    --display:"Space Grotesk",Inter,system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:18px/1.55 Inter,system-ui,sans-serif; }
+  .wrap { max-width:680px; margin:0 auto; padding:24px 18px 72px; }
+  header { display:flex; align-items:center; gap:12px; margin-bottom:30px; font:700 18px var(--display); }
+  header a { display:flex; align-items:center; gap:10px; color:inherit; text-decoration:none; }
+  header img { width:32px; height:32px; border-radius:8px; }
+  h1 { font:700 clamp(32px,7vw,46px)/1.05 var(--display); letter-spacing:-.025em; margin:0 0 10px; text-wrap:balance; }
+  .lede { color:var(--dim); margin:0 0 30px; }
+  fieldset { border:0; margin:0 0 30px; padding:0; min-width:0; }
+  legend, .q { display:block; font:700 20px var(--display); margin:0 0 12px; padding:0; }
+  .sites { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  @media (min-width:560px) { .sites { grid-template-columns:repeat(5,minmax(0,1fr)); } }
+  .sites button { min-height:64px; font:600 17px Inter,sans-serif; color:var(--text); background:var(--panel); border:2px solid var(--line); border-radius:14px; cursor:pointer; }
+  .sites button:hover { border-color:#4a4a55; }
+  .sites button[aria-pressed="true"] { border-color:var(--c); background:color-mix(in srgb,var(--c) 18%,var(--panel)); }
+  .open { display:flex; align-items:center; justify-content:center; min-height:60px; border-radius:14px; background:var(--c); color:var(--on,#fff); font:600 18px Inter,sans-serif; text-decoration:none; padding:10px 18px; text-align:center; }
+  .how { color:var(--dim); margin:12px 0 0; }
+  label { display:block; font-weight:600; margin:0 0 6px; }
+  .f { margin-bottom:18px; }
+  .row { display:flex; gap:8px; }
+  input[type=text], input[type=password], select { width:100%; min-width:0; min-height:56px; padding:10px 16px; font:500 17px Inter,sans-serif; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+  input::placeholder { color:#777783; }
+  #code { font:500 26px var(--mono); letter-spacing:.12em; text-transform:uppercase; text-align:center; }
+  .mini { flex:none; min-height:56px; padding:0 16px; font:600 16px Inter,sans-serif; color:var(--text); background:#24242b; border:1px solid var(--line); border-radius:12px; cursor:pointer; }
+  :focus-visible { outline:3px solid var(--amber); outline-offset:2px; }
+  .hint { color:var(--dim); font-size:15.5px; margin:7px 0 0; }
+  .hint.ok { color:var(--green); }
+  .two { display:grid; gap:16px; }
+  @media (min-width:560px) { .two { grid-template-columns:1fr 1fr; } }
+  .go { width:100%; min-height:68px; font:700 21px var(--display); color:#1a0c00; background:var(--orange); border:0; border-radius:16px; cursor:pointer; }
+  .go:hover { background:var(--amber); }
+  .go:disabled { opacity:.55; cursor:default; }
+  .msg { margin:16px 0 0; padding:14px 18px; border-radius:12px; background:var(--panel); border:1px solid var(--line); }
+  .msg.bad { border-color:var(--red); } .msg.good { border-color:var(--green); }
+  .safe { margin-top:34px; padding-top:22px; border-top:1px solid var(--line); color:var(--dim); font-size:16px; }
+  .done { text-align:center; padding:40px 0; }
+  .done svg { width:84px; height:84px; color:var(--green); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><a href="./"><img src="icon.png" alt="">QuestShade</a></header>
+
+  <main id="form">
+    <h1>Set up your stream</h1>
+    <p class="lede">Pick your site, paste your key, press send. Your game takes it right away, no restart.</p>
+
+    <fieldset id="codebox">
+      <label class="q" for="code">Code from the game</label>
+      <input type="text" id="code" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX">
+      <p class="hint" id="codehint">In BONELAB: BoneMenu > QuestShade > Livestream > Use my phone or PC.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Where do you stream?</legend>
+      <div class="sites" id="sites">
+        <button type="button" data-site="youtube" style="--c:#e33">YouTube</button>
+        <button type="button" data-site="twitch" style="--c:#9146ff">Twitch</button>
+        <button type="button" data-site="kick" style="--c:#53fc18">Kick</button>
+        <button type="button" data-site="tiktok" style="--c:#25d9d2">TikTok</button>
+        <button type="button" data-site="other" style="--c:#8a8a96">Other</button>
+      </div>
+    </fieldset>
+
+    <div id="rest" hidden>
+      <fieldset id="getkey">
+        <legend>Get your key</legend>
+        <a class="open" id="open" target="_blank" rel="noopener noreferrer"></a>
+        <p class="how" id="how"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Paste it here</legend>
+        <div class="f" id="serverbox">
+          <label for="server">Server (RTMP) URL</label>
+          <div class="row"><input type="text" id="server" autocomplete="off" spellcheck="false" placeholder="rtmps://"><button type="button" class="mini" data-paste="server">Paste</button></div>
+        </div>
+        <div class="f">
+          <label for="key">Stream key</label>
+          <div class="row"><input type="password" id="key" autocomplete="off" spellcheck="false"><button type="button" class="mini" data-paste="key">Paste</button><button type="button" class="mini" id="show" aria-pressed="false">Show</button></div>
+          <p class="hint">Never show this to anyone. Whoever has it can stream on your channel.</p>
+        </div>
+        <div class="f" id="chatbox">
+          <label for="chat" id="chatlabel"></label>
+          <div class="row"><input type="text" id="chat" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" class="mini" data-paste="chat">Paste</button></div>
+          <p class="hint" id="chathint"></p>
+        </div>
+        <p class="hint" id="nochat" hidden>Chat on your wrist works with YouTube and Twitch for now.</p>
+      </fieldset>
+
+      <fieldset class="two">
+        <div><label for="shape">Shape</label><select id="shape"><option value="false">Wide (normal)</option><option value="true">Tall (phone)</option></select></div>
+        <div><label for="quality">Quality</label><select id="quality"><option value="480p">480p, best fps</option><option value="720p" selected>720p</option><option value="1080p">1080p, heavy</option></select></div>
+      </fieldset>
+
+      <button type="button" class="go" id="send">Send to my game</button>
+    </div>
+    <p class="msg" id="msg" role="status" hidden></p>
+    <p class="safe">Your key gets locked in this browser before it leaves, and only your game can unlock it. Our server passes it on without being able to read it, then deletes it.</p>
+  </main>
+
+  <main id="done" class="done" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>
+    <h1>Your game has it</h1>
+    <p class="lede">Go back to BONELAB and press <b>Go live</b>. You can close this page.</p>
+  </main>
+</div>
+<script>
+const API = "https://questshade-presets.questshade.workers.dev/api/stream/";
+const ABC = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const SITES = {
+  youtube: { url: "https://www.youtube.com/live_dashboard", open: "Open YouTube Studio", how: "Under Stream, copy the Stream key. If YouTube asks to turn on live streaming, do that first (it can take a day the first time).",
+    server: "rtmp://a.rtmp.youtube.com/live2", chat: "Your YouTube @handle", ph: "@yourname", hint: "So your chat shows on your wrist. Unlisted stream? Paste the link to the stream instead." },
+  twitch: { url: "https://dashboard.twitch.tv/settings/stream", open: "Open Twitch dashboard", how: "Copy the Primary stream key.",
+    server: "rtmp://live.twitch.tv/app", chat: "Your Twitch channel name", ph: "yourname", hint: "So your chat shows on your wrist. Usually fills in by itself from your key." },
+  kick: { url: "https://dashboard.kick.com/channel/stream", open: "Open Kick dashboard", on: "#0b1a04", how: "Copy the Stream key. If the Stream URL there is different from the one below, copy that too.", ask: true, def: "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app" },
+  tiktok: { url: "https://livecenter.tiktok.com/producer", open: "Open TikTok LIVE", on: "#001514", how: "Pick streaming software, then copy the Server URL and Stream key. TikTok only gives these to some accounts, and the key changes every stream.", ask: true, tall: true },
+  other: { ask: true },
+};
+const $ = id => document.getElementById(id);
+let site = null, busy = false;
+
+const clean = s => [...s.toUpperCase()].filter(c => ABC.includes(c)).join("").slice(0, 10);
+const pretty = c => c.length > 5 ? c.slice(0, 5) + "-" + c.slice(5) : c;
+const store = { get: k => { try { return localStorage.getItem("qs." + k) || ""; } catch { return ""; } }, set: (k, v) => { try { localStorage.setItem("qs." + k, v); } catch { } } };
+
+function say(text, kind) { const m = $("msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg" + (kind ? " " + kind : ""); if (text) m.scrollIntoView({ block: "nearest" }); }
+
+// ---- The lock: the same steps as StreamSetup.cs in the mod.
+const enc = new TextEncoder();
+async function keys(code) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+  const k = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("QuestShade stream setup v1"), iterations: 100000 }, base, 640));
+  const hm = b => crypto.subtle.importKey("raw", b, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return { id: [...k.slice(0, 16)].map(b => b.toString(16).padStart(2, "0")).join(""), enc: await hm(k.slice(16, 48)), mac: await hm(k.slice(48, 80)) };
+}
+async function lock(k, text) {
+  const plain = enc.encode(text), nonce = crypto.getRandomValues(new Uint8Array(16)), out = new Uint8Array(16 + plain.length + 32);
+  out.set(nonce);
+  const block = new Uint8Array(20); block.set(nonce);
+  for (let b = 0; b * 32 < plain.length; b++) {
+    new DataView(block.buffer).setUint32(16, b);
+    const ks = new Uint8Array(await crypto.subtle.sign("HMAC", k.enc, block));
+    for (let i = 0; i < 32 && b * 32 + i < plain.length; i++) out[16 + b * 32 + i] = plain[b * 32 + i] ^ ks[i];
+  }
+  out.set(new Uint8Array(await crypto.subtle.sign("HMAC", k.mac, out.slice(0, 16 + plain.length))), 16 + plain.length);
+  return btoa(String.fromCharCode(...out)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function api(path, body) {
+  const r = await fetch(API + path, body ? { method: "POST", headers: { "Content-Type": "text/plain" }, body } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "The server didn't answer. Try again.");
+  return j;
+}
+
+function pick(name) {
+  site = name; const s = SITES[name];
+  store.set("site", name);
+  for (const b of $("sites").children) b.setAttribute("aria-pressed", b.dataset.site === name);
+  $("rest").hidden = false; $("getkey").hidden = !s.url;
+  if (s.url) { const o = $("open"); o.href = s.url; o.textContent = s.open; o.style.setProperty("--c", [...$("sites").children].find(b => b.dataset.site === name).style.getPropertyValue("--c")); o.style.setProperty("--on", s.on || "#fff"); $("how").textContent = s.how; }
+  $("serverbox").hidden = !s.ask; $("server").value = s.ask ? store.get("server." + name) || s.def || "" : s.server;
+  $("chatbox").hidden = !s.chat; $("nochat").hidden = !!s.chat;
+  if (s.chat) { $("chatlabel").textContent = s.chat; $("chat").placeholder = s.ph; $("chathint").textContent = s.hint; $("chathint").className = "hint"; $("chat").value = store.get("chat." + name); }
+  $("shape").value = store.get("shape." + name) || (s.tall ? "true" : "false");
+  $("key").value = ""; say("");
+}
+
+// Twitch keys start with the channel's number, so its name can be looked up at Twitch itself.
+async function twitchName() {
+  const m = /^live_(\d+)_/.exec($("key").value.trim());
+  if (site !== "twitch" || !m || $("chat").value.trim()) return;
+  try {
+    const r = await fetch("https://gql.twitch.tv/gql", { method: "POST", headers: { "Client-Id": "kimne78kx3ncx6brgo4mv6wki5h1ko" }, body: JSON.stringify({ query: "query($id:ID!){user(id:$id){login}}", variables: { id: m[1] } }) });
+    const name = (await r.json())?.data?.user?.login;
+    if (name && site === "twitch" && !$("chat").value.trim()) { $("chat").value = name; $("chathint").textContent = "Found your channel from your key."; $("chathint").className = "hint ok"; }
+  } catch { }
+}
+
+async function send() {
+  if (busy) return;
+  const s = SITES[site], code = clean($("code").value), key = $("key").value.trim(), server = $("server").value.trim(), chat = $("chat").value.trim();
+  if (code.length !== 10) { say("Type the code from the game first (10 letters and numbers).", "bad"); $("code").focus(); return; }
+  if (!/^rtmps?:\/\/[^\s;]+$/i.test(server)) { say("The server has to start with rtmp:// or rtmps://", "bad"); $("server").focus(); return; }
+  if (!key || /[\s;]/.test(key)) { say(key ? "That key has a space in it. Copy it again." : "Paste your stream key first.", "bad"); $("key").focus(); return; }
+  if (/^(rtmps?|https?):/i.test(key)) { say("That's a link, not the key. Copy the stream key itself.", "bad"); $("key").focus(); return; }
+  busy = true; $("send").disabled = true; say("Sending...");
+  try {
+    await twitchName();
+    const set = { site, server, key, vertical: $("shape").value, quality: $("quality").value };
+    if (s.chat) set["chat." + site] = $("chat").value.trim();
+    store.set("shape." + site, set.vertical); if (s.chat) store.set("chat." + site, $("chat").value.trim()); if (s.ask) store.set("server." + site, server);
+    const k = await keys(code);
+    await api(k.id, await lock(k, JSON.stringify(set)));
+    $("key").value = "";
+    say("Sent. Waiting for your game to take it. If nothing happens, go back into BONELAB.", "good");
+    for (let i = 0; i < 400; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      let st = null; try { st = (await api(k.id + "/state")).state; } catch (e) { if (/code/.test(e.message)) throw e; }
+      if (st === "done") { $("form").hidden = true; $("done").hidden = false; scrollTo(0, 0); return; }
+    }
+  } catch (e) { say(e instanceof TypeError ? "No connection to the server. Check your internet and try again." : e.message, "bad"); }
+  finally { busy = false; $("send").disabled = false; }
+}
+
+$("sites").addEventListener("click", e => { const b = e.target.closest("button"); if (b) pick(b.dataset.site); });
+$("code").addEventListener("input", () => { const c = clean($("code").value); $("code").value = pretty(c); });
+$("show").addEventListener("click", () => { const on = $("key").type === "password"; $("key").type = on ? "text" : "password"; $("show").textContent = on ? "Hide" : "Show"; $("show").setAttribute("aria-pressed", on); });
+$("key").addEventListener("change", twitchName);
+for (const b of document.querySelectorAll("[data-paste]")) b.addEventListener("click", async () => {
+  const f = $(b.dataset.paste);
+  try { f.value = (await navigator.clipboard.readText()).trim(); if (f.id === "key") twitchName(); } catch { f.focus(); say("Hold the box and choose Paste."); }
+});
+$("send").addEventListener("click", send);
+addEventListener("hashchange", () => { if (clean(location.hash.slice(1)).length === 10) location.reload(); });
+
+if (SITES[store.get("site")]) pick(store.get("site"));
+const fromGame = clean(decodeURIComponent(location.hash.slice(1)));
+if (fromGame.length === 10) { $("code").value = pretty(fromGame); $("codehint").textContent = "Filled in by your game."; history.replaceState(null, "", location.pathname); }
+</script>
+</body>
+</html>
