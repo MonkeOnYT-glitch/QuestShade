@@ -11,7 +11,7 @@ namespace QuestShade
     {
         private sealed class Slot { public double Sum, Max; }
         private static readonly Dictionary<string, Slot> _slots = new Dictionary<string, Slot>();
-        private static int _frames; private static float _next = 30f;
+        private static int _frames; private static float _next = 30f, _since = -1f;
         private static readonly double ToMs = 1000.0 / Stopwatch.Frequency;
 
         public static long Now => Stopwatch.GetTimestamp();
@@ -27,13 +27,14 @@ namespace QuestShade
         {
             _frames++;
             float now = Time.unscaledTime;
+            if (_since < 0f) { _since = now; _frames = 0; }
             if (now < _next) return;
             _next = now + 10f;
             if (_frames > 0 && _slots.Count > 0)
             {
                 var list = new List<KeyValuePair<string, Slot>>(_slots);
                 list.Sort((a, b) => b.Value.Sum.CompareTo(a.Value.Sum));
-                var sb = new StringBuilder("Perf breakdown (avg / worst ms per frame): ");
+                var sb = new StringBuilder($"Perf: {_frames / Mathf.Max(0.001f, now - _since):0} fps. Perf breakdown (avg / worst ms per frame): ");
                 for (int i = 0; i < list.Count && i < 8; i++)
                 {
                     if (i > 0) sb.Append(", ");
@@ -41,7 +42,7 @@ namespace QuestShade
                 }
                 Mod.Log.Msg(sb.ToString());
             }
-            _slots.Clear(); _frames = 0;
+            _slots.Clear(); _frames = 0; _since = now;
         }
     }
 }

@@ -90,6 +90,13 @@ namespace QuestShade
                 catch { }
             }
 
+            // Drawing a map costs 3-4 ms of CPU on Quest, so the sun's and the flashlight's take turns instead of both running every
+            // frame. Between turns the last map stays up together with the matrices it was drawn with, so nothing slides.
+            int every = Perf.Level >= 1 ? 4 : 2, turn = Time.frameCount % every;
+            bool fresh = !_on;
+            if (fresh || turn == every / 2) RenderFlash(cfg, bit);
+            if (!fresh && turn != 0) { SunGlobals(); return; }
+
             // Place the sun camera around the player and snap it to whole shadow-map texels, so edges don't shimmer as you walk.
             dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.down;
             var rot = Quaternion.LookRotation(dir, Mathf.Abs(dir.y) > 0.99f ? Vector3.forward : Vector3.up);
@@ -105,27 +112,34 @@ namespace QuestShade
             _cam.nearClipPlane = 0.02f;
             _cam.farClipPlane = depth;
 
-            RenderFlash(cfg, bit);
-            Shader.SetGlobalFloat(ModeId, 0f);
             var scaleBias = Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f));
             Shader.SetGlobalMatrix(SMId, scaleBias * _cam.projectionMatrix * _cam.worldToCameraMatrix);
             Shader.SetGlobalTexture(SMTexId, _rt);
             Shader.SetGlobalVector(ParamsId, new Vector4(texel, Soft ? 1f : 0f, 0f, 0f));
-            Shader.SetGlobalVector(DirId, new Vector4(dir.x, dir.y, dir.z, 1f / res));
+            _sunDir = new Vector4(dir.x, dir.y, dir.z, 1f / res);
             Shader.SetGlobalVector(OptsId, new Vector4(cfg.ShadowMapCpuMatrices ? 1f : 0f, cfg.ShadowMapFlipY ? 1f : 0f, Mathf.Clamp(cfg.ShadowMapBias, 0f, 0.5f), Mathf.Clamp(cfg.ShadowMapSoftness, 0.5f, 4f)));
             // The casters measure distance from this point; w (darkness) is set per camera in BeginCamera.
-            Shader.SetGlobalVector(OriginId, new Vector4(origin.x, origin.y, origin.z, _dark));
             _originXYZ = origin;
+            SunGlobals();
             _on = true;
             // Kept disabled and rendered by hand: an enabled extra camera (lowest depth in the scene) can be picked up by the game or
             // other mods as "the" camera, which made the player freeze / lose the joystick until regrabbing.
-            if (cfg.ShadowMapManualRender) { if (_cam.enabled) _cam.enabled = false; try { _cam.Render(); } catch (Exception e) { if (!_renderWarned) { _renderWarned = true; Mod.Log.Warning("Shadow map: manual render failed, switching to auto: " + e.Message); } cfg.ShadowMapManualRender = false; } }
+            if (cfg.ShadowMapManualRender) { if (_cam.enabled) _cam.enabled = false; try { long t0 = Prof.Now; _cam.Render(); Prof.Add("(drawing shadow maps)", t0); } catch (Exception e) { if (!_renderWarned) { _renderWarned = true; Mod.Log.Warning("Shadow map: manual render failed, switching to auto: " + e.Message); } cfg.ShadowMapManualRender = false; } }
             else if (!_cam.enabled) _cam.enabled = true;
             if (!_logged)
             {
                 _logged = true;
                 Mod.Log.Msg($"Shadow map on: {res}x{res}, {range * 2f:0} m across, layer {L}, {(cfg.ShadowMapCpuMatrices ? "CPU" : "built-in")} eye matrices{(cfg.ShadowMapFlipY ? ", flipped" : "")}");
             }
+        }
+
+        // The flashlight's map borrows these while it draws; this puts the sun's back.
+        private static Vector4 _sunDir;
+        private static void SunGlobals()
+        {
+            Shader.SetGlobalFloat(ModeId, 0f);
+            Shader.SetGlobalVector(DirId, _sunDir);
+            Shader.SetGlobalVector(OriginId, new Vector4(_originXYZ.x, _originXYZ.y, _originXYZ.z, _dark));
         }
 
         // Anything for the final pass to draw? Dropped from the headset while the game can't keep up at all.
@@ -309,7 +323,7 @@ namespace QuestShade
             Shader.SetGlobalVector(OriginId, new Vector4(_flPos.x, _flPos.y, _flPos.z, 0f));
             Shader.SetGlobalVector(DirId, new Vector4(fwd.x, fwd.y, fwd.z, 0f));
             Shader.SetGlobalFloat(ModeId, 1f);
-            try { _flCam.Render(); } catch { _flStrength = 0f; return; }
+            try { long t0 = Prof.Now; _flCam.Render(); Prof.Add("(drawing shadow maps)", t0); } catch { _flStrength = 0f; return; }
             float inner = lamp && l.type == LightType.Point ? spot * 0.8f : l.innerSpotAngle > 1f ? l.innerSpotAngle : spot * 0.6f;
             Shader.SetGlobalTexture(FLTexId, _flRt);
             Shader.SetGlobalMatrix(FLMId, _flCam.projectionMatrix * _flCam.worldToCameraMatrix);
@@ -357,7 +371,7 @@ namespace QuestShade
 
         private static void Ensure(int res)
         {
-            if (_rt != null && _res != res) { _rt.Release(); UnityEngine.Object.Destroy(_rt); _rt = null; }
+            if (_rt != null && _res != res) { _rt.Release(); UnityEngine.Object.Destroy(_rt); _rt = null; _on = false; } // new size: draw it right away
             if (_rt == null)
             {
                 var fmt = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RHalf) ? RenderTextureFormat.RHalf : RenderTextureFormat.RFloat;
