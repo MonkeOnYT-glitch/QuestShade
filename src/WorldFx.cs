@@ -121,8 +121,8 @@ namespace QuestShade
             bool stereo = head && cam.stereoEnabled;
             if (head && _cfg != null && headMat != null && (_blur > 0.01f || _cfg.HeadsetZoom > 1.01f || _cfg.HeadsetDirt > 0.01f || _cfg.OverlayHeadset != Overlay.Off))
             {
-                var l = Ahead(stereo ? cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left) : cam.projectionMatrix);
-                var r = stereo ? Ahead(cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right)) : l;
+                var l = Ahead(stereo ? WideFov.Eye(cam, Camera.StereoscopicEye.Left) : cam.projectionMatrix);
+                var r = stereo ? Ahead(WideFov.Eye(cam, Camera.StereoscopicEye.Right)) : l;
                 var mid = new Vector4(l.x, l.y, r.x, r.y);
                 headMat.SetVector(ZoomCId, mid); headMat.SetVector(OvMidId, mid); headMat.SetVector(MBCId, mid);
             }
@@ -130,8 +130,8 @@ namespace QuestShade
             Matrix4x4 a, b;
             if (stereo)
             {
-                a = VP(cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Left));
-                b = VP(cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Right));
+                a = VP(WideFov.Eye(cam, Camera.StereoscopicEye.Left), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Left));
+                b = VP(WideFov.Eye(cam, Camera.StereoscopicEye.Right), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Right));
             }
             else a = b = VP(cam.projectionMatrix, cam.worldToCameraMatrix);
             Shader.SetGlobalMatrix(VP0, a); Shader.SetGlobalMatrix(VP1, b);

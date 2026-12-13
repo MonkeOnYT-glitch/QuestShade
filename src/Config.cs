@@ -249,7 +249,7 @@ namespace QuestShade
             BloomDofCapture = ini.Bool("General", "BloomDofPhotosVideo", true);
             MatchPreview = ini.Bool("General", "MatchPreview", true);
             BloomDofAll = ini.Bool("General", "BloomDofEveryPreset", true);
-            BloomStrength = Mathf.Clamp(ini.Float("General", "BloomStrength", 1f), 0f, 4f);
+            BloomStrength = Mathf.Clamp(ini.Float("General", "BloomStrength", 1f), 0f, 10f);
             HeadsetBloom = ini.Bool("General", "HeadsetBloomOn", false);
             MotionBlur = ini.Bool("General", "MotionBlur", false);
             MotionBlurStrength = Mathf.Clamp(ini.Float("General", "MotionBlurStrength", 0.5f), 0f, 1f);

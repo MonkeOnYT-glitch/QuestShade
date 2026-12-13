@@ -16,14 +16,14 @@ namespace QuestShade
         public static void Performance(Page root, Mod mod, Config cfg)
         {
             var perf = root.CreatePage("Performance", Color.white, 8, true);
-            string[] names = { "My own settings", "Max FPS", "Balanced", "Best looking" };
-            for (int i = 0; i < 4; i++)
+            string[] names = { "", "Max FPS", "Balanced", "Best looking" };
+            for (int i = 1; i < 4; i++)
             {
                 int m = i;
                 _perf[i] = perf.CreateFunction(names[i], Color.white, () =>
                 {
                     cfg.ApplyPerfMode((PerfMode)m); mod.RefreshCamera(); mod.ReapplyEffects(); Lighting.Reapply(); Mark(_perf, m);
-                    BoneMenuUi.Notify(m == 0 ? "Nothing changed: your settings are yours" : names[m] + " is on. Switches in the other pages may still show their old state until you restart.", 4f);
+                    BoneMenuUi.Notify(names[m] + " is on. Switches in the other pages may still show their old state until you restart.", 4f);
                 });
             }
             Mark(_perf, (int)cfg.Perf);

@@ -102,7 +102,7 @@ namespace QuestShade
             get
             {
                 if (_http != null) return _http;
-                _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                _http = new HttpClient(new SocketsHttpHandler { SslOptions = Certs.Options(), AutomaticDecompression = System.Net.DecompressionMethods.GZip }) { Timeout = TimeSpan.FromSeconds(15) };
                 _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36");
                 _http.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "en-US,en;q=0.9");
                 return _http;

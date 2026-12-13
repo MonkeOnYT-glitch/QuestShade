@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.5-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.6-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.5", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.6", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -243,7 +243,7 @@ namespace QuestShade
         }
 
         // Each 2.0 feature on its own: one that breaks gets switched off instead of taking the rest of QuestShade down with it.
-        private readonly int[] _v2Fails = new int[4];
+        private readonly int[] _v2Fails = new int[5];
         private void V2Tick()
         {
             for (int i = 0; i < _v2Fails.Length; i++)
@@ -257,9 +257,10 @@ namespace QuestShade
                         case 1: if (_boneLib) SelfHide.Tick(_cfg.HideSelf && BetaOn); break;
                         case 2: if (_boneLib) MenuSkin.Tick(); break;
                         case 3: Blood.Tick(_cfg, BetaOn); break;
+                        case 4: WideFov.Tick(_cfg, _fx.BoundCamera); break;
                     }
                 }
-                catch (Exception e) { _v2Fails[i]++; Log.Error($"2.0 {(i == 0 ? "world effects" : i == 1 ? "hide body" : i == 2 ? "menu look" : "blood")} failed{(_v2Fails[i] >= 3 ? ", off until you restart" : "")}: {e}"); }
+                catch (Exception e) { _v2Fails[i]++; Log.Error($"2.0 {(i == 0 ? "world effects" : i == 1 ? "hide body" : i == 2 ? "menu look" : i == 3 ? "blood" : "wide view")} failed{(_v2Fails[i] >= 3 ? ", off until you restart" : "")}: {e}"); }
             }
         }
 

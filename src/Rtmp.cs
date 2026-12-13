@@ -227,7 +227,7 @@ namespace QuestShade
             if (!ar.AsyncWaitHandle.WaitOne(10000)) throw new Exception($"couldn't reach {host}:{port}");
             _tcp.EndConnect(ar);
             Stream s = _tcp.GetStream();
-            if (tls) { var ssl = new SslStream(s, false); ssl.AuthenticateAsClient(host); s = ssl; }
+            if (tls) { var ssl = new SslStream(s, false); ssl.AuthenticateAsClient(Certs.Options(host)); s = ssl; }
             _net = s; _rd = new BufferedStream(s, 1 << 16);
 
             // Handshake (simple form, accepted by Twitch / YouTube / Kick).

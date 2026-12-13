@@ -157,8 +157,8 @@ namespace QuestShade
             {
                 if (!lens && cam.stereoEnabled)
                 {
-                    Shader.SetGlobalMatrix(InvVP0Id, Inv(cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Left)));
-                    Shader.SetGlobalMatrix(InvVP1Id, Inv(cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Right)));
+                    Shader.SetGlobalMatrix(InvVP0Id, Inv(WideFov.Eye(cam, Camera.StereoscopicEye.Left), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Left)));
+                    Shader.SetGlobalMatrix(InvVP1Id, Inv(WideFov.Eye(cam, Camera.StereoscopicEye.Right), cam.GetStereoViewMatrix(Camera.StereoscopicEye.Right)));
                 }
                 else
                 {

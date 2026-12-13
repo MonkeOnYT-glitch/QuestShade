@@ -11,7 +11,7 @@ namespace QuestShade
     {
         private static Mod _mod;
         private static Config _cfg;
-        private static Page _editor, _light, _color, _lens, _retro, _startFrom, _rgb, _exact;
+        private static Page _editor, _light, _color, _lens, _retro, _startFrom;
 
         private sealed class Knob
         {
@@ -48,7 +48,7 @@ namespace QuestShade
         private static readonly Knob[] LensKnobs =
         {
             new Knob { Label = "Sharpness",     Section = "Sharpen",  Key = "Amount",    Min = 0f, Max = 1f, Step = 0.05f, Def = 0.5f },
-            new Knob { Label = "Bloom (glow)",  Section = "Bloom",    Key = "Intensity", Min = 0f, Max = 3f, Step = 0.1f },
+            new Knob { Label = "Bloom (glow)",  Section = "Bloom",    Key = "Intensity", Min = 0f, Max = 8f, Step = 0.25f },
             new Knob { Label = "Vignette",      Section = "Vignette", Key = "Intensity", Min = 0f, Max = 1f, Step = 0.05f },
             new Knob { Label = "Colour fringe (edges)", Section = "ChromaticAberration", Key = "Intensity", Min = 0f, Max = 1f, Step = 0.05f },
             new Knob { Label = "Lens flare (camera only)", Section = "LensFlare", Key = "Intensity", Min = 0f, Max = 2f, Step = 0.1f },
@@ -69,12 +69,6 @@ namespace QuestShade
         };
 
         // How much of each input channel goes into each output channel, in percent.
-        private static readonly Knob[] RgbKnobs =
-        {
-            Mix("Red from red", "Red", 0, 100f), Mix("Red from green", "Red", 1, 0f), Mix("Red from blue", "Red", 2, 0f),
-            Mix("Green from red", "Green", 0, 0f), Mix("Green from green", "Green", 1, 100f), Mix("Green from blue", "Green", 2, 0f),
-            Mix("Blue from red", "Blue", 0, 0f), Mix("Blue from green", "Blue", 1, 0f), Mix("Blue from blue", "Blue", 2, 100f),
-        };
         private static Knob Mix(string label, string key, int axis, float def) => new Knob { Label = label, Section = "ChannelMixer", Key = key, Axis = axis, Min = -200f, Max = 200f, Step = 5f, Def = def };
         private static Vector3 MixDef(string key) => new Vector3(key == "Red" ? 100f : 0f, key == "Green" ? 100f : 0f, key == "Blue" ? 100f : 0f);
 
@@ -87,11 +81,6 @@ namespace QuestShade
             _color = _editor.CreatePage("Colour: saturation, warmth", Color.white, 8, false);
             _lens = _editor.CreatePage("Lens: sharpness, glow", Color.white, 8, false);
             _retro = _editor.CreatePage("Retro: CRT, scanlines, grain", Color.white, 8, false);
-            if (cfg.MoreOptions)
-            {
-                _rgb = _editor.CreatePage("RGB channels", Color.white, 8, false);
-                _exact = _editor.CreatePage("Type exact numbers", Color.white, 8, false);
-            }
             _startFrom = _editor.CreatePage("Copy a different preset...", Color.cyan, 8, false);
             BrowserUi.Build(effects, mod, cfg);
             Refresh();
@@ -122,13 +111,6 @@ namespace QuestShade
             _editor.CreatePageLink(_color);
             _editor.CreatePageLink(_lens);
             _editor.CreatePageLink(_retro);
-            if (_rgb != null)
-            {
-                _editor.CreatePageLink(_rgb);
-                _editor.CreatePageLink(_exact);
-                _editor.CreateBool("Fine sliders (10x smaller steps)", Color.white, _cfg.FineSliders, v => { _cfg.FineSliders = v; _cfg.SaveMenuSettings(); FillAll(); });
-            }
-
             Heading("- MAKE A NEW PRESET -", "Start from nothing, from the one you have on, or from any other preset (built-in ones too).");
             _editor.CreateFunction("New blank preset", Color.green, () => _mod.NewPreset(false));
             _editor.CreateFunction($"Copy {Short(_cfg.PresetName)}", Color.cyan, () => _mod.NewPreset(true));
@@ -163,20 +145,6 @@ namespace QuestShade
             Fill(_color, ColorKnobs);
             Fill(_lens, LensKnobs);
             Fill(_retro, RetroKnobs);
-            if (_rgb == null) return;
-            Fill(_rgb, RgbKnobs);
-            _exact.RemoveAll();
-            var p = _cfg.Preset ?? Ini.Parse("");
-            foreach (var set in new[] { LightKnobs, ColorKnobs, LensKnobs, RetroKnobs, RgbKnobs })
-                foreach (var k in set)
-                {
-                    var knob = k;
-                    _exact.CreateString($"{knob.Label} [{F(knob.Min)} to {F(knob.Max)}]", Color.white, F(Current(p, knob)), v =>
-                    {
-                        if (float.TryParse((v ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n)) Changed(knob, n);
-                        else BoneMenuUi.Notify("That isn't a number", 2f);
-                    });
-                }
         }
 
         private static string Short(string s) => s.Length <= 22 ? s : s.Substring(0, 19) + "...";
@@ -211,7 +179,7 @@ namespace QuestShade
             foreach (var k in knobs)
             {
                 var knob = k;
-                page.CreateFloat(knob.Label, Color.white, Current(p, knob), _rgb != null && _cfg.FineSliders ? knob.Step * 0.1f : knob.Step, knob.Min, knob.Max, v => Changed(knob, v));
+                page.CreateFloat(knob.Label, Color.white, Current(p, knob), knob.Step, knob.Min, knob.Max, v => Changed(knob, v));
             }
         }
 

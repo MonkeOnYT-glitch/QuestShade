@@ -90,7 +90,7 @@ namespace QuestShade
             if (!live && !_liveDof) { _mat.SetVector(ID.Live, Vector4.zero); _mat.SetVector(ID.LiveFlare, Vector4.zero); return; }
             int eyeH = XRSettings.enabled && XRSettings.eyeTextureHeight > 0 ? XRSettings.eyeTextureHeight : (_cam != null ? _cam.pixelHeight : 1080);
             float blur = Mathf.Min(_dofMaxBlur * 0.4f, 8f) * eyeH / 1080f; // gentle: a wide blur right in front of your eyes is hard to look at
-            _mat.SetVector(ID.Live, new Vector4(live ? Level(_bloomIntensity) * 0.85f * _calInt : 0f, _liveDof ? 1f : 0f, blur, _dofBokeh));
+            _mat.SetVector(ID.Live, new Vector4(live ? Level(_bloomIntensity) * 0.85f * _calInt * cfg.HeadsetGlow : 0f, _liveDof ? 1f : 0f, blur, _dofBokeh));
             float flare = 0f; // headset lens flare off (stacked ghost reflections on the bloom); photos/video keep theirs
             _mat.SetVector(ID.LiveFlare, new Vector4(flare * 0.45f * _calInt, Mathf.Clamp(p.Float("LensFlare", "Spacing", 0.35f), 0.1f, 0.8f),
                 Mathf.Clamp(p.Float("LensFlare", "Halo", 0.4f), 0.05f, 0.7f) * 0.6f, 0f));
@@ -666,7 +666,7 @@ namespace QuestShade
         private Vector4 EyeSun(Camera.StereoscopicEye eye, Vector3 toSun)
         {
             var v = _cam.GetStereoViewMatrix(eye);
-            var pr = _cam.GetStereoProjectionMatrix(eye);
+            var pr = WideFov.Eye(_cam, eye);
             var dir = v.MultiplyVector(toSun);
             var clip = pr * new Vector4(dir.x, dir.y, dir.z, 0f);
             if (clip.w <= 1e-4f) return Vector4.zero;

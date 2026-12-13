@@ -16,7 +16,7 @@ namespace QuestShade
         public float GunCamUp = 0.07f, GunCamBack = 0.14f, GunCamSide = 0f;
         // Headset
         public bool HeadsetEffects = true, HeadsetDof, HideSelf;
-        public float HeadsetBlur = 0f, HeadsetDirt = 0f, HeadsetZoom = 1f;
+        public float HeadsetBlur = 0f, HeadsetDirt = 0f, HeadsetZoom = 1f, HeadsetGlow = 1f;
         public Overlay OverlayHeadset = Overlay.Off, OverlayCamera = Overlay.Off;
         public float OverlayStrength = 0.7f;
         public string OverlayName = "Alex Rivera", OverlayNumber = "X81079338"; // the writing on the GoPro and bodycam overlays
@@ -28,12 +28,11 @@ namespace QuestShade
         }
         // World
         public float Wet = 0f, Reflections = 1f, Clouds = 0f, CloudSpeed = 1f;
-        public bool MoreOptions; // [General] MoreOptions: adds the Advanced page to the menu
         public bool LateDepth = true; // ini only: false = the old, slower way of getting the headset's depth
         public bool PlayerShadows = true, WallShadows = true;
         public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow = 0f; public string BloodTexture = "";
         // Menu
-        public bool FineSliders, MenuSkin = true; public PerfMode Perf = PerfMode.Custom;
+        public bool MenuSkin = true; public PerfMode Perf = PerfMode.Custom;
 
         // "#RRGGBB". Unity's ColorUtility.ToHtmlStringRGB was stripped from the Quest game and throws.
         public static string Hex(Color c)
@@ -63,7 +62,8 @@ namespace QuestShade
             HideSelf = ini.Bool("General", "HideOwnBody", false);
             HeadsetBlur = Mathf.Clamp01(ini.Float("General", "HeadsetMotionBlur", 0f));
             HeadsetDirt = Mathf.Clamp(ini.Float("General", "HeadsetLensDirt", 0f), 0f, 2f);
-            HeadsetZoom = Mathf.Clamp(ini.Float("General", "HeadsetZoom", 1f), 1f, 3.3f);
+            HeadsetZoom = Mathf.Clamp(ini.Float("General", "HeadsetZoom", 1f), 0.5f, 3.3f);
+            HeadsetGlow = Mathf.Clamp(ini.Float("General", "HeadsetGlow", 1f), 0f, 6f);
             OverlayHeadset = Enum.TryParse<Overlay>(ini.Str("General", "OverlayHeadset", "Off"), true, out var oh) ? oh : Overlay.Off;
             if (OverlayHeadset >= Overlay.Bodycam) OverlayHeadset = Overlay.Off; // camera only
             OverlayName = OverlayLine(ini.Str("General", "OverlayName", "Alex Rivera")); OverlayNumber = OverlayLine(ini.Str("General", "OverlayNumber", "X81079338"));
@@ -73,14 +73,13 @@ namespace QuestShade
             Reflections = Mathf.Clamp(ini.Float("Lighting", "Reflections", 1f), 0f, 3f);
             Clouds = Mathf.Clamp01(ini.Float("Lighting", "Clouds", 0f));
             CloudSpeed = Mathf.Clamp(ini.Float("Lighting", "CloudSpeed", 1f), 0f, 5f);
-            MoreOptions = ini.Bool("General", "MoreOptions", false);
             LateDepth = ini.Bool("Lighting", "LateDepth", true);
             PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true); WallShadows = ini.Bool("Lighting", "WallShadows", true);
             BloodOn = ini.Bool("Blood", "Enabled", false);
             if (ColorUtility.TryParseHtmlString((ini.Str("Blood", "Color", "#26E6FF") ?? "").Trim(), out var bc)) BloodColor = bc;
             BloodGlow = Mathf.Clamp(ini.Float("Blood", "Glow", 0f), 0f, 5f);
             BloodTexture = (ini.Str("Blood", "Texture", "") ?? "").Trim();
-            FineSliders = ini.Bool("General", "FineSliders", false); MenuSkin = ini.Bool("General", "NewMenuLook", true);
+            MenuSkin = ini.Bool("General", "NewMenuLook", true);
             Perf = Enum.TryParse<PerfMode>(ini.Str("General", "PerformanceMode", "Custom"), true, out var pm) ? pm : PerfMode.Custom;
         }
 
@@ -95,7 +94,7 @@ namespace QuestShade
             SetKey("Camera", "GunCamUp", F(GunCamUp)); SetKey("Camera", "GunCamBack", F(GunCamBack)); SetKey("Camera", "GunCamSide", F(GunCamSide));
             SetKey("General", "HeadsetEffects", B(HeadsetEffects)); SetKey("General", "HeadsetDepthOfField", B(HeadsetDof));
             SetKey("General", "HideOwnBody", B(HideSelf));
-            SetKey("General", "HeadsetMotionBlur", F(HeadsetBlur)); SetKey("General", "HeadsetLensDirt", F(HeadsetDirt)); SetKey("General", "HeadsetZoom", F(HeadsetZoom));
+            SetKey("General", "HeadsetMotionBlur", F(HeadsetBlur)); SetKey("General", "HeadsetLensDirt", F(HeadsetDirt)); SetKey("General", "HeadsetZoom", F(HeadsetZoom)); SetKey("General", "HeadsetGlow", F(HeadsetGlow));
             SetKey("General", "OverlayHeadset", OverlayHeadset.ToString()); SetKey("General", "OverlayCamera", OverlayCamera.ToString());
             SetKey("General", "OverlayStrength", F(OverlayStrength));
             SetKey("General", "OverlayName", OverlayName); SetKey("General", "OverlayNumber", OverlayNumber);
@@ -104,7 +103,7 @@ namespace QuestShade
             SetKey("Lighting", "PlayerShadows", B(PlayerShadows)); SetKey("Lighting", "WallShadows", B(WallShadows));
             SetKey("Blood", "Enabled", B(BloodOn)); SetKey("Blood", "Color", Hex(BloodColor));
             SetKey("Blood", "Glow", F(BloodGlow)); SetKey("Blood", "Texture", BloodTexture);
-            SetKey("General", "FineSliders", B(FineSliders)); SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
+            SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
         }
 
         // One press instead of twenty switches.
@@ -125,7 +124,6 @@ namespace QuestShade
             ShadowMapRes = max ? 1024 : 2048;
             if (max) { Wet = 0f; Clouds = 0f; OverlayHeadset = Overlay.Off; }
             SetKey("Lighting", "ShadowMapRes", ShadowMapRes.ToString());
-            SetKey("General", "MoreOptions", B(MoreOptions));
             SetKey("Lighting", "FlashlightWorldShadows", B(FlashlightWorldShadows));
             SaveMenuSettings();
         }
