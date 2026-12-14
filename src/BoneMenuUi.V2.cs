@@ -27,6 +27,7 @@ namespace QuestShade
                 });
             }
             Mark(_perf, (int)cfg.Perf);
+            perf.CreateBool("Dynamic performance", Color.white, cfg.DynamicPerf, v => { cfg.DynamicPerf = v; cfg.SaveMenuSettings(); });
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

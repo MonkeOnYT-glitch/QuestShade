@@ -27,13 +27,12 @@ namespace QuestShade
         public bool HeadsetBloom = false;
         public bool MotionBlur = false;
         // Shadow map (test): world-space shadows on every surface. CpuMatrices / FlipY are test switches for the per-eye math.
-        public bool LampLight = true, FlashlightShadows = true, FlashlightWorldShadows = true; public float FlashShadowDarkness = 0.4f, FlashlightLight = 0.35f;
+        public bool LampLight = true, SoftShadows = false, FlashlightShadows = true, FlashlightWorldShadows = true; public float FlashShadowDarkness = 0.4f, FlashlightLight = 0.35f;
         public bool ShadowMap = true, ShadowMapCpuMatrices = false, ShadowMapFlipY = false, ShadowMapCamera = true, ShadowMapCameraFlipY = false;
-        public int ShadowMapRes = 2048;
         public float ShadowMapRange = 6f, ShadowMapBias = 0.02f, ShadowMapSoftness = 1f;
         public float MotionBlurStrength = 0.5f;
         public bool ControllerShortcuts = true;
-        public float DarkMaps = 0.8f, LightenBaked = 0.5f, FlashlightBoost = 1f;
+        public float DarkMaps = 0.8f, FlashlightBoost = 1f;
         public bool LeftHanded;
         public bool HurtEffect = true;
         public bool HeadsetHurt = true;                  // PCVR-style hurt (red pulse) and death (colour drains) in your headset
@@ -256,7 +255,6 @@ namespace QuestShade
             ControllerShortcuts = ini.Bool("Controls", "Shortcuts", true);
             LeftHanded = ini.Bool("Controls", "LeftHanded", false);
             DarkMaps = Mathf.Clamp(ini.Float("General", "DarkMaps", 0.8f), 0f, 1f);
-            LightenBaked = Mathf.Clamp(ini.Float("General", "LightenBaked", 0.5f), 0f, 1f);
             FlashlightBoost = Mathf.Clamp(ini.Float("General", "FlashlightBoost", 1f), 0f, 2f);
             HurtEffect = ini.Bool("Camera", "HurtEffect", true);
             HeadsetHurt = ini.Bool("General", "HeadsetHurt", true);
@@ -277,13 +275,12 @@ namespace QuestShade
             ShadowMap = ini.Bool("Lighting", "ShadowMap", true);
             ShadowMapCpuMatrices = ini.Bool("Lighting", "ShadowMapCpuMatrices", false);
             ShadowMapFlipY = ini.Bool("Lighting", "ShadowMapFlipY", false);
-            ShadowMapRes = ini.Int("Lighting", "ShadowMapRes", 2048);
             ShadowMapRange = ini.Float("Lighting", "ShadowMapRange", 6f);
             ShadowMapBias = ini.Float("Lighting", "ShadowMapBias", 0.02f);
             ShadowMapSoftness = ini.Float("Lighting", "ShadowMapSoftness", 1f);
             ShadowMapCamera = ini.Bool("Lighting", "ShadowMapCamera", true);
             FlashlightShadows = ini.Bool("Lighting", "FlashlightShadows", true);
-            LampLight = ini.Bool("General", "LampLight", true);
+            LampLight = ini.Bool("General", "LampLight", true); SoftShadows = ini.Bool("Lighting", "SoftShadows", false);
             FlashlightWorldShadows = ini.Bool("Lighting", "FlashlightWorldShadows", true);
             FlashShadowDarkness = ini.Float("Lighting", "FlashShadowDarkness", 0.4f);
             FlashlightLight = ini.Float("Lighting", "FlashlightLight", 0.35f);
@@ -675,8 +672,7 @@ namespace QuestShade
             SetKey("Controls", "Shortcuts", ControllerShortcuts ? "true" : "false");
             SetKey("Controls", "LeftHanded", LeftHanded ? "true" : "false");
             SetKey("General", "DarkMaps", DarkMaps.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
-            SetKey("General", "LampLight", LampLight ? "true" : "false");
-            SetKey("General", "LightenBaked", LightenBaked.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            SetKey("General", "LampLight", LampLight ? "true" : "false"); SetKey("Lighting", "SoftShadows", SoftShadows ? "true" : "false");
             SetKey("General", "FlashlightBoost", FlashlightBoost.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("Camera", "HurtEffect", HurtEffect ? "true" : "false");
             SetKey("General", "HeadsetHurt", HeadsetHurt ? "true" : "false");

@@ -430,6 +430,9 @@ namespace QuestShade
             RenderPipelineManager.add_beginCameraRendering(
                 DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
                     new Action<ScriptableRenderContext, Camera>(OnBeginCamera)));
+            RenderPipelineManager.add_endCameraRendering(
+                DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
+                    new Action<ScriptableRenderContext, Camera>((ctx, cam) => { try { WideFov.End(cam); } catch { } })));
         }
 
         private void Hook(Config cfg)
@@ -460,7 +463,7 @@ namespace QuestShade
 
         // The final pass comes in four sizes (see the shader). The whole thing is far too heavy to run when nothing needs it: Quest GPUs
         // slow down for code that is only there, not just for code that runs. So each camera gets the smallest one that does the job.
-        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM" };
+        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM", "QS_LITE_SOFT" };
         private readonly System.Collections.Generic.Dictionary<IntPtr, int> _variant = new System.Collections.Generic.Dictionary<IntPtr, int>();
         private int _headVariant = -1;
         private bool SetVariant(Material m, int v)
@@ -477,8 +480,8 @@ namespace QuestShade
             bool shadow = ShadowMap.Drawing;
             var live = m.GetVector(ID.Live);
             bool full = WorldFx.Active || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
-            int v = full ? 0 : live.x > 0f ? 3 : shadow ? 2 : 1;
-            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : "colours + shadows + bloom")); }
+            int v = full ? 0 : shadow && ShadowMap.SoftOn ? 4 : live.x > 0f ? 3 : shadow ? 2 : 1;
+            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 4 ? "colours + soft shadows" : "colours + shadows + bloom")); }
         }
 
         public static Action<bool> LensHide;
@@ -494,6 +497,7 @@ namespace QuestShade
 
         private void OnBeginCamera(ScriptableRenderContext ctx, Camera cam)
         {
+            try { WideFov.Begin(cam); } catch { } // first: the others ask it what the eyes see
             try { ShadowMap.BeginCamera(cam); } catch { }
             try { BeginV2(cam); } catch { }
             try

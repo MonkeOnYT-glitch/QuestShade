@@ -43,6 +43,7 @@ namespace QuestShade
             }
         }
 
+        public static int Size(ShadowRes q) => q == ShadowRes.Low ? 1024 : q == ShadowRes.Medium ? 2048 : q == ShadowRes.High ? 3072 : 4096;
         public static bool Available => ShaderPack.ShadowCaster != null && Layer >= 0;
 
         public static void Off()
@@ -58,7 +59,8 @@ namespace QuestShade
             _cfg = cfg; _head = head; _lens = lens; _dark = Mathf.Clamp01(darkness);
             int L = Layer;
             if (L < 0 || head == null) { Off(); return; }
-            int res = Mathf.ClosestPowerOfTwo(Mathf.Clamp(cfg.ShadowMapRes, 256, Perf.Level >= 1 ? 1024 : 2048));
+            int res = Size(cfg.ShadowQuality);
+            if (Perf.Level >= 1) res = Mathf.Min(res, 1024); else if (Perf.Light) res = Mathf.Min(res, 2048);
             // 8 m around a point in front of you: shadows up to 12 m ahead (it was 6, so anyone further away had none), little behind your back.
             float range = Mathf.Clamp(Mathf.Max(cfg.ShadowMapRange, 8f), 3f, 20f), depth = range * 4f;
             Ensure(res);
@@ -106,14 +108,17 @@ namespace QuestShade
         }
 
         private static Matrix4x4 _view, _proj; private static Vector3 _dir; private static float _texel, _res1, _listAt; private static int _listVer = -1; private static RenderTexture _listRt; private static Transform _listSkip;
+        private static readonly int SoftId = Shader.PropertyToID("_QS_Soft");
         private static CommandBuffer _cb, _flCb; private static bool _drawWarned;
         private static Matrix4x4 View(Vector3 at, Quaternion rot) => Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(at, rot, Vector3.one).inverse;
         private static readonly Matrix4x4 ScaleBias = Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f));
 
         // Once per frame, right before the first camera that shows shadows: by then every body is in its final pose.
+        public static bool SoftOn => _cfg != null && _cfg.SoftShadows && Perf.Level < 1; // the game is far behind: crisp ones are much cheaper
         private static void DrawNow()
         {
             _drawn = true;
+            Shader.SetGlobalFloat(SoftId, SoftOn ? 1f : 0f);
             long t0 = Prof.Now;
             try
             {

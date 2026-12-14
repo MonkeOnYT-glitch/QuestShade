@@ -18,7 +18,7 @@ namespace QuestShade
         private static bool _mapMode, _mapDecided, _mapLogged;
         private static int _skinApplied = -1, _mapState = int.MinValue;
 
-        private const int MaxParts = 12;
+        private static int MaxParts => _mapMode ? 40 : 12;
         private const float Reach = 40f, Lift = 0.012f;
         private const string PartName = "QuestShade_ShadowPart";
         private static readonly int KId = Shader.PropertyToID("_QS_ShadowK"), MaskId = Shader.PropertyToID("_QS_Mask"),
@@ -168,6 +168,12 @@ namespace QuestShade
         private static readonly Dictionary<long, Material> _cutMats = new Dictionary<long, Material>();
         private static readonly int MainTexId = Shader.PropertyToID("_MainTex"), ClipId = Shader.PropertyToID("_QS_Clip");
 
+        // Made like something see-through, but with no picture that says where the holes are: it is simply solid.
+        internal static bool Dense(Material m)
+        {
+            if (m.renderQueue >= 2900) return false;
+            try { return !m.HasProperty("_ZWrite") || m.GetFloat("_ZWrite") > 0.5f; } catch { return false; }
+        }
         private static bool ReadSolid(Renderer src, int subs, bool cutouts = false, int cutBelow = 3500)
         {
             subs = Math.Clamp(subs, 1, 16);
@@ -181,7 +187,7 @@ namespace QuestShade
                 _solid[i] = false;
                 if (!cutouts || m.renderQueue >= cutBelow) continue;
                 var tex = AlphaTexture(m);
-                if (tex == null) continue;
+                if (tex == null) { if (Dense(m)) _solid[i] = true; continue; }
                 _cutTex[i] = tex;
                 _cutAt[i] = m.HasProperty("_Cutoff") ? Mathf.Clamp(m.GetFloat("_Cutoff"), 0.1f, 0.9f) : 0.5f;
                 _solid[i] = true;
@@ -446,6 +452,15 @@ namespace QuestShade
                     if (Math.Min(e.x, Math.Min(e.y, e.z)) < 0.0015f) continue;
                     _found.Add((mr, mesh, e.x * e.y * e.z));
                 }
+            // Guns and gadgets that bend are made differently, and never had a shadow in your hand.
+            if (_mapMode) foreach (var root in _roots)
+                foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                {
+                    if (smr == null || !smr.enabled || smr.sharedMesh == null || _heldCasts.Count >= 12) continue;
+                    if (smr.gameObject.name.StartsWith("QuestShade", StringComparison.Ordinal) || LowDetail(smr.transform)) continue;
+                    int subs = smr.sharedMesh.subMeshCount;
+                    if (ReadSolid(smr, subs, true, 2900)) _heldCasts.Add(MakeCast(smr, subs));
+                }
             _found.Sort((x, y) => y.size.CompareTo(x.size));
             for (int i = 0; i < _found.Count && _parts.Count + _heldCasts.Count < MaxParts; i++)
             {
@@ -483,7 +498,7 @@ namespace QuestShade
         private const int MaxPlayerMeshes = 48, PlacePerFrame = 2;
         // Drawn straight from the game's own objects these are cheap; when the game can't keep up there are fewer of them.
         private static int MaxOthers => !_mapMode ? 10 : Perf.Level >= 1 ? 12 : 30;
-        private static int MaxOtherMeshes => !_mapMode ? 24 : Perf.Level >= 1 ? 30 : 80;
+        private static int MaxOtherMeshes => !_mapMode ? 24 : Perf.Level >= 1 ? 40 : 110;
         private static int MaxOtherSkins => _mapMode ? 24 : 6;
         private static int MaxNpcs => Perf.Level >= 1 ? 3 : 6;
         private static int MaxPlayers => Perf.Level >= 1 ? 3 : 6;
@@ -574,7 +589,11 @@ namespace QuestShade
                 if (!_colBody.TryGetValue(colId, out int rbId))
                 {
                     rb = col.attachedRigidbody;
-                    _colBody[colId] = rbId = rb != null ? rb.GetInstanceID() : 0;
+                    Transform asleep = null;
+                    // The game takes the body off things that lie still or are put away: they looked like a piece of wall and lost their shadow.
+                    if (rb == null && _mapMode) { var me = col.GetComponentInParent<Il2CppSLZ.Marrow.Interaction.MarrowEntity>(); if (me != null) asleep = me.transform; }
+                    _colBody[colId] = rbId = rb != null ? rb.GetInstanceID() : asleep != null ? asleep.GetInstanceID() : 0;
+                    if (asleep != null && (WallShadows.InRig == null || !WallShadows.InRig(asleep))) { if (_bodyRoot.Count > 4000) _bodyRoot.Clear(); _bodyRoot[rbId] = asleep; }
                 }
                 if (rbId == 0) { noBody++; continue; } // static level geometry has no body: skip it
                 if (_mineBodies.Contains(rbId)) { mine++; continue; }
@@ -655,9 +674,21 @@ namespace QuestShade
             // Players don't eat into the budget for NPCs and props: an avatar can easily be 40 meshes on its own.
             int meshes = 0, skins = 0, players = 0, npcs = 0;
             foreach (var g in _groups) { if (g.Player) { players++; continue; } if (g.Npc) { npcs++; continue; } meshes += g.Meshes; skins += g.Skins; }
-            foreach (var (root, _, id, body) in _near)
+            foreach (var (root, near, id, body) in _near)
             {
                 bool npc = body == null && _mapMode && IsNpc(root, id);
+                if (_mapMode && body == null && !npc && root != null && meshes >= MaxOtherMeshes && !_skipRoots.Contains(id) && !_groups.Exists(g => g.RootId == id))
+                {
+                    // Full: what is close to you goes before what is far away.
+                    int far = -1; float fd = (float)Math.Sqrt(near) + 1.5f; fd *= fd;
+                    for (int i = 0; i < _groups.Count; i++) { var g = _groups[i]; if (g.Player || g.Npc || g.Root == null) continue; float gd = (g.Root.position - at).sqrMagnitude; if (gd > fd) { fd = gd; far = i; } }
+                    if (far >= 0)
+                    {
+                        var g = _groups[far]; meshes -= g.Meshes; skins -= g.Skins;
+                        foreach (var o in g.Objs) if (o != null) { _others.Remove(o); UnityEngine.Object.Destroy(o); }
+                        Let(g.Casts); _groups.RemoveAt(far); _othersKey++;
+                    }
+                }
                 if (body != null ? players >= MaxPlayers : npc ? npcs >= MaxNpcs : meshes >= MaxOtherMeshes) continue;
                 if (_skipRoots.Contains(id)) continue;
                 bool have = false;
@@ -673,7 +704,8 @@ namespace QuestShade
                 int meshes0 = meshes, skins0 = skins;
                 var smrs = from.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                 var mrs = from.GetComponentsInChildren<MeshRenderer>(false);
-                if (body == null && !npc && smrs.Length + mrs.Length > MaxRootRenderers) { _skipRoots.Add(id); continue; } // a whole building or level chunk, not a prop
+                bool big = body == null && !npc && smrs.Length + mrs.Length > MaxRootRenderers;
+                if (big && (!_mapMode || smrs.Length + mrs.Length > 600)) { _skipRoots.Add(id); continue; } // a whole building or level chunk, not a prop
                 foreach (var smr in smrs)
                 {
                     if (body != null || npc ? grp.Meshes >= MaxPlayerMeshes : meshes >= MaxOtherMeshes || skins >= MaxOtherSkins) break;
@@ -697,7 +729,9 @@ namespace QuestShade
                     var mesh = mf != null ? mf.sharedMesh : null;
                     if (mesh == null) continue;
                     var ext = mr.bounds.extents;
-                    if (Math.Min(ext.x, Math.Min(ext.y, ext.z)) < 0.0015f || Math.Max(ext.x, Math.Max(ext.y, ext.z)) > 6f) continue;
+                    float most = Math.Max(ext.x, Math.Max(ext.y, ext.z));
+                    if (Math.Min(ext.x, Math.Min(ext.y, ext.z)) < 0.0015f || most > (_mapMode ? 20f : 6f)) continue;
+                    if (big && (most < 0.25f || grp.Meshes >= 40)) continue; // a car or machine made of hundreds of bits: its large parts
                     int subs = mesh.subMeshCount;
                     if (!ReadSolid(mr, subs, _mapMode, 2900)) continue;
                     if (_mapMode) { grp.Src ??= mr; grp.Casts.Add(MakeCast(mr, subs)); grp.Meshes++; meshes++; continue; }
@@ -744,7 +778,7 @@ namespace QuestShade
             if (!NotLod0(n)) return false;
             var p = t.parent; if (p == null) return false;
             int i = n.LastIndexOf("LOD", StringComparison.OrdinalIgnoreCase) + 3;
-            for (char d = '0'; d < n[i]; d++) { var b = p.Find(n.Substring(0, i) + d + n.Substring(i + 1)); if (b != null && b.gameObject.activeInHierarchy && b.GetComponent<Renderer>() != null) return true; }
+            for (char d = '0'; d < n[i]; d++) { var b = p.Find(n.Substring(0, i) + d + n.Substring(i + 1)); if (b != null && b.gameObject.activeInHierarchy) { var r = b.GetComponent<Renderer>(); if (r != null && r.enabled) return true; } }
             return false;
         }
         // Lower-detail copies (LOD1, LOD2...) would stack extra shadows. Reading LODGroup data is fragile here, so go by name.

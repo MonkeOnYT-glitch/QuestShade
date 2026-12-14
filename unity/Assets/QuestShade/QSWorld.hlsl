@@ -198,18 +198,16 @@ QSGeo QSGetGeo(float2 uv)
     // Surface direction from the neighbours that belong to the same surface. (Plain screen derivatives mix both sides of every
     // outline and come in 2x2 blocks: that was the jagged, dirty rim on shadows.)
 #if !QS_FULL
-    // Small version: one depth read. The neighbours' positions are already there as screen derivatives.
-    g.nrm = normalize(cross(ddy(g.w), ddx(g.w)));
+    // Small version: two neighbours.
+    float s0 = QSNear1(raw);
+    g.nrm = QSFacing(uv, g.wn, s0, float2(QSNear1(QSDepthAt(uv + float2(px.x, 0))) - s0, QSNear1(QSDepthAt(uv + float2(0, px.y))) - s0) / px);
     g.edge = 0;
 #else
     float2 ux = float2(px.x, 0), uy = float2(0, px.y);
     float rl = SampleSceneDepth(uv - ux), rr = SampleSceneDepth(uv + ux), rd = SampleSceneDepth(uv - uy), ru = SampleSceneDepth(uv + uy);
     float d0 = LinearEyeDepth(raw, _ZBufferParams);
     float4 dd = abs(LinearEyeDepth(float4(rl, rr, rd, ru), _ZBufferParams) - d0);
-    float3 hx = dd.y < dd.x ? QSWorldFromDepth(uv + ux, rr) - g.w : g.w - QSWorldFromDepth(uv - ux, rl);
-    float3 hy = dd.w < dd.z ? QSWorldFromDepth(uv + uy, ru) - g.w : g.w - QSWorldFromDepth(uv - uy, rd);
-    float3 n = cross(hy, hx);
-    g.nrm = n / max(length(n), 1e-12);
+    g.nrm = QSFacing(uv, g.wn, QSNear1(raw), float2(dd.y < dd.x ? rr - raw : raw - rl, dd.w < dd.z ? ru - raw : raw - rd) * _ZBufferParams.z / px);
     g.edge = max(min(dd.x, dd.y), min(dd.z, dd.w)) / max(d0, 1e-3);
 #endif
     g.nrm = dot(g.nrm, g.dir) > 0 ? -g.nrm : g.nrm; // towards you

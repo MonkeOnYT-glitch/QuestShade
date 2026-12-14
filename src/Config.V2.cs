@@ -6,6 +6,7 @@ namespace QuestShade
     public enum Overlay { Off, War, Concussed, NightVision, Frost, Underwater, OldFilm, Blood, Bodycam, GoPro }
     public enum HeadsetOverlay { Off, War, Concussed, NightVision, Frost, Underwater, OldFilm, Blood } // the same ones, without those that are only for the camera
     public enum PerfMode { Custom, MaxFps, Balanced, BestLooking }
+    public enum ShadowRes { Low, Medium, High, Ultra }
 
     // Settings added in 2.0.
     internal sealed partial class Config
@@ -32,7 +33,7 @@ namespace QuestShade
         public bool PlayerShadows = true, WallShadows = true;
         public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow = 0f; public string BloodTexture = "";
         // Menu
-        public bool MenuSkin = true; public PerfMode Perf = PerfMode.Custom;
+        public bool MenuSkin = true, DynamicPerf = true; public ShadowRes ShadowQuality = ShadowRes.High; public PerfMode Perf = PerfMode.Custom;
 
         // "#RRGGBB". Unity's ColorUtility.ToHtmlStringRGB was stripped from the Quest game and throws.
         public static string Hex(Color c)
@@ -81,6 +82,8 @@ namespace QuestShade
             BloodGlow = Mathf.Clamp(ini.Float("Blood", "Glow", 0f), 0f, 5f);
             BloodTexture = (ini.Str("Blood", "Texture", "") ?? "").Trim();
             MenuSkin = ini.Bool("General", "NewMenuLook", true);
+            DynamicPerf = ini.Bool("General", "DynamicPerformance", true);
+            ShadowQuality = Enum.TryParse<ShadowRes>(ini.Str("Lighting", "ShadowQuality", "High"), true, out var sq) && Enum.IsDefined(typeof(ShadowRes), sq) ? sq : ShadowRes.High;
             Perf = Enum.TryParse<PerfMode>(ini.Str("General", "PerformanceMode", "Custom"), true, out var pm) ? pm : PerfMode.Custom;
         }
 
@@ -105,6 +108,7 @@ namespace QuestShade
             SetKey("Blood", "Enabled", B(BloodOn)); SetKey("Blood", "Color", Hex(BloodColor));
             SetKey("Blood", "Glow", F(BloodGlow)); SetKey("Blood", "Texture", BloodTexture);
             SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
+            SetKey("General", "DynamicPerformance", B(DynamicPerf)); SetKey("Lighting", "ShadowQuality", ShadowQuality.ToString());
         }
 
         // One press instead of twenty switches.
@@ -122,9 +126,8 @@ namespace QuestShade
             RealLights = !max; FlashlightBeams = !max;
             FlashlightWorldShadows = !max; NullbodyGlow = !max;
             Shadows = !max;
-            ShadowMapRes = max ? 1024 : 2048;
+            ShadowQuality = max ? ShadowRes.Low : ShadowRes.High;
             if (max) { Wet = 0f; Clouds = 0f; OverlayHeadset = Overlay.Off; }
-            SetKey("Lighting", "ShadowMapRes", ShadowMapRes.ToString());
             SetKey("Lighting", "FlashlightWorldShadows", B(FlashlightWorldShadows));
             SaveMenuSettings();
         }

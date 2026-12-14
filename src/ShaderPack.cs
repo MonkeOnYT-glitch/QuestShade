@@ -7,7 +7,7 @@ namespace QuestShade
 {
     internal static class ShaderPack
     {
-        public static Shader FinalBlit, Screen, Yuv, Post, Body, Outline, Beam, Shadow, ShadowCaster, WallCaster, Glow, Blood, BloodPaint, Lightmap;
+        public static Shader FinalBlit, Screen, Yuv, Post, Body, Outline, Beam, Shadow, ShadowCaster, WallCaster, Glow, Blood, BloodPaint;
         private static Il2CppAssetBundle _bundle; private static readonly System.Collections.Generic.Dictionary<string, Texture2D> _tex = new System.Collections.Generic.Dictionary<string, Texture2D>();
 
         // Overlay pictures are big: each one is only loaded when you pick it.
@@ -51,7 +51,6 @@ namespace QuestShade
                 Shadow = Get(bundle, "Assets/QuestShade/QSShadow.shader");
                 ShadowCaster = Get(bundle, "Assets/QuestShade/QSShadowCaster.shader");
                 WallCaster = Get(bundle, "Assets/QuestShade/QSWallCaster.shader");
-                Lightmap = Get(bundle, "Assets/QuestShade/QSLightmap.shader");
                 try
                 {
                     Handheld = Body != null ? bundle.LoadAsset<GameObject>("Assets/QuestShade/HandheldCam/QSHandheld.prefab") : null;

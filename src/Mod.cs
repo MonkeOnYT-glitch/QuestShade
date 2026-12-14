@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.9-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.10-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.9", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.10", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -85,7 +85,7 @@ namespace QuestShade
             _cam.OnSceneLoaded();
             Flashlights.Reset();
             Lighting.OnLevel();
-            Shadows.OnLevel(); BakedShadows.OnLevel();
+            Shadows.OnLevel();
             NullGlow.OnLevel(); WristChat.OnLevel(); WorldFx.OnLevel(); SelfHide.OnLevel(); Blood.OnLevel(); Panels.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
             Director.Clear(); _tlManual = _tlRender = false;
             SlowMo.OnLevel();
@@ -118,7 +118,7 @@ namespace QuestShade
                 bool ownLight = _cfg.ShadowMap && _cfg.FlashlightShadows && _cfg.FlashlightLight > 0.01f && ShadowMap.Available;
                 Flashlights.Scale = ownLight ? 0.25f : 1f;
                 Flashlights.Tick(_cfg.FlashlightBoost, _cfg.FlashlightBeams);
-                { long t0 = Prof.Now; Lighting.Tick(_cfg); BakedShadows.Tick(_cfg); Prof.Add("lighting", t0); }
+                { long t0 = Prof.Now; Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
                 { long t0 = Prof.Now; try { var hc = _fx.BoundCamera; if (hc != null) NullGlow.Tick(_cfg, hc.transform.position, BetaOn); } catch { } Prof.Add("nullbody glow", t0); }
                 BetaOn = Beta;
                 { long t0 = Prof.Now; V2Tick(); Prof.Add("2.0 effects", t0); }
@@ -225,7 +225,7 @@ namespace QuestShade
             _ownMs += _sw.Elapsed.TotalMilliseconds;
             if (_ownMs > _ownMax) _ownMax = _ownMs;
             SpikeWatch();
-            Perf.Tick(Time.unscaledDeltaTime);
+            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime);
             Prof.EndFrame();
             _ownMs = 0;
         }

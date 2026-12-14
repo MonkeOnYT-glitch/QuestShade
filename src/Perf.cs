@@ -8,15 +8,18 @@ namespace QuestShade
         public static int Level { get; private set; }
         // The game runs below about 60% of the headset's speed: cheaper versions of things that look nearly the same.
         public static bool Light { get; private set; }
-        private static float _lightFor;
+        // "Dynamic performance": off = everything stays at the chosen quality, however slow the game gets.
+        public static bool Dynamic = true;
+        private static float _lightFor, _wait = 12f; // waits longer before every new try at full quality, so it doesn't keep switching
         private static float _ema = -1f, _overFor, _underFor, _target = 1f / 72f;
         private static float _nextRefresh, _ignoreUntil;
-        public static void OnSceneLoaded() { _ignoreUntil = Time.unscaledTime + 20f; _ema = -1f; _overFor = _underFor = 0f; }
+        public static void OnSceneLoaded() { _ignoreUntil = Time.unscaledTime + 20f; _ema = -1f; _overFor = _underFor = 0f; _wait = 12f; }
         private static readonly float[] Trip = { 2.2f, 3f, 4f };
         private static readonly float[] Hold = { 4f, 4f, 6f };
 
         public static void Tick(float dt)
         {
+            if (!Dynamic) { if (Level != 0 || Light) { Level = 0; Light = false; Mod.Log.Msg("Perf: dynamic performance is off, full quality"); } _lightFor = _overFor = _underFor = 0f; return; }
             if (dt <= 0f || dt > 0.5f) return;
             if (Time.unscaledTime < _ignoreUntil) return;
             float now = Time.unscaledTime;
@@ -29,8 +32,8 @@ namespace QuestShade
             }
             _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.03f);
             float ratio = _ema / _target;
-            _lightFor = (Light ? ratio < 1.2f : ratio > 1.6f) ? _lightFor + dt : 0f;
-            if (_lightFor > (Light ? 12f : 4f)) { Light = !Light; _lightFor = 0f; Mod.Log.Msg($"Perf: {1f / _ema:0} fps - {(Light ? "lighter" : "full")} headset glow"); }
+            _lightFor = (Light ? ratio < 1.15f && Level == 0 : ratio > 1.4f) ? _lightFor + dt : 0f;
+            if (_lightFor > (Light ? _wait : 4f)) { Light = !Light; _lightFor = 0f; if (!Light) _wait = Mathf.Min(_wait * 2f, 120f); Mod.Log.Msg($"Perf: {1f / _ema:0} fps - {(Light ? "lighter" : "full")} glow and shadows"); }
             if (Level < 3 && ratio > Trip[Level]) { _overFor += dt; _underFor = 0f; }
             else if (Level > 0 && ratio < Trip[Level - 1] * 0.75f) { _underFor += dt; _overFor = 0f; }
             else { _overFor = 0f; _underFor = 0f; }

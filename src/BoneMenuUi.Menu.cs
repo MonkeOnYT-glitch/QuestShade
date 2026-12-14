@@ -141,9 +141,10 @@ namespace QuestShade
             var world = root.CreatePage("World (shadows, blood)", Warm, 8, true);
             world.CreateBool("Shadows", Color.white, cfg.Shadows, v => { cfg.Shadows = v; Save(); if (v) Shadows.Retry(); });
             world.CreateFloat("Shadow darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; Save(); });
+            world.CreateEnum("Shadow quality", Color.white, cfg.ShadowQuality, v => { cfg.ShadowQuality = (ShadowRes)v; Save(); });
+            world.CreateBool("Soft shadow edges (costs fps)", Color.white, cfg.SoftShadows, v => { cfg.SoftShadows = v; Save(); });
             world.CreateBool("Walls cast shadows too", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; cfg.FlashlightWorldShadows = v; Save(); });
             world.CreateBool("Lamps cast shadows and light", Color.white, cfg.LampLight, v => { cfg.LampLight = v; Save(); });
-            world.CreateFloat("Lighten the map's own shadows", Color.white, cfg.LightenBaked, 0.1f, 0f, 1f, v => { cfg.LightenBaked = v; Save(); });
             MenuV2.BloodPage(world, cfg);
             world.CreateFloat("Wet floors", Color.white, cfg.Wet, 0.1f, 0f, 1f, v => { cfg.Wet = v; Save(); });
             world.CreateFloat("Clouds", Color.white, cfg.Clouds, 0.1f, 0f, 1f, v => { cfg.Clouds = v; Save(); });

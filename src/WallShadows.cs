@@ -14,7 +14,8 @@ namespace QuestShade
     internal static class WallShadows
     {
         private const float Range = 10f, Depth = 60f, Walk = 2f, Refresh = 10f;
-        private const int Res = 2048, MaxDraws = 400, PerFrame = 60;
+        public static ShadowRes Quality = ShadowRes.High; private static int Res = 2048; // the level is only drawn again when you walk, so fps doesn't change its size
+        private const int MaxDraws = 400, PerFrame = 60;
 
         private struct Item { public Renderer R; public Vector3 C, E; public int Subs; public uint Solid; public float D; public Material[] Cut; }
         private static readonly List<Item> _items = new List<Item>(), _draw = new List<Item>();
@@ -64,12 +65,15 @@ namespace QuestShade
             catch (Exception e) { _failed = true; Off(); Mod.Log.Warning("Wall shadows: turned off after an error (not a crash): " + e); }
         }
 
+        private static Vector3 _foundAt; private static float _foundT;
         private static void Run(Vector3 head, Vector3 dir, bool sun)
         {
             float now = Time.unscaledTime;
             int scenes = SceneManager.sceneCount;
             if (scenes != _scenes) { if (_scenes >= 0 || _findAt < 0f) _findAt = now + 1.5f; _scenes = scenes; } // the level streamed a part in or out
-            if (_findAt >= 0f && now >= _findAt && _found == null) { _findAt = -1f; _found = UnityEngine.Object.FindObjectsOfType<MeshRenderer>(); _next = 0; _fresh.Clear(); }
+            if (_findAt >= 0f && now >= _findAt && _found == null) { _findAt = -1f; _foundAt = head; _foundT = now; _found = UnityEngine.Object.FindObjectsOfType<MeshRenderer>(); _next = 0; _fresh.Clear(); }
+            // Things that appeared after the level loaded, once you are somewhere else.
+            else if (_found == null && _findAt < 0f && now - _foundT > 20f && (head - _foundAt).sqrMagnitude > 625f) _findAt = now;
             if (_found != null) Sort();
             if (_items.Count == 0 || !sun) { _job = null; Off(); return; }
 
@@ -86,7 +90,7 @@ namespace QuestShade
                 _clip = clip;
             }
             float age = now - _drawnAt;
-            bool again = !_ready || (_dirty && age > 0.5f) || age > Refresh || (head - _at).sqrMagnitude > Walk * Walk
+            bool again = !_ready || (_job == null && Res != ShadowMap.Size(Quality)) || (_dirty && age > 0.5f) || age > Refresh || (head - _at).sqrMagnitude > Walk * Walk
                 || (age > 0.25f && Vector3.Angle(dir, _dir) > 0.3f) || (age > 0.5f && Mathf.Abs(_clip - _drawnClip) > 0.3f);
             if (_maps > 0 && _safeAt > 0f && now > _safeAt) { _safeAt = 0f; try { System.IO.File.Delete(Guard); } catch { } }
             if (again && _maps++ == 0) { _safeAt = now + 5f; try { System.IO.File.WriteAllText(Guard, Mod.BuildVersion); } catch { } }
@@ -106,7 +110,7 @@ namespace QuestShade
                 try
                 {
                     var r = _found[_next];
-                    if (r == null || !r.enabled) continue;
+                    if (r == null) continue; // switched off right now is fine: levels switch parts on when you get near, and that is looked at when drawing
                     var go = r.gameObject;
                     if ((pl & (1 << go.layer)) != 0) continue;
                     var b = r.bounds; var e = b.extents;
@@ -114,14 +118,14 @@ namespace QuestShade
                     if (e.x > 150f && e.z > 150f && e.y > 60f) continue; // a sky dome
                     string name = go.name;
                     if (name.StartsWith("QuestShade", StringComparison.Ordinal) || Shadows.LowDetail(r.transform)) continue;
-                    if (go.layer != _static && r.GetComponentInParent<Rigidbody>() != null) continue; // can be moved: has its own shadow
+                    if (go.layer != _static && (r.GetComponentInParent<Rigidbody>() != null || r.GetComponentInParent<Il2CppSLZ.Marrow.Interaction.MarrowEntity>() != null)) continue; // can be moved: has its own shadow
                     if (InRig != null && InRig(r.transform)) continue;
                     uint solid = 0; int n = 0; Material[] cut = null;
                     foreach (var m in r.sharedMaterials)
                     {
                         if (n >= 32) break;
                         if (m != null && m.renderQueue < 2450) solid |= 1u << n;
-                        else if (m != null && m.renderQueue < 2900) { var cm = Shadows.CutFor(m); if (cm != null) { cut ??= new Material[32]; cut[n] = cm; } }
+                        else if (m != null && m.renderQueue < 2900) { var cm = Shadows.CutFor(m); if (cm != null) { cut ??= new Material[32]; cut[n] = cm; } else if (Shadows.Dense(m)) solid |= 1u << n; }
                         n++;
                     }
                     if (solid == 0 && cut == null) continue; // glass, light shafts, decals
@@ -229,6 +233,9 @@ namespace QuestShade
         {
             float clip = _clip; _dirty = false;
             if (_mat == null) _mat = new Material(ShaderPack.WallCaster) { name = "QuestShade_WallCaster", hideFlags = HideFlags.HideAndDontSave };
+            int size = ShadowMap.Size(Quality);
+            if (_rt != null && Res != size) { _rt.Release(); UnityEngine.Object.Destroy(_rt); _rt = null; Shader.SetGlobalVector(OriginId, Vector4.zero); _ready = false; }
+            Res = size;
             if (_rt == null)
             {
                 var fmt = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RHalf) ? RenderTextureFormat.RHalf : RenderTextureFormat.RFloat;
