@@ -71,6 +71,8 @@ namespace QuestShade
             cam.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; Save(); mod.ReapplyEffects(); });
             cam.CreateBool("Screen on your wrist", Color.white, cfg.WristPreview, v => { cfg.WristPreview = v; SaveCam(); });
 
+            cam.CreateBool("Film Timeline mod by itself", Color.white, cfg.TimelineFilm && cfg.TimelineAutoRecord, v => { cfg.TimelineFilm = cfg.TimelineAutoRecord = v; Save(); });
+
             var over = cam.CreatePage("Overlay", Color.white, 8, true);
             over.CreateEnum("Overlay", Color.white, cfg.OverlayCamera, v => { cfg.OverlayCamera = (Overlay)v; Save(); mod.ReapplyEffects(); });
             over.CreateEnum("Date + time", Color.white, cfg.Timestamp, v => { cfg.Timestamp = (StampMode)v; Save(); });
@@ -207,7 +209,6 @@ namespace QuestShade
             // Everything on one page, top to bottom in the order you use it.
             var tl = film.CreatePage("Timeline (needs the Timeline mod)", new Color(1f, 0.62f, 0.15f), 8, true);
             tl.CreateFunction("How to use", Info, () => Notify("1. Record your scene with the Timeline mod.  2. Show recorded people.  3. Move the Time slider to a moment and Add a shot.  4. Render: QuestShade films the whole clip with your shots and saves the video.", 10f));
-            tl.CreateBool("Film by itself when a Timeline plays", Color.white, cfg.TimelineFilm && cfg.TimelineAutoRecord, v => { cfg.TimelineFilm = cfg.TimelineAutoRecord = v; cfg.SaveMenuSettings(); });
             _tlStatus = tl.CreateFunction("Status", Color.white, () => Notify(mod.TimelineLine, 3f));
             tl.CreateFunction("Show recorded people", new Color(0.45f, 0.9f, 1f), () => mod.ShowTimelinePeople());
             _tlPlay = tl.CreateFunction("Play preview", Color.green, () => mod.TimelinePlayPause());

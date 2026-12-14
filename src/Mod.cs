@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.16-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.17-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.16", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.17", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -40,6 +40,7 @@ namespace QuestShade
                 BetaOn = Beta; // before the saved camera mode is applied (beta-only modes)
                 Shadows.PlayersOn = _cfg.PlayerShadows && BetaOn;
                 if (_cfg._blurMigrated) { _cfg._blurMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Motion blur: off (new default, switch it on in Camera or Your view)"); }
+                if (_cfg._filmMigrated) { _cfg._filmMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Filming Timeline playback by itself: off (new default, switch it on in Camera)"); }
                 if (_cfg._audioMigrated) { _cfg._audioMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Game audio + mic in recordings: on (new default)"); }
                 Sharing.Init(_cfg);
                 PhotoSaver.ResolveFolder(_cfg.SaveFolder);
@@ -701,11 +702,11 @@ namespace QuestShade
         }
 
         // ---------- Timeline mod support (beta) ----------
-        private bool _tlFilming, _tlRec;
+        private bool _tlFilming, _tlRec, _tlOpened;
         internal string TimelineModStatus =>
             !TimelineLink.Installed ? "Timeline mod not installed" :
             _tlFilming ? (_cam.FollowCamera != null ? "Filming Timeline playback through its camera" : "Filming Timeline playback (no Timeline camera: QuestShade camera stays put)") :
-            TimelineLink.Recording ? "Timeline is recording" : "Timeline found: press Play in Timeline and QuestShade films it";
+            TimelineLink.Recording ? "Timeline is recording" : _cfg.TimelineFilm ? "Timeline found: press Play in Timeline and QuestShade films it" : "Timeline found";
 
         // ---------- Timeline (beta, needs the Timeline mod) ----------
         // QuestShade steps through Timeline's recording itself (set the time, pose the scene) instead of pressing Timeline's
@@ -840,10 +841,12 @@ namespace QuestShade
         {
             if (BetaOn) DirectorTick();
             // Only the Timeline mod's own, unpaused playback (Show people / the slider leave it paused; our preview and render step it ourselves).
-            bool play = BetaOn && _cfg.TimelineFilm && !_tlManual && TimelineLink.Installed && TimelineLink.Playing && !TimelineLink.Paused;
+            // Timeline also plays your earlier characters while you act out the next one: that is a take, not something to film.
+            bool play = BetaOn && _cfg.TimelineFilm && !_tlManual && TimelineLink.Installed && TimelineLink.Playing && !TimelineLink.Paused && !TimelineLink.Recording;
             if (play && !_tlFilming)
             {
                 _tlFilming = true;
+                _tlOpened = !_cam.Open;
                 if (!_cam.Open) _cam.Toggle(_cfg, _fx.BoundCamera);
                 _cam.FollowCamera = TimelineLink.PlaybackCamera();
                 if (_cfg.TimelineAutoRecord && !_cam.Recording && !Streaming) { ToggleRecording(); _tlRec = _cam.Recording; }
@@ -856,6 +859,9 @@ namespace QuestShade
                 _tlFilming = false;
                 _cam.FollowCamera = null;
                 if (_tlRec) { _tlRec = false; if (_cam.Recording && !Streaming) ToggleRecording(); }
+                // Put the camera away again if it only came out for this: an open camera costs fps.
+                if (_tlOpened && _cam.Open && !_cam.Held && !_cam.Recording && !Streaming) _cam.Close();
+                _tlOpened = false;
                 Log.Msg("Timeline support: playback ended");
             }
         }

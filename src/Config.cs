@@ -39,7 +39,7 @@ namespace QuestShade
         public bool NullbodyGlow = true; public Color NullbodyColor = new Color(0.72f, 0.32f, 1f, 1f);
         public bool SlowMoZoom = true;                   // cinematic auto zoom on the camera while slow-mo is on
         public float TimelineSeconds = 3f;               // seconds between camera timeline keyframes
-        public bool TimelineFilm = true, TimelineAutoRecord = true; // Timeline mod: follow its camera during playback, and record it
+        public bool TimelineFilm = false, TimelineAutoRecord = false; // Timeline mod: follow its camera during playback, and record it
         public float SlowFxFringe = 0.4f, SlowFxSaturation = -0.35f, SlowFxGrain = 0f, SlowFxVignette = 0.35f; // slow-mo effects (fade in and out)
         public bool DirectorPreview;
 #if QS_SHADOW_DEBUG
@@ -79,7 +79,7 @@ namespace QuestShade
         public float RecordSupersample = 1.5f;
         public bool RecordGameAudio = true, RecordMic = true;
         public float GameVolume = 1f, MicVolume = 1f;
-        internal bool _audioMigrated, _micMigrated, _blurMigrated;
+        internal bool _audioMigrated, _micMigrated, _blurMigrated, _filmMigrated;
         public int AudioBitrateKbps = 128;
         // Livestream: RTMP server + stream key from Twitch / YouTube / Kick.
         public string StreamServer = "rtmp://live.twitch.tv/app", StreamKey = "";
@@ -268,8 +268,10 @@ namespace QuestShade
             if (ColorUtility.TryParseHtmlString((ini.Str("Lighting", "NullbodyGlowColor", "#B852FF") ?? "").Trim(), out var nbc)) NullbodyColor = nbc;
             SlowMoZoom = ini.Bool("Camera", "SlowMoZoom", true);
             TimelineSeconds = Mathf.Clamp(ini.Float("Camera", "TimelineSeconds", 3f), 0.5f, 30f);
-            TimelineFilm = ini.Bool("Camera", "TimelineFilm", true);
-            TimelineAutoRecord = ini.Bool("Camera", "TimelineAutoRecord", true);
+            TimelineFilm = ini.Bool("Camera", "TimelineFilm", false);
+            TimelineAutoRecord = ini.Bool("Camera", "TimelineAutoRecord", false);
+            _filmMigrated = !ini.HasKey("Camera", "TimelineFilmDefaultOff"); // 2.0.17: off once for everyone, after that it stays how you set it
+            if (_filmMigrated) TimelineFilm = TimelineAutoRecord = false;
             SlowFxFringe = Mathf.Clamp01(ini.Float("Camera", "SlowFxFringe", 0.4f));
             SlowFxSaturation = Mathf.Clamp(ini.Float("Camera", "SlowFxSaturation", -0.35f), -1f, 1f);
             SlowFxGrain = Mathf.Clamp01(ini.Float("Camera", "SlowFxGrain", 0f));
@@ -689,7 +691,7 @@ namespace QuestShade
             SetKey("Stream", "ChatOnWrist", ChatOnWrist ? "true" : "false"); SetKey("Stream", "ChatWrist", ChatRightWrist ? "Right" : "Left"); SetKey("Stream", "ChatLines", ChatLines.ToString());
             SetKey("Camera", "TimelineSeconds", F(TimelineSeconds));
             SetKey("Camera", "TimelineFilm", TimelineFilm ? "true" : "false");
-            SetKey("Camera", "TimelineAutoRecord", TimelineAutoRecord ? "true" : "false");
+            SetKey("Camera", "TimelineAutoRecord", TimelineAutoRecord ? "true" : "false"); SetKey("Camera", "TimelineFilmDefaultOff", "true");
             SetKey("Camera", "SlowFxFringe", F(SlowFxFringe)); SetKey("Camera", "SlowFxSaturation", F(SlowFxSaturation));
             SetKey("Camera", "SlowFxGrain", F(SlowFxGrain)); SetKey("Camera", "SlowFxVignette", F(SlowFxVignette));
             SetKey("Lighting", "RealLights", RealLights ? "true" : "false");
