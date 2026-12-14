@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.12-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.13-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.12", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.13", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -80,7 +80,7 @@ namespace QuestShade
             if (_cam.Streaming) ParkStreamForLevel();
             else if (_cam.Recording) { var f = _cam.StopRecording(); if (f != null) Log.Msg("Recording stopped by level change: " + f); ResumeRecordingSoon(); }
             if (_recResumeAt > 0f) _recResumeAt = Time.unscaledTime + 3f;
-            if (_parked != null) { _parkedSince = Time.unscaledTime; _resumeAt = Time.unscaledTime + 3f; } // loading screen then the level: wait for the last one
+            if (_parked != null) { _parkedSince = Time.unscaledTime; _resumeAt = Time.unscaledTime + (_cfg.LoadingScreen && LoadingCard.InLoadingRoom(sceneName) ? 0.7f : 3f); } // in the loading room viewers get the loading screen. loading screen then the level: wait for the last one
             if (_boneLib) { try { BoneMenuUi.OutlineSelected(false); } catch { } }
             _cam.OnSceneLoaded();
             Flashlights.Reset();
@@ -201,6 +201,7 @@ namespace QuestShade
                 { long t0 = Prof.Now; _cam.LateTick(_cfg, head, Time.unscaledDeltaTime, _ctl.GripL, _ctl.GripR); Prof.Add("camera", t0); }
                 { long t0 = Prof.Now; StreamTick(); ResumeRecordingTick(head); Prof.Add("stream", t0); }
                 { long t0 = Prof.Now; TimelineTick(); Prof.Add("timeline+menus", t0); }
+                { long t0 = Prof.Now; LoadingCard.Tick(_cfg, _fx.BoundCamera, _cam.Open ? _cam.LensCamera : null, _cam.Streaming, _cam.LensHiddenLayer, _cam.LensOnlyLayer); Prof.Add("loading screen", t0); }
                 if (!_cam.Open)
                 {
                     _cam.PrewarmTick(_cfg, head);
@@ -449,6 +450,14 @@ namespace QuestShade
         internal void ToggleCamera()
         {
             if (_cam.Blocked && !_cam.Open) { Notify("Camera's off in Fusion lobbies (NoCameraInFusion in QuestShade.ini changes this)", 2f); return; }
+            // Closing the camera while you're live only puts it away: the stream keeps going from where it was.
+            if (Streaming)
+            {
+                if (_cam.Open) _cam.SetHidden(!_cam.Hidden);
+                _awayLive = _cam.Open ? _cam.Hidden : !_awayLive;
+                Notify(_awayLive ? "Camera put away. You're still LIVE" : "Camera back. Hold it and hold the trigger to end the stream", 2.5f);
+                return;
+            }
             _cam.Toggle(_cfg, _fx.BoundCamera);
             if (_cam.Open && _cfg.RecordMic) AudioCapture.AskMicPermission();
             Notify(_cam.Open ? $"Camera: {Pretty(_cam.Mode)}" : "Camera closed", 1f);
@@ -514,7 +523,7 @@ namespace QuestShade
                 if (!Streaming) return "Not streaming";
                 float t = Time.unscaledTime - _liveSince;
                 string clock = $"{(int)t / 60}:{(int)t % 60:00}";
-                if (_parked != null) return $"LIVE {clock}, changing level: viewers see a held picture until it loads";
+                if (_parked != null) return $"LIVE {clock}, changing level: viewers see the loading screen";
                 var s = _cam.Stream;
                 if (s.Live) return $"LIVE {clock}{(s.SecondsBehind > 1f ? $", {s.SecondsBehind:0}s behind (slow Wi-Fi)" : "")}";
                 return "Connecting: " + s.Status;
@@ -592,8 +601,10 @@ namespace QuestShade
             if (_cam.Open && _cam.StartRecording(_cfg, out _)) { _recResumeAt = -1f; _recStart = now; Log.Msg("Recording: carried on after the level change (new clip)"); Notify("Recording again (new clip)", 2f); }
         }
 
+        private bool _awayLive; // the camera was closed while live: hidden until the stream ends
         private void StreamTick()
         {
+            if (_awayLive && !Streaming) { _awayLive = false; _cam.SetHidden(false); if (_cam.Open && !_cam.Recording) _cam.Close(); }
             if (_parked != null)
             {
                 float now = Time.unscaledTime;
@@ -606,9 +617,10 @@ namespace QuestShade
                 {
                     if (!_cam.Open) _cam.Toggle(_cfg, _fx.BoundCamera);
                     if (!_cam.Open) return;
+                    if (_awayLive && !_cam.Hidden) _cam.SetHidden(true);
                     var p = _parked;
                     _parked = null;
-                    if (_cam.StartStreaming(_cfg, out var err, p)) { Log.Msg("Stream: back on after the level change"); Notify("Stream back on", 1.5f); }
+                    if (_cam.StartStreaming(_cfg, out var err, p)) { Log.Msg("Stream: back on after the level change"); if (!LoadingCard.Loading) Notify("Stream back on", 1.5f); }
                     else { _parked = p; Log.Msg("Stream: not ready to resume yet (" + (err ?? "camera not ready") + ")"); }
                 }
                 catch (Exception e) { Log.Warning("Stream resume failed, retrying: " + e.Message); }
@@ -624,7 +636,7 @@ namespace QuestShade
                 Notify("Stream stopped: " + why, 5f);
                 return;
             }
-            if (s.Live && !_wasLive) { _wasLive = true; _liveSince = Time.unscaledTime; _ctl.Buzz(_cfg, true, 0.8f, 0.15f); Notify("You're LIVE!", 2.5f); }
+            if (s.Live && !_wasLive) { _wasLive = true; _liveSince = Time.unscaledTime; _ctl.Buzz(_cfg, true, 0.8f, 0.15f); Notify("You're LIVE! (hold the trigger on the camera to end it)", 3f); }
         }
 
         // ---------- Camera timeline (beta) ----------
@@ -863,7 +875,7 @@ namespace QuestShade
 
         internal void ToggleRecording()
         {
-            if (Streaming) { Notify("You're streaming: stop it in Livestream", 2.5f); return; }
+            if (Streaming) { ToggleStreaming(); return; } // the same trigger hold that stops a recording ends the stream
             if (_cam.Recording)
             {
                 var file = _cam.StopRecording();
@@ -926,14 +938,14 @@ namespace QuestShade
             {
                 int n = Mathf.Clamp((int)((held - 0.15f) / (HoldToRecord - 0.15f) * 8f), 0, 8);
                 string bar = new string('\u25A0', n) + new string('\u25A1', 8 - n);
-                extra = $"<color=#ff5050>{(_cam.Recording ? "keep holding = STOP" : "keep holding = RECORD")} {bar}</color>";
+                extra = $"<color=#ff5050>{(Streaming ? "keep holding = END STREAM" : _cam.Recording ? "keep holding = STOP" : "keep holding = RECORD")} {bar}</color>";
                 if (n != _lastBar && n > 0) _ctl.Buzz(_cfg, hand == 1, 0.15f, 0.02f);
                 _lastBar = n;
             }
             if (down && !_trigFired && held >= HoldToRecord)
             {
                 _trigFired = true;
-                if (_cam.Recording && now - _recStart < MinClip) Notify("Recording just started - hold again to stop", 1.2f);
+                if (_cam.Recording && !Streaming && now - _recStart < MinClip) Notify("Recording just started - hold again to stop", 1.2f);
                 else ToggleRecording();
             }
             if (!down && _trigWas && !_trigFired) TakePhoto();
@@ -1011,17 +1023,17 @@ namespace QuestShade
             Notify(_cam.Hidden ? (_cam.Recording ? "Camera hidden (still recording)" : "Camera hidden") : "Camera visible", 1f);
         }
 
-        private string _chatYt, _chatTw;
+        private string _chatYt, _chatTw, _chatTt;
         private void TickChat()
         {
             try
             {
                 bool want = BetaOn && _cfg.ChatOnWrist;
-                string yt = want ? _cfg.ChatYouTube ?? "" : "", tw = want ? _cfg.ChatTwitch ?? "" : "";
-                if (yt != _chatYt || tw != _chatTw)
+                string yt = want ? _cfg.ChatYouTube ?? "" : "", tw = want ? _cfg.ChatTwitch ?? "" : "", tt = want ? _cfg.ChatTikTok ?? "" : "";
+                if (yt != _chatYt || tw != _chatTw || tt != _chatTt)
                 {
-                    _chatYt = yt; _chatTw = tw;
-                    if (yt.Length == 0 && tw.Length == 0) ChatReader.Stop(); else ChatReader.Restart(tw, yt);
+                    _chatYt = yt; _chatTw = tw; _chatTt = tt;
+                    if (yt.Length == 0 && tw.Length == 0 && tt.Length == 0) ChatReader.Stop(); else ChatReader.Restart(tw, yt, tt);
                 }
                 if (WristChat.Hand == null) { WristChat.Hand = BoneMenuUi.HandTransform; WristChat.HiddenLayer = () => _cam.LensHiddenLayer; WristChat.Stream = () => (Streaming, Streaming && _wasLive, Time.unscaledTime - _liveSince); }
                 WristChat.Tick(_cfg, _fx.BoundCamera, want);
@@ -1215,7 +1227,7 @@ namespace QuestShade
 
         internal void CameraToHand(int hand)
         {
-            if (!_cam.Open) ToggleCamera();
+            if (!_cam.Open || (_awayLive && _cam.Hidden)) ToggleCamera();
             if (!_cam.Open) return;
             // In your hand it should film from your hand.
             if (_cam.Mode != CamMode.Hand && _cam.Mode != CamMode.Selfie) SetCameraMode(CamMode.Hand);

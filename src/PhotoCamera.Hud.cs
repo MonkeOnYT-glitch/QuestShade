@@ -17,7 +17,7 @@ namespace QuestShade
 
         private void UpdateHud(Config cfg)
         {
-            var want = !Open || Hidden || Fx == null || !Fx.CanHud ? Overlay.Off : cfg.OverlayCamera >= Overlay.Bodycam ? cfg.OverlayCamera
+            var want = !Open || (Hidden && !Streaming) || Fx == null || !Fx.CanHud ? Overlay.Off : cfg.OverlayCamera >= Overlay.Bodycam ? cfg.OverlayCamera
                 : cfg.Timestamp == StampMode.PoliceBodycam && Mode == CamMode.PoliceCam ? Overlay.Bodycam : Overlay.Off;
             if (want == Overlay.Off) { _hud = want; if (_hudRT != null) { _hudRT.Release(); UnityEngine.Object.Destroy(_hudRT); _hudRT = null; } return; }
             bool bodycam = want == Overlay.Bodycam;

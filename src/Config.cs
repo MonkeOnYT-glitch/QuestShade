@@ -86,7 +86,8 @@ namespace QuestShade
         public int StreamWidth = 1280, StreamHeight = 720, StreamFps = 30, StreamBitrateKbps = 4500; // landscape size; Vertical swaps it (1080x1920 etc.)
         public bool StreamVertical; // 9:16 stream for TikTok Live / YouTube Shorts
         public bool CameraSeesMenu; // camera shows the BoneMenu / BONELAB menus (beta)
-        public bool ChatOnWrist = true, ChatRightWrist; public int ChatLines = 6; public string ChatYouTube = "", ChatTwitch = ""; // wrist chat (beta)
+        public bool LoadingScreen = true; // logo + map name between levels
+        public bool ChatOnWrist = true, ChatRightWrist; public int ChatLines = 6; public string ChatYouTube = "", ChatTwitch = "", ChatTikTok = ""; // wrist chat (beta)
         public bool BetaOverride; // [Beta] Enabled = true shows beta features without the test-builds updater
 
         // Everything the stream page sent: used right away and written to the ini so it's there next time.
@@ -107,6 +108,7 @@ namespace QuestShade
             ChatYouTube = G("chat.youtube"); ChatTwitch = G("chat.twitch").TrimStart('@');
             int slash = ChatTwitch.LastIndexOf('/'); if (slash >= 0) ChatTwitch = ChatTwitch.Substring(slash + 1);
             SetKey("Stream", "ChatYouTube", ChatYouTube); SetKey("Stream", "ChatTwitch", ChatTwitch);
+            ChatTikTok = G("chat.tiktok"); SetKey("Stream", "ChatTikTok", ChatTikTok);
             return null;
         }
 
@@ -240,6 +242,8 @@ namespace QuestShade
             ChatLines = Mathf.Clamp((int)ini.Float("Stream", "ChatLines", 6), 2, 12);
             ChatYouTube = (ini.Str("Stream", "ChatYouTube", "") ?? "").Trim();
             ChatTwitch = (ini.Str("Stream", "ChatTwitch", "") ?? "").Trim();
+            ChatTikTok = (ini.Str("Stream", "ChatTikTok", "") ?? "").Trim();
+            LoadingScreen = (ini.Str("General", "LoadingScreen", "true") ?? "true").Trim().ToLowerInvariant() != "false";
             var sb = (ini.Str("Stream", "Bitrate", "auto") ?? "auto").Trim();
             StreamBitrateKbps = int.TryParse(sb, out int skb) ? Mathf.Clamp(skb, 800, 8000) : sAuto;
             BetaOverride = ini.Bool("Beta", "Enabled", false);

@@ -12,8 +12,8 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.0.12</Version>
-    <Version Condition="'$(ShadowDebug)' == 'true'">2.0.12</Version>
+    <Version>2.0.13</Version>
+    <Version Condition="'$(ShadowDebug)' == 'true'">2.0.13</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -72,6 +72,7 @@
     <EmbeddedResource Include="Defaults\**\*" LogicalName="QuestShade.Defaults.%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="Ports\*.ini" LogicalName="QuestShade.Ports.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Luts\*.bin" LogicalName="QuestShade.Luts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\icon.png" LogicalName="QuestShade.Assets.icon.png" />
     <EmbeddedResource Include="Assets\watermark.bin" LogicalName="QuestShade.Assets.watermark.bin" />
   </ItemGroup>
 

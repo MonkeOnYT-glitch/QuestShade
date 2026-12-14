@@ -70,8 +70,10 @@ namespace QuestShade
         {
             int s = (int)st.seconds;
             string clock = !st.live ? "" : s >= 3600 ? $"{s / 3600}:{s / 60 % 60:00}:{s % 60:00}" : $"{s / 60}:{s % 60:00}";
-            string yt = ChatReader.YouTubeStatus, tw = ChatReader.TwitchStatus;
-            string site = yt != "off" && tw != "off" ? "YouTube + Twitch" : yt != "off" ? "YouTube" : tw != "off" ? "Twitch" : "";
+            string site = "";
+            if (ChatReader.YouTubeStatus != "off") site = "YouTube";
+            if (ChatReader.TwitchStatus != "off") site += (site.Length > 0 ? " + " : "") + "Twitch";
+            if (ChatReader.TikTokStatus != "off") site += (site.Length > 0 ? " + " : "") + "TikTok";
             string pill = st.live ? "LIVE" : st.on ? "STARTING" : "CHAT";
             string all = pill + clock + site;
             if (all == _shownHead) return;
@@ -90,10 +92,10 @@ namespace QuestShade
             var sb = new StringBuilder();
             if (_lines.Count == 0)
             {
-                string yt = ChatReader.YouTubeStatus, tw = ChatReader.TwitchStatus;
+                string yt = ChatReader.YouTubeStatus, tw = ChatReader.TwitchStatus, tt = ChatReader.TikTokStatus;
                 sb.Append("<color=#9aa0ad>");
-                if (yt == "off" && tw == "off") sb.Append("No chat set up yet.\nLivestream > Patch here asks for your channel.");
-                else sb.Append(Status(yt, "YouTube") ?? Status(tw, "Twitch") ?? "Chat is connected.\nNew messages show up here.");
+                if (yt == "off" && tw == "off" && tt == "off") sb.Append("No chat set up yet.\nLivestream > Patch here asks for your channel.");
+                else sb.Append(Status(yt, "YouTube") ?? Status(tw, "Twitch") ?? Status(tt, "TikTok") ?? "Chat is connected.\nNew messages show up here.");
                 return sb.Append("</color>").ToString();
             }
             for (int i = Math.Max(0, _lines.Count - Mathf.Clamp(cfg.ChatLines, 2, 12)); i < _lines.Count; i++)
@@ -174,7 +176,7 @@ namespace QuestShade
         private static void Stretch(RectTransform r, Vector2 min, Vector2 max) { r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = min; r.offsetMax = max; }
 
         // A white rounded square with soft edges; its corners stay the same size however far it's stretched.
-        private static Sprite Round()
+        internal static Sprite Round()
         {
             if (_round != null) return _round;
             const int n = 64; const float rad = 20f;

@@ -12,19 +12,20 @@ namespace QuestShade
 {
     // Live chat reader (beta) for the wrist chat. Read-only, no login:
     //  - Twitch: the anonymous chat connection (just the channel name).
+    //  - TikTok: see TikTokChat.cs (your @username).
     //  - YouTube: the live chat feed YouTube's own chat window uses (your channel handle, or a video link / ID).
     // Runs on background threads; messages are handed to the game through a queue.
     internal static class ChatReader
     {
         public struct Msg { public string Site, User, Text; public bool Paid; }
         public static readonly ConcurrentQueue<Msg> Incoming = new ConcurrentQueue<Msg>();
-        public static volatile string TwitchStatus = "off", YouTubeStatus = "off";
+        public static volatile string TwitchStatus = "off", YouTubeStatus = "off", TikTokStatus = "off";
 
         private static Thread _twitch, _youtube;
         private static volatile int _gen; // bumped to stop the running readers
         private static string _twitchChan, _ytTarget;
 
-        public static void Restart(string twitch, string youtube)
+        public static void Restart(string twitch, string youtube, string tiktok)
         {
             _gen++;
             _twitchChan = (twitch ?? "").Trim().TrimStart('#').ToLowerInvariant();
@@ -32,11 +33,18 @@ namespace QuestShade
             int g = _gen;
             TwitchStatus = _twitchChan.Length > 0 ? "connecting" : "off";
             YouTubeStatus = _ytTarget.Length > 0 ? "connecting" : "off";
+            string tt = (tiktok ?? "").Trim();
+            TikTokStatus = tt.Length > 0 ? "connecting" : "off";
+            if (tt.Length > 0) new Thread(() =>
+            {
+                try { TikTokChat.Loop(() => g == _gen, tt, Http, s => { if (g == _gen) TikTokStatus = s; }, (u, t, paid) => { if (g == _gen) Post("TikTok", u, t, paid); }); }
+                catch (Exception e) { if (g == _gen) TikTokStatus = "stopped"; Mod.Log.Warning("Chat: TikTok stopped: " + e.Message); }
+            }) { IsBackground = true, Name = "QuestShade TikTok chat" }.Start();
             if (_twitchChan.Length > 0) { _twitch = new Thread(() => TwitchLoop(g, _twitchChan)) { IsBackground = true, Name = "QuestShade Twitch chat" }; _twitch.Start(); }
             if (_ytTarget.Length > 0) { _youtube = new Thread(() => YouTubeLoop(g, _ytTarget)) { IsBackground = true, Name = "QuestShade YouTube chat" }; _youtube.Start(); }
         }
 
-        public static void Stop() { _gen++; TwitchStatus = YouTubeStatus = "off"; }
+        public static void Stop() { _gen++; TwitchStatus = YouTubeStatus = TikTokStatus = "off"; }
 
         private static void Post(string site, string user, string text, bool paid = false)
         {

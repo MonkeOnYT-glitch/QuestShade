@@ -104,7 +104,7 @@ namespace QuestShade
             _wristSide = _live.CreateFunction(Side(cfg), Color.white, () => { cfg.ChatRightWrist = !cfg.ChatRightWrist; cfg.SaveMenuSettings(); _wristSide.ElementName = Side(cfg); });
         }
         private static string Side(Config cfg) => "Chat is on your " + (cfg.ChatRightWrist ? "right" : "left") + " wrist";
-        private static string Chat() => (ChatReader.YouTubeStatus != "off" ? "\nYouTube chat: " + ChatReader.YouTubeStatus : "") + (ChatReader.TwitchStatus != "off" ? "\nTwitch chat: " + ChatReader.TwitchStatus : "");
+        private static string Chat() => (ChatReader.YouTubeStatus != "off" ? "\nYouTube chat: " + ChatReader.YouTubeStatus : "") + (ChatReader.TwitchStatus != "off" ? "\nTwitch chat: " + ChatReader.TwitchStatus : "") + (ChatReader.TikTokStatus != "off" ? "\nTikTok chat: " + ChatReader.TikTokStatus : "");
 
         // ---------- Presets ----------
         private static void PresetsPage(Page root, Mod mod, Config cfg)

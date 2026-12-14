@@ -430,8 +430,8 @@ namespace QuestShade
         }
 
         private bool _micPrimed; private float _hpX, _hpY, _hp2X, _hp2Y, _lp, _gEnv, _gGain; private int _gHold;
-        private const float GateOpen = 0.05f; // level (after boost) the voice must pass to open the gate
-        private const float MicBoost = 5.5f; // the Quest mic is very quiet raw; Soft() keeps loud peaks from clipping
+        private const float GateOpen = 0.032f; // level (after boost) the voice must pass to open the gate
+        private const float MicBoost = 3.5f; // the Quest mic is very quiet raw; Soft() keeps loud peaks from clipping
 
         private static float Soft(float x)
         {

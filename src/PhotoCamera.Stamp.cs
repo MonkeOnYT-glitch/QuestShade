@@ -40,7 +40,7 @@ namespace QuestShade
                 if ((_cam.cullingMask & ob) == 0) _cam.cullingMask |= ob;
             }
             UpdateHud(cfg);
-            _stampOn = _hud == Overlay.Off && Open && !Hidden && Fx != null && Fx.CanStamp && (cfg.Timestamp == StampMode.AllModes || (cfg.Timestamp == StampMode.PoliceBodycam && Mode == CamMode.PoliceCam));
+            _stampOn = _hud == Overlay.Off && Open && (!Hidden || Streaming) && Fx != null && Fx.CanStamp && (cfg.Timestamp == StampMode.AllModes || (cfg.Timestamp == StampMode.PoliceBodycam && Mode == CamMode.PoliceCam));
             if (!_stampOn || Time.unscaledTime < _stampNext) return;
             _stampNext = Time.unscaledTime + 0.2f;
             string t = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + (Mode == CamMode.PoliceCam ? "\nQS BODY CAM X1" : "");
