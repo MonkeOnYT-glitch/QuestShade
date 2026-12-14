@@ -13,11 +13,11 @@ namespace QuestShade
     // Level meshes are merged by Unity (static batching), so copies can't be made of them: the renderers themselves are drawn.
     internal static class WallShadows
     {
-        private const float Range = 10f, Depth = 60f, Walk = 2f, Refresh = 10f;
+        private const float Range = 18f, Depth = 120f, Walk = 3f, Refresh = 10f;
         public static ShadowRes Quality = ShadowRes.High; private static int Res = 2048; // the level is only drawn again when you walk, so fps doesn't change its size
         private const int MaxDraws = 400, PerFrame = 60;
 
-        private struct Item { public Renderer R; public Vector3 C, E; public int Subs; public uint Solid; public float D; public Material[] Cut; }
+        private struct Item { public Renderer R; public Vector3 C, E; public int Subs; public uint Solid; public bool Sun; public float D; public Material[] Cut; }
         private static readonly List<Item> _items = new List<Item>(), _draw = new List<Item>();
         private static Il2CppArrayBase<MeshRenderer> _found;
         private static int _next, _scenes = -1, _static = -2;
@@ -37,7 +37,7 @@ namespace QuestShade
 
         public static void OnLevel()
         {
-            _flOn = 0; _flDraw.Clear();
+            _flOn = 0; _flDraw.Clear(); _sunItems = 0;
             _items.Clear(); _draw.Clear(); _found = null; _next = 0; _ready = false; _logged = false; _scenes = -1;
             _findAt = Time.unscaledTime + 3f; _job = null;
             Shader.SetGlobalVector(OriginId, Vector4.zero);
@@ -75,7 +75,7 @@ namespace QuestShade
             // Things that appeared after the level loaded, once you are somewhere else.
             else if (_found == null && _findAt < 0f && now - _foundT > 20f && (head - _foundAt).sqrMagnitude > 625f) _findAt = now;
             if (_found != null) Sort();
-            if (_items.Count == 0 || !sun) { _job = null; Off(); return; }
+            if (_sunItems == 0 || !sun) { _job = null; Off(); return; }
 
             // Indoors the sun would be blocked by the ceiling and the whole room would go dark (its baked light is dark enough already),
             // so only what is below the ceiling over your head casts.
@@ -99,12 +99,16 @@ namespace QuestShade
         }
 
         // Looks at a few renderers per frame: a level has thousands.
+        private static bool _painted; private static int _sunItems;
         private static readonly List<Item> _fresh = new List<Item>();
         private static void Sort()
         {
             int end = Mathf.Min(_next + PerFrame, _found.Length);
             if (_static == -2) _static = LayerMask.NameToLayer("Static");
             int pl = 0; try { pl = Shadows.PlayerLayers != null ? Shadows.PlayerLayers() & ~1 : 0; } catch { }
+            // A level with its light painted in has the shadows of its walls in there already. A second one from here never matched those and
+            // ended somewhere on the ground, at a line that walked along with you. Only small things that were left out of it still cast.
+            if (_next == 0) { _painted = false; try { var lm = LightmapSettings.lightmaps; _painted = lm != null && lm.Length > 0; } catch { } }
             for (; _next < end; _next++)
             {
                 try
@@ -129,13 +133,15 @@ namespace QuestShade
                         n++;
                     }
                     if (solid == 0 && cut == null) continue; // glass, light shafts, decals
-                    _fresh.Add(new Item { R = r, C = b.center, E = e, Subs = n, Solid = solid, Cut = cut });
+                    _fresh.Add(new Item { R = r, C = b.center, E = e, Subs = n, Solid = solid, Cut = cut, Sun = !_painted || ((r.lightmapIndex < 0 || r.lightmapIndex >= 0xFFFE) && e.x < 3f && e.y < 4f && e.z < 3f) });
                 }
                 catch { }
             }
             if (_next < _found.Length) return;
             int total = _found.Length; _found = null;
-            _items.Clear(); _items.AddRange(_fresh); _fresh.Clear(); _dirty = true; Lamps.WallsOld = true;
+            _items.Clear(); _items.AddRange(_fresh); _sunItems = 0; foreach (var it in _items) if (it.Sun) _sunItems++;
+            Mod.Log.Msg($"Wall shadows: {_items.Count} walls / fixed objects, {_sunItems} cast from the sun{(_painted ? " (this level has the rest painted in)" : "")}");
+             _fresh.Clear(); _dirty = true; Lamps.WallsOld = true;
             if (!_logged) { _logged = true; Mod.Log.Msg($"Wall shadows: {_items.Count} fixed level objects can cast ({total} looked at)"); }
         }
 
@@ -256,7 +262,7 @@ namespace QuestShade
             for (int i = 0; i < _items.Count; i++)
             {
                 var it = _items[i]; var e = it.E;
-                if (it.C.y - e.y > clip) continue;
+                if (!it.Sun || it.C.y - e.y > clip) continue;
                 float vx = it.C.x - origin.x, vy = it.C.y - origin.y, vz = it.C.z - origin.z;
                 if (Abs(vx * right.x + vy * right.y + vz * right.z) > Range + Abs(right.x) * e.x + Abs(right.y) * e.y + Abs(right.z) * e.z) continue;
                 if (Abs(vx * up.x + vy * up.y + vz * up.z) > Range + Abs(up.x) * e.x + Abs(up.y) * e.y + Abs(up.z) * e.z) continue;

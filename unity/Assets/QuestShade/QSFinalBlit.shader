@@ -188,23 +188,24 @@ Shader "Hidden/QuestShade/FinalBlit"
 
             // 1 = lit, 0 = shadowed, with bilinear blending between the 4 nearest shadow-map texels.
             // Read one by one, never with GATHER: on the headset that gave only rows of dots instead of a shadow (fine on PC).
-            half QSPcf(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float t)
+            half QSPcf(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float2 t)
             {
                 float2 p = uv / t - 0.5, f = frac(p);
                 float2 b = (floor(p) + 0.5) * t;
                 half a0 = SAMPLE_TEXTURE2D_LOD(tex, smp, b, 0).r >= d ? 1 : 0;
-                half a1 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(t, 0), 0).r >= d ? 1 : 0;
-                half a2 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(0, t), 0).r >= d ? 1 : 0;
-                half a3 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(t, t), 0).r >= d ? 1 : 0;
+                half a1 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(t.x, 0), 0).r >= d ? 1 : 0;
+                half a2 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(0, t.y), 0).r >= d ? 1 : 0;
+                half a3 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + t, 0).r >= d ? 1 : 0;
                 return lerp(lerp(a0, a1, f.x), lerp(a2, a3, f.x), f.y);
             }
 
-            // Soft edges: 16 plain reads (never GATHER, see above) on a grid three texels wide, blended with a smooth bump, so the edge fades
+            // Soft edges: 16 plain reads (never GATHER, see above) on a grid k texels wide (at least three), blended with a smooth bump, so the edge fades
             // over about 7 cm with no steps or rings. slope: how the surface's own depth changes across the map, so it doesn't shade itself.
             float _QS_Soft;
-            half QSSoft(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float t, float2 slope)
+            float QSSoftK(float texel) { return max(3, round(0.023 / texel)); } // the same width in the world, however fine the map is
+            half QSSoft(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float2 t, float2 slope, float k)
             {
-                float g = t * 3;
+                float2 g = t * k; float off = fmod(k, 2) > 0.5 ? 0.5 : 0.5 + 0.5 / k; // always the middle of a texel
                 float2 p = uv / g - 0.5, b = floor(p), f = p - b, i = 1 - f;
                 float4 wx = float4(i.x * i.x * i.x, 4 + f.x * f.x * (3 * f.x - 6), 4 + i.x * i.x * (3 * i.x - 6), f.x * f.x * f.x);
                 float4 wy = float4(i.y * i.y * i.y, 4 + f.y * f.y * (3 * f.y - 6), 4 + i.y * i.y * (3 * i.y - 6), f.y * f.y * f.y);
@@ -212,7 +213,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 UNITY_UNROLL for (int n = 0; n < 16; n++)
                 {
                     int x = n & 3, y = n >> 2;
-                    float2 c = (b + float2(x, y) - 0.5) * g; // the middle of a texel
+                    float2 c = (b + float2(x, y) - off) * g;
                     float r = SAMPLE_TEXTURE2D_LOD(tex, smp, c, 0).r;
                     lit += r >= d + dot(slope, c - uv) ? wx[x] * wy[y] : 0;
                 }
@@ -220,18 +221,18 @@ Shader "Hidden/QuestShade/FinalBlit"
             }
             #if defined(QS_LITE_SOFT)
                 #define QS_SOFTK 1
-                #define QS_EDGE(tex, uv, d, t, slope) QSSoft(TEXTURE2D_ARGS(tex, sampler##tex), uv, d, t, slope)
+                #define QS_EDGE(tex, uv, d, t, slope, k) QSSoft(TEXTURE2D_ARGS(tex, sampler##tex), uv, d, t, slope, k)
             #elif QS_FULL
                 #define QS_SOFTK _QS_Soft
-                #define QS_EDGE(tex, uv, d, t, slope) QSEither(TEXTURE2D_ARGS(tex, sampler##tex), uv, d, t, slope)
-                half QSEither(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float t, float2 slope)
+                #define QS_EDGE(tex, uv, d, t, slope, k) QSEither(TEXTURE2D_ARGS(tex, sampler##tex), uv, d, t, slope, k)
+                half QSEither(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float2 t, float2 slope, float k)
                 {
-                    UNITY_BRANCH if (_QS_Soft > 0.5) return QSSoft(TEXTURE2D_ARGS(tex, smp), uv, d, t, slope);
+                    UNITY_BRANCH if (_QS_Soft > 0.5) return QSSoft(TEXTURE2D_ARGS(tex, smp), uv, d, t, slope, k);
                     return QSPcf(TEXTURE2D_ARGS(tex, smp), uv, d, t);
                 }
             #else
                 #define QS_SOFTK 0
-                #define QS_EDGE(tex, uv, d, t, slope) QSPcf(TEXTURE2D_ARGS(tex, sampler##tex), uv, d, t)
+                #define QS_EDGE(tex, uv, d, t, slope, k) QSPcf(TEXTURE2D_ARGS(tex, sampler##tex), uv, d, t)
             #endif
             float2 QSTilt(float4x4 m, float3 nrm, float ndl)
             {
@@ -242,7 +243,8 @@ Shader "Hidden/QuestShade/FinalBlit"
             // A surface the light only grazes gets further away a lot within one map texel: allow for that, or it draws lines on itself.
             float QSSlope(float ndl) { return min(sqrt(saturate(1 - ndl * ndl)) / max(ndl, 0.05), 4) * 1.5; }
 
-            float4 _QS_SMParams; // x: world size of one shadow-map texel (m)
+            float4 _QS_SMParams; // x: world size of one shadow-map texel (m), far half
+            float4 _QS_SMNear;   // the close-up half, around you: xy: its middle in the far one, z: how much closer, w: world size of one texel (m)
 
             // Sun: world-space map along the light direction.
             half QSSunShadow(float3 w, float3 nrm, float vd)
@@ -256,16 +258,21 @@ Shader "Hidden/QuestShade/FinalBlit"
                 // Close to your eyes (your own body, held items) a shadow-map texel covers many screen pixels and the body copy
                 // shadows the body: push further off the surface and blur wider there, so it looks smooth instead of pixely.
                 float close = lerp(3.0, 1.0, saturate((vd - 0.4) / 1.6));
-                w += nrm * (_QS_SMParams.x * 1.5 * close);
-                float2 suv = mul(_QS_SM, float4(w, 1)).xy;
+                // Two halves side by side: a close-up one around you, where your own shadow always falls, and one for everything else.
+                float2 suv = mul(_QS_SM, float4(w, 1)).xy, nuv = (suv - _QS_SMNear.xy) * _QS_SMNear.z;
+                bool nearby = max(abs(nuv.x), abs(nuv.y)) < 0.48;
+                float zoom = nearby ? _QS_SMNear.z : 1, texel = nearby ? _QS_SMNear.w : _QS_SMParams.x;
+                float push = max(texel * 1.5, 0.006 + 0.006 * QS_SOFTK) * close;
+                suv = (nearby ? nuv + 0.5 : suv) + float2(dot(_QS_SM[0].xyz, nrm), dot(_QS_SM[1].xyz, nrm)) * (push * zoom);
                 float2 edge = min(suv, 1 - suv);
                 if (edge.x <= 0 || edge.y <= 0) return 1;
-                float d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz) - _QS_SMOpts.z * close - _QS_SMParams.x * QSSlope(ndl);
-                float t = _QS_SMDir.w;
+                float d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz) + push * dot(nrm, _QS_SMDir.xyz) - _QS_SMOpts.z * close - texel * QSSlope(ndl);
+                float2 t = float2(_QS_SMDir.w * 0.5, _QS_SMDir.w);
+                suv.x = suv.x * 0.5 + (nearby ? 0 : 0.5);
                 // One bilinear-filtered comparison (4 texels): a crisp edge one shadow-map texel wide. The old "4 quick samples,
                 // then blur near edges" left a sharp edge with a second, lighter ring around it; this is sharper and 4x cheaper.
-                half lit = QS_EDGE(_QS_SMTex, suv, d, t, QSTilt(_QS_SM, nrm, ndl));
-                half shade = (1 - lit) * face * saturate(min(edge.x, edge.y) * 10); // fade out near the edge of the map
+                half lit = QS_EDGE(_QS_SMTex, suv, d, t, QSTilt(_QS_SM, nrm, ndl) * float2(2, 1) / zoom, QSSoftK(texel));
+                half shade = (1 - lit) * face * (nearby ? 1 : saturate(min(edge.x, edge.y) * 10)); // fade out near the edge of the map
                 return 1 - shade * _QS_SMOrigin.w;
             }
 
@@ -285,10 +292,10 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float2 edge = min(uv, 1 - uv);
                 if (edge.x <= 0 || edge.y <= 0) return 1;
                 float d = dot(w - _QS_SWOrigin.xyz, _QS_SWDir.xyz) - 0.03 - _QS_SWParams.x * QSSlope(ndl), t = _QS_SWDir.w;
-                half lit = QS_EDGE(_QS_SWTex, uv, d, t, QSTilt(_QS_SW, nrm, ndl));
+                half lit = QS_EDGE(_QS_SWTex, uv, d, t, QSTilt(_QS_SW, nrm, ndl), QSSoftK(_QS_SWParams.x));
                 // Levels already have many of these shadows painted into their light: don't darken what is dark already.
                 half room = smoothstep(0.004, 0.05, dot(c, half3(0.3, 0.6, 0.1))); // (a wide range turned dark, rough floors into static)
-                return 1 - (1 - lit) * face * room * saturate(min(edge.x, edge.y) * 8) * _QS_SWOrigin.w;
+                return 1 - (1 - lit) * face * room * smoothstep(0, 0.35, min(edge.x, edge.y)) * _QS_SWOrigin.w;
             }
 
             // Flashlight: a perspective map from the held flashlight, storing distance from the light.
@@ -323,7 +330,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float d = length(wo - _QS_FLPos.xyz) - _QS_FLParams.w;
                 float t = _QS_FLParams.y;
                 // One bilinear-filtered comparison: crisp edges, no ring, cheap.
-                half lit = QS_EDGE(_QS_FLTex, fuv, d - 0.008 * dist * QS_SOFTK, t, 0);
+                half lit = QS_EDGE(_QS_FLTex, fuv, d - 0.008 * dist * QS_SOFTK, t, 0, 3);
                 // Smooth falloffs: soft beam edge and a light-like fade with distance (bright close, long gentle tail),
                 // instead of straight lines that left bright bands and dark patches.
                 half cone = smoothstep(_QS_FLDir.w, _QS_FLParams.z, cosA);

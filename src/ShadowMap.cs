@@ -43,7 +43,7 @@ namespace QuestShade
             }
         }
 
-        public static int Size(ShadowRes q) => q == ShadowRes.Low ? 1024 : q == ShadowRes.Medium ? 2048 : q == ShadowRes.High ? 3072 : 4096;
+        public static int Size(ShadowRes q) => q == ShadowRes.Low ? 1024 : q == ShadowRes.Medium ? 1536 : q == ShadowRes.High ? 2048 : 3072;
         public static bool Available => ShaderPack.ShadowCaster != null && Layer >= 0;
 
         public static void Off()
@@ -60,7 +60,7 @@ namespace QuestShade
             int L = Layer;
             if (L < 0 || head == null) { Off(); return; }
             int res = Size(cfg.ShadowQuality);
-            if (Perf.Level >= 1) res = Mathf.Min(res, 1024); else if (Perf.Light) res = Mathf.Min(res, 2048);
+            if (Perf.Level >= 1) res = Mathf.Min(res, 1024); else if (Perf.Light) res = Mathf.Min(res, 1536);
             // 8 m around a point in front of you: shadows up to 12 m ahead (it was 6, so anyone further away had none), little behind your back.
             float range = Mathf.Clamp(Mathf.Max(cfg.ShadowMapRange, 8f), 3f, 20f), depth = range * 4f;
             Ensure(res);
@@ -99,14 +99,20 @@ namespace QuestShade
             // Distances are counted from your head, not from the far end of the map: the map holds small numbers very exactly and big
             // ones only roughly (steps of 1 to 3 cm), and those steps are what drew lines over bodies and floors.
             _originXYZ = center;
+            // The close-up half: your body and your shadow are always at the same place in it, so it only has to be as big as you are.
+            float ntexel = 2f * NearRange / res; Vector3 nc = head.transform.position + Vector3.ClampMagnitude(ahead, 1f) * 0.4f + Vector3.down * 0.5f;
+            _nearAt = right * (Mathf.Round(Vector3.Dot(nc, right) / ntexel) * ntexel) + up * (Mathf.Round(Vector3.Dot(nc, up) / ntexel) * ntexel) + dir * cz;
+            _zoom = range / NearRange;
             _on = true; _drawn = false;
             if (!_logged)
             {
                 _logged = true;
-                Mod.Log.Msg($"Shadow map on: {res}x{res}, {range * 2f:0} m across, layer {L}, {(cfg.ShadowMapCpuMatrices ? "CPU" : "built-in")} eye matrices{(cfg.ShadowMapFlipY ? ", flipped" : "")}");
+                Mod.Log.Msg($"Shadow map on: {res}x{res}, {range * 2f:0} m across and {NearRange * 2f:0.#} m close up, layer {L}, {(cfg.ShadowMapCpuMatrices ? "CPU" : "built-in")} eye matrices{(cfg.ShadowMapFlipY ? ", flipped" : "")}");
             }
         }
 
+        private const float NearRange = 2.2f; private static Vector3 _nearAt; private static float _zoom = 1f;
+        private static readonly int ZoomId = Shader.PropertyToID("_QS_SMZoom"), NearId = Shader.PropertyToID("_QS_SMNear"), ZoomAtId = Shader.PropertyToID("_QS_SMZoomAt");
         private static Matrix4x4 _view, _proj; private static Vector3 _dir; private static float _texel, _res1, _listAt; private static int _listVer = -1; private static RenderTexture _listRt; private static Transform _listSkip;
         private static readonly int SoftId = Shader.PropertyToID("_QS_Soft");
         private static CommandBuffer _cb, _flCb; private static bool _drawWarned;
@@ -124,20 +130,39 @@ namespace QuestShade
             {
                 // The list follows moving things by itself; it is only written again when something was added, removed or switched off.
                 float now = Time.unscaledTime;
-                if (_listVer != Shadows.CastVersion || now >= _listAt || _listRt != _rt || _listSkip != Lamps.Skip) { _listVer = Shadows.CastVersion; _listAt = now + 0.25f; _listRt = _rt; _listSkip = Lamps.Skip; Record(ref _cb, _rt); if (_flRt != null) Record(ref _flCb, _flRt, _listSkip); }
+                if (_listVer != Shadows.CastVersion || now >= _listAt || _listRt != _rt || _listSkip != Lamps.Skip) { _listVer = Shadows.CastVersion; _listAt = now + 0.25f; _listRt = _rt; _listSkip = Lamps.Skip; RecordSun(); if (_flRt != null) Record(ref _flCb, _flRt, _listSkip); }
                 RenderFlash(_cfg);
                 if (_dark <= 0.001f) { Prof.Add("(drawing shadow maps)", t0); return; } // a lamp has taken over from the sun
                 Shader.SetGlobalFloat(ModeId, 0f);
-                Shader.SetGlobalMatrix(VPId, GL.GetGPUProjectionMatrix(_proj, true) * _view);
+                var vp = GL.GetGPUProjectionMatrix(_proj, true) * _view; var uv = ScaleBias * _proj * _view;
+                Shader.SetGlobalMatrix(VPId, vp);
+                Vector3 nz = vp.MultiplyPoint3x4(_nearAt), nu = uv.MultiplyPoint3x4(_nearAt);
+                Shader.SetGlobalVector(ZoomAtId, new Vector4(nz.x, nz.y, _zoom, 0f));
+                Shader.SetGlobalVector(NearId, new Vector4(nu.x, nu.y, _zoom, _texel / _zoom));
                 Shader.SetGlobalVector(DirId, new Vector4(_dir.x, _dir.y, _dir.z, _res1));
                 Shader.SetGlobalVector(OriginId, new Vector4(_originXYZ.x, _originXYZ.y, _originXYZ.z, _dark));
                 Graphics.ExecuteCommandBuffer(_cb);
-                Shader.SetGlobalMatrix(SMId, ScaleBias * _proj * _view);
+                Shader.SetGlobalMatrix(SMId, uv);
                 Shader.SetGlobalTexture(SMTexId, _rt);
                 Shader.SetGlobalVector(ParamsId, new Vector4(_texel, 0f, 0f, 0f));
             }
             catch (Exception e) { if (!_drawWarned) { _drawWarned = true; Mod.Log.Warning("Shadow map: " + e); } }
             Prof.Add("(drawing shadow maps)", t0);
+        }
+
+        private static void RecordSun()
+        {
+            var cb = _cb ??= new CommandBuffer { name = "QuestShade shadow map" };
+            cb.Clear();
+            cb.SetRenderTarget(new RenderTargetIdentifier(_rt), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
+            cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
+            cb.SetViewport(new Rect(0f, 0f, _res, _res)); cb.EnableScissorRect(new Rect(0f, 0f, _res, _res));
+            cb.SetGlobalFloat(ZoomId, 1f);
+            Shadows.DrawCasts(cb, true, _nearAt, _dir, NearRange);
+            cb.SetViewport(new Rect(_res, 0f, _res, _res)); cb.EnableScissorRect(new Rect(_res, 0f, _res, _res));
+            cb.SetGlobalFloat(ZoomId, 0f);
+            Shadows.DrawCasts(cb, false, _nearAt, _dir, NearRange);
+            cb.DisableScissorRect();
         }
 
         private static void Record(ref CommandBuffer cb, RenderTexture rt, Transform skip = null)
@@ -278,7 +303,7 @@ namespace QuestShade
             if (_rt == null)
             {
                 var fmt = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RHalf) ? RenderTextureFormat.RHalf : RenderTextureFormat.RFloat;
-                _rt = new RenderTexture(res, res, 16, fmt, RenderTextureReadWrite.Linear)
+                _rt = new RenderTexture(res * 2, res, 16, fmt, RenderTextureReadWrite.Linear)
                 { name = "QuestShade_ShadowMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
                 _rt.Create();
                 _res = res;

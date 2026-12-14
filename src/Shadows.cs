@@ -366,6 +366,20 @@ namespace QuestShade
             Let(_bodyCasts); _avatarId = 0; ClearOthers(); _nextOthers = 0f;
         }
 
+        // Only what can throw a shadow into this square of the sun's map. The list is kept for a quarter of a second, so with some room to move.
+        private static bool _pick, _pickNear; private static Vector3 _pickAt, _pickDir; private static float _pickR;
+        public static void DrawCasts(CommandBuffer cb, bool near, Vector3 at, Vector3 dir, float range)
+        {
+            _pick = true; _pickNear = near; _pickAt = at; _pickDir = dir; _pickR = range;
+            try { DrawCasts(cb); } finally { _pick = false; }
+        }
+        private static bool Wanted(Renderer r)
+        {
+            var b = r.bounds; Vector3 v = b.center - _pickAt; float size = b.extents.magnitude;
+            float off = (v - _pickDir * Vector3.Dot(v, _pickDir)).magnitude;
+            return _pickNear ? off - size < _pickR * 1.42f + 0.6f : off + size > _pickR * 0.96f - 0.6f;
+        }
+
         public static void DrawCasts(CommandBuffer cb, Transform skip = null)
         {
             // Your body counts even while a camera has your head or body hidden: that is only for that camera's picture.
@@ -376,7 +390,7 @@ namespace QuestShade
         {
             foreach (var c in list)
             {
-                if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy) continue;
+                if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy || (_pick && !Wanted(c.R))) continue;
                 for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, 0);
             }
         }
@@ -730,7 +744,7 @@ namespace QuestShade
                     if (mesh == null) continue;
                     var ext = mr.bounds.extents;
                     float most = Math.Max(ext.x, Math.Max(ext.y, ext.z));
-                    if (Math.Min(ext.x, Math.Min(ext.y, ext.z)) < 0.0015f || most > (_mapMode ? 20f : 6f)) continue;
+                    if (Math.Min(ext.x, Math.Min(ext.y, ext.z)) < 0.0015f || most > (_mapMode ? 8f : 6f)) continue;
                     if (big && (most < 0.25f || grp.Meshes >= 40)) continue; // a car or machine made of hundreds of bits: its large parts
                     int subs = mesh.subMeshCount;
                     if (!ReadSolid(mr, subs, _mapMode, 2900)) continue;
@@ -988,7 +1002,7 @@ namespace QuestShade
             }
 
             Lamps.Tick(cfg, head.transform.position, _sun != null && _sun.isActiveAndEnabled ? _sun.intensity : 0f, Flashlights.AnyOn);
-            if (cfg.WallShadows || cfg.LampLight || (cfg.FlashlightShadows && cfg.FlashlightWorldShadows)) WallShadows.Tick(head.transform.position, _dir, cfg.WallShadows && Lamps.K < 0.99f); else WallShadows.Off();
+            if (cfg.WallShadows || cfg.LampLight || (cfg.FlashlightShadows && cfg.FlashlightWorldShadows)) WallShadows.Tick(head.transform.position, _dir, cfg.WallShadows && Lamps.K < 0.99f && _sun != null && _sun.isActiveAndEnabled && _sun.intensity > 0.05f); else WallShadows.Off();
             ShadowMap.Update(cfg, head, Lens, _dir, Mathf.Clamp01(cfg.ShadowDarkness) * 0.8f * (1f - Lamps.K));
             if (!_mapLogged) { _mapLogged = true; Mod.Log.Msg($"Shadows: shadow map casters: {_bodyCasts.Count} body, {_heldCasts.Count} held parts, {_groups.Count} NPCs/props"); }
         }
