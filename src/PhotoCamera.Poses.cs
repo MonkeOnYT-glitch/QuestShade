@@ -62,6 +62,11 @@ namespace QuestShade
         }
         private float SmoothK(Config cfg, float dt) => _hasLensPose && cfg.Smoothing > 0f ? 1f - Mathf.Pow(cfg.Smoothing, dt * 10f) : 1f;
 
+        // Cameras worn on the head sit right next to it. Their place follows your head exactly, so if the aim turned any slower the lens
+        // would look across your own head in a fast turn. Small shakes are still smoothed, but the aim never falls further behind than this.
+        private bool OnHead => Mode == CamMode.FirstPerson || Mode == CamMode.Helmet || Mode == CamMode.HelmetView;
+        private static Quaternion KeepUp(Quaternion smooth, Quaternion real, float degrees) => Quaternion.RotateTowards(real, smooth, degrees);
+
         private void UpdatePoses(Config cfg, Camera head, float dt)
         {
             var ht = head.transform;
@@ -182,6 +187,7 @@ namespace QuestShade
             bool bodyLocked = BodyMode || Mode == CamMode.Gun;
             _lensPos = _hasLensPose && !bodyLocked ? Vector3.Lerp(_lensPos, lp, lk) : lp;
             _lensRot = _hasLensPose ? Quaternion.Slerp(_lensRot, lr, lk) : lr;
+            if (OnHead) _lensRot = KeepUp(_lensRot, lr, 2f);
             _hasLensPose = true;
             float pathFov = 0f;
             _zoomNow = Mathf.Max(0.1f, _slowZoom); // the slow-mo zoom from last frame (kept out of recorded moves and shots)

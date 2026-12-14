@@ -190,6 +190,7 @@ namespace QuestShade
             float off = Quaternion.Angle(_steadyRot, lr);
             float rate = Mathf.Lerp(30f, 3f, s) + off * 0.35f;
             _steadyRot = Quaternion.Slerp(_steadyRot, lr, 1f - Mathf.Exp(-dt * rate));
+            if (OnHead) _steadyRot = KeepUp(_steadyRot, lr, 3f);
             _steadyY = Mathf.Lerp(_steadyY, lp.y, 1f - Mathf.Exp(-dt * Mathf.Lerp(40f, 8f, s)));
             lr = _steadyRot;
             lp.y = Mathf.Clamp(_steadyY, lp.y - 0.06f * s, lp.y + 0.06f * s);

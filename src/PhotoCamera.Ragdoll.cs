@@ -19,7 +19,7 @@ namespace QuestShade
         private void RagdollLock(Transform hmd, float dt, ref Vector3 lp, ref Quaternion lr)
         {
             if (!BodyMode || BodyBone == null || _following || hmd == null) { _boneLocked = false; _haveRel = false; return; }
-            bool headMode = Mode == CamMode.FirstPerson || Mode == CamMode.Helmet || Mode == CamMode.HelmetView;
+            bool headMode = OnHead;
             Transform bone = null, head = null;
             try { bone = BodyBone(headMode); head = headMode ? bone : BodyBone(true); } catch { }
             if (bone == null || head == null) { _boneLocked = false; return; }
