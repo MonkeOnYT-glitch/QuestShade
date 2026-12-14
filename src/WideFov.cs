@@ -3,7 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Il2CppInterop.Runtime;
-using MelonLoader.NativeUtils;
+using Il2CppInterop.Runtime.Runtime;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -11,20 +11,21 @@ using UnityEngine.Rendering.Universal;
 namespace QuestShade
 {
     // Headset field of view above normal. The headset only ever asks for its own fixed angle (Unity's XRDevice.fovZoomFactor can't go wider),
-    // so both eyes' matrices are changed inside the render pipeline: it has them ready when it says "this camera is about to draw", and draws
-    // with whatever is in there. The "skip what's off screen" planes are moved out to match. That needs no hook in the game's code
-    // (2.0.6 to 2.0.9 used hooks, and the view never changed). After drawing it is checked: if the game had put its own view back in between,
-    // the one step where the view goes to the graphics chip is hooked instead.
+    // so both eyes' matrices are changed inside the render pipeline. The order in there, every frame:
+    //   "this camera is about to draw" -> XRSystem.UpdateFromCamera asks the headset for its normal view again (2.0.10 changed it before this, so
+    //   its work was thrown away) -> renderer.SetupCullingParameters -> what's on screen is picked -> drawn.
+    // SetupCullingParameters is a virtual method, so the game looks it up in the renderer's method table for every call. That entry is pointed here:
+    // the view and the "skip what's off screen" planes are widened, then the game's own method runs. No game code is patched.
     // Nothing is touched until someone goes above 100.
     internal static unsafe class WideFov
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void SendView(IntPtr pass, IntPtr cmd, IntPtr cameraData, byte toTexture, IntPtr method);
+        private delegate void SetupCulling(IntPtr renderer, IntPtr culling, IntPtr cameraData, IntPtr method);
 
-        private static NativeHook<SendView> _hook; private static SendView _mine; // keep the delegate alive
+        private static SetupCulling _mine, _game; // keep both alive
         private static float _k = 1f; // 1 = normal, lower = wider
         private static IntPtr _head;
-        private static int _cullOff, _viewsOff, _stride, _projOff, _viewOff; private static float _since = -1f;
+        private static int _xrOff, _passOff, _viewsOff, _stride, _projOff, _viewOff; private static float _since = -1f;
         private static float _lx, _ly, _rx, _ry; // each eye's normal width and height
         private static float _wrote; private static int _kept, _lost; private static bool _ready, _dead, _on; private static int _frames;
         private static string Trial => Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "QuestShade", "wideview.try");
@@ -42,7 +43,7 @@ namespace QuestShade
                     Mod.Log.Warning("Wide view: the game closed while this was starting last time, so the field of view is back to 100");
                     return;
                 }
-                try { File.WriteAllText(Trial, "1"); Layout(); _ready = true; }
+                try { File.WriteAllText(Trial, "1"); Layout(); Attach(); _ready = true; }
                 catch (Exception e) { _dead = true; want = false; Mod.Log.Warning("Wide view isn't possible here: " + e.Message); Tell(e.Message); Done(); }
             }
             _head = want ? head.Pointer : IntPtr.Zero;
@@ -51,12 +52,12 @@ namespace QuestShade
             if (!_on)
             {
                 if (_since < 0f) _since = Time.unscaledTime;
-                else if (_since < 1e8f && Time.unscaledTime - _since > 5f) { _since = 1e9f; Mod.Log.Warning("Wide view: switched on, but the headset's eyes never came by (" + _why + ")"); Tell(_why); Done(); }
+                else if (_since < 1e8f && Time.unscaledTime - _since > 90f) { _since = 1e9f; Mod.Log.Warning("Wide view: switched on, but the headset's eyes never came by (" + _why + ")"); Tell(_why); Done(); }
             }
             else if (_frames >= 0 && ++_frames > 300) { _frames = -1; Done(); }
         }
         private static void Tell(string why) { try { BoneMenuUi.Notify("The wider field of view couldn't start (" + why + "). Please send your Latest.log on Discord.", 8f); } catch { } }
-        private static string _why = "its camera never drew";
+        private static string _why = "its camera never drew"; // loading screens have no eyes for a while, so this is only said after a long time
 
         // What an eye of the headset is really drawn with: use this instead of the camera's own (normal) matrix.
         public static Matrix4x4 Eye(Camera cam, Camera.StereoscopicEye eye)
@@ -70,11 +71,46 @@ namespace QuestShade
         private static void Layout()
         {
             // Offsets inside plain structs come with the size of an object header on top.
-            _cullOff = Off(typeof(XRPass), "_cullingParams_k__BackingField"); _viewsOff = Off(typeof(XRPass), "views");
+            _xrOff = Off(typeof(CameraData), "xr") - 16; _passOff = Off(typeof(XRPass), "_multipassId_k__BackingField"); _viewsOff = Off(typeof(XRPass), "views");
             _projOff = Off(typeof(XRView), "projMatrix") - 16; _viewOff = Off(typeof(XRView), "viewMatrix") - 16;
             uint align = 0; _stride = IL2CPP.il2cpp_class_value_size(Il2CppClassPointerStore<XRView>.NativeClassPtr, ref align);
-            if (_cullOff < 16 || _projOff < 0 || _viewOff < 0 || _viewsOff < 16 || _stride < 128 || _stride > 1024) throw new Exception($"unexpected layout ({_cullOff}, {_viewsOff}, {_projOff}, {_viewOff}, {_stride})");
-            Mod.Log.Msg($"Wide view: ready (layout {_cullOff}, {_viewsOff}, {_projOff}, {_viewOff}, {_stride})");
+            if (_xrOff < 8 || _passOff < 16 || _projOff < 0 || _viewOff < 0 || _viewsOff < 16 || _stride < 128 || _stride > 1024) throw new Exception($"unexpected layout ({_xrOff}, {_passOff}, {_viewsOff}, {_projOff}, {_viewOff}, {_stride})");
+            Mod.Log.Msg($"Wide view: ready (layout {_xrOff}, {_passOff}, {_viewsOff}, {_projOff}, {_viewOff}, {_stride})");
+        }
+
+        private static void Attach()
+        {
+            IntPtr info = IntPtr.Zero;
+            foreach (var f in typeof(UniversalRenderer).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+                if (f.Name.StartsWith("NativeMethodInfoPtr_SetupCullingParameters_")) info = (IntPtr)f.GetValue(null);
+            if (info == IntPtr.Zero) throw new Exception("this game version works differently");
+            IntPtr cls = Il2CppClassPointerStore<UniversalRenderer>.NativeClassPtr;
+            IL2CPP.il2cpp_runtime_class_init(cls);
+            var c = UnityVersionHandler.Wrap((Il2CppClass*)cls);
+            var table = (VirtualInvokeData*)c.VTable; int count = c.VtableCount, at = -1;
+            if (count < 4 || count > 512) throw new Exception("unexpected method table (" + count + ")");
+            for (int i = 0; i < count; i++) if ((IntPtr)table[i].method == info) { at = i; break; }
+            // The entry has to be exactly the method we know, with code behind it.
+            if (at < 0 || table[at].methodPtr == IntPtr.Zero) throw new Exception("the method table looks different (" + at + " of " + count + ")");
+            _game = Marshal.GetDelegateForFunctionPointer<SetupCulling>(table[at].methodPtr);
+            _mine = OnCulling;
+            table[at].methodPtr = Marshal.GetFunctionPointerForDelegate(_mine);
+            Mod.Log.Msg($"Wide view: in place (entry {at} of {count})");
+        }
+
+        // The game is about to pick what's on screen for this camera. Every camera comes by here; only the headset's has eyes in its pass.
+        private static void OnCulling(IntPtr renderer, IntPtr culling, IntPtr cameraData, IntPtr method)
+        {
+            try
+            {
+                if (_k < 1f && !_dead && culling != IntPtr.Zero && cameraData != IntPtr.Zero)
+                {
+                    IntPtr pass = *(IntPtr*)(cameraData + _xrOff);
+                    if (Widen(pass, culling)) _first = pass;
+                }
+            }
+            catch { _dead = true; }
+            _game(renderer, culling, cameraData, method);
         }
 
         private static int Off(Type t, string field)
@@ -94,9 +130,10 @@ namespace QuestShade
         }
 
         // Widens the eyes of one pass. False when there was nothing to do (already wide, or not eyes at all).
-        private static bool Widen(IntPtr pass, int index, bool cull)
+        private static bool Widen(IntPtr pass, IntPtr culling)
         {
-            var at = (IntPtr)Views(pass, out int n); if (n == 0) { _why = "no eyes in the pass"; return false; }
+            var at = (IntPtr)Views(pass, out int n); if (n == 0) { if (!_on) _why = "no eyes in the pass"; return false; }
+            int index = n == 1 ? *(int*)(pass + _passOff) : 0;
             float k = _k;
             for (int i = 0; i < n; i++)
             {
@@ -114,10 +151,9 @@ namespace QuestShade
                 p->m00 *= k; p->m11 *= k;
             }
             var p0 = (Matrix4x4*)(at + _projOff); _wrote = p0->m00;
-            if (cull)
             {
                 IntPtr last = at + (n - 1) * _stride;
-                var c = (ScriptableCullingParameters*)(pass + _cullOff); planes = c->m_CullingPlaneCount;
+                var c = (ScriptableCullingParameters*)culling; planes = c->m_CullingPlaneCount;
                 moved = WideCull.Planes((Plane*)&c->m_CullingPlanes, planes, *p0, *(Matrix4x4*)(at + _viewOff), *(Matrix4x4*)(last + _projOff), *(Matrix4x4*)(last + _viewOff));
                 var m = c->m_CullingMatrix; m.m00 *= k; m.m01 *= k; m.m02 *= k; m.m03 *= k; m.m10 *= k; m.m11 *= k; m.m12 *= k; m.m13 *= k; c->m_CullingMatrix = m;
                 c->m_StereoProjectionMatrix.m00 *= k; c->m_StereoProjectionMatrix.m11 *= k;
@@ -126,29 +162,12 @@ namespace QuestShade
             return true;
         }
 
-        // Right before a camera draws. The eyes are written down fresh for every frame.
-        public static void Begin(Camera cam)
-        {
-            if (_k >= 1f || _dead || !_ready || cam == null) return;
-            try
-            {
-                if (cam.Pointer != _head) { if (!cam.stereoEnabled || cam.targetTexture != null) return; _head = cam.Pointer; }
-                var passes = UniversalRenderPipeline.m_XRSystem?.framePasses;
-                if (passes == null) { _why = "no list of passes"; return; }
-                IntPtr items = *(IntPtr*)(passes.Pointer + 16); int n = *(int*)(passes.Pointer + 24);
-                if (items == IntPtr.Zero || n < 1 || n > 4) { _why = n + " passes"; return; }
-                _wrote = 0f;
-                for (int i = 0; i < n; i++) Widen(*(IntPtr*)(items + 32 + i * 8), i, true);
-                _first = *(IntPtr*)(items + 32);
-            }
-            catch (Exception e) { _dead = true; Mod.Log.Warning("Wide view stopped: " + e.Message); Done(); }
-        }
         private static IntPtr _first;
 
         // Right after it drew: is our view still in there?
         public static void End(Camera cam)
         {
-            if (_kept > 30 || _hook != null || _k >= 1f || _dead || !_on || _first == IntPtr.Zero || cam == null || cam.Pointer != _head) return;
+            if (_kept > 30 || _lost > 5 || _k >= 1f || _dead || !_on || _first == IntPtr.Zero || cam == null || cam.Pointer != _head) return;
             try
             {
                 var at = (IntPtr)Views(_first, out int n); if (n == 0) return;
@@ -156,24 +175,12 @@ namespace QuestShade
                 // (Two passes, one per eye: the last one written is the second.)
                 if (Math.Abs(p->m00 - _lx * _k) < 1e-4f) { if (++_kept == 30) Mod.Log.Msg("Wide view: the headset draws it"); return; }
                 if (++_lost < 5) return;
-                Mod.Log.Msg($"Wide view: the game puts its own view back ({p->m00:0.###}), changing it later instead");
-                IntPtr info = IntPtr.Zero;
-                foreach (var f in typeof(XRPass).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
-                    if (f.Name.StartsWith("NativeMethodInfoPtr_UpdateGPUViewAndProjectionMatrices_")) info = (IntPtr)f.GetValue(null);
-                if (info == IntPtr.Zero) throw new Exception("this game version works differently");
-                _mine = Detour;
-                var hook = new NativeHook<SendView>(*(IntPtr*)info, Marshal.GetFunctionPointerForDelegate(_mine));
-                hook.Attach(); _hook = hook;
+                _lost = 6; Mod.Log.Warning($"Wide view: the game still puts its own view back ({p->m00:0.###} instead of {_lx * _k:0.###})");
             }
             catch (Exception e) { _dead = true; Mod.Log.Warning("Wide view stopped: " + e.Message); Done(); }
             finally { _first = IntPtr.Zero; }
         }
 
-        private static void Detour(IntPtr pass, IntPtr cmd, IntPtr cameraData, byte toTexture, IntPtr method)
-        {
-            try { if (_k < 1f && !_dead && _head != IntPtr.Zero) Widen(pass, 0, false); } catch { _dead = true; }
-            _hook.Trampoline(pass, cmd, cameraData, toTexture, method);
-        }
     }
 
     internal static unsafe class WideCull

@@ -355,7 +355,7 @@ namespace QuestShade
                 _headFocus = Focus.Smooth(_headFocus, _headFocusTo, dt);
             }
             var v = _dofV; if (_autoFocus) v.y = _headFocus;
-            v.x = Perf.Level >= 2 ? 0f : v.x > 0f ? Mathf.Min(v.x, 1f) : 1f;
+            v.x = Perf.Level >= 1 ? 0f : v.x > 0f ? Mathf.Min(v.x, 1f) : 1f;
             _mat.SetVector(ID.Dof, v);
         }
 
@@ -497,7 +497,6 @@ namespace QuestShade
 
         private void OnBeginCamera(ScriptableRenderContext ctx, Camera cam)
         {
-            try { WideFov.Begin(cam); } catch { } // first: the others ask it what the eyes see
             try { ShadowMap.BeginCamera(cam); } catch { }
             try { BeginV2(cam); } catch { }
             try
