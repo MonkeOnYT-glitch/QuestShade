@@ -143,9 +143,36 @@ Shader "Hidden/QuestShade/Post"
             #pragma vertex Vert
             #pragma fragment Frag
             float4 _QS_SS;
+            // Photos and videos: smooths stair-steps along edges and brings fine detail back out. _QS_SS.w = on, _QS_SS.yz = one pixel.
+            half Lum(half3 c) { half l = dot(Safe(c), half3(0.3, 0.6, 0.1)); return sqrt(l / (1 + l)); }
+            half3 Tap(float2 uv) { return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb; }
+            half3 Crisp(float2 uv)
+            {
+                float2 px = _QS_SS.yz;
+                half3 m = Safe(Tap(uv)), a = Safe(Tap(uv + px * float2(-1, -1))), b = Safe(Tap(uv + px * float2(1, -1))),
+                      d = Safe(Tap(uv + px * float2(-1, 1))), e = Safe(Tap(uv + px * float2(1, 1)));
+                half lm = Lum(m), la = Lum(a), lb = Lum(b), ld = Lum(d), le = Lum(e);
+                half lo = min(lm, min(min(la, lb), min(ld, le))), hi = max(lm, max(max(la, lb), max(ld, le)));
+                if (hi - lo < max(0.04, hi * 0.11))
+                {
+                    // No edge here: a little sharper, never past what is around it.
+                    half3 s = m + (m - (a + b + d + e) * 0.25) * 0.6;
+                    return clamp(s, min(m, min(min(a, b), min(d, e))), max(m, max(max(a, b), max(d, e))));
+                }
+                float2 dir = float2(-((la + lb) - (ld + le)), (la + ld) - (lb + le));
+                float small = 1 / (min(abs(dir.x), abs(dir.y)) + max((la + lb + ld + le) * 0.03125, 0.0078));
+                dir = clamp(dir * small, -6, 6) * px;
+                half3 r1 = (Safe(Tap(uv - dir * 0.16667)) + Safe(Tap(uv + dir * 0.16667))) * 0.5;
+                half3 r2 = r1 * 0.5 + (Safe(Tap(uv - dir * 0.5)) + Safe(Tap(uv + dir * 0.5))) * 0.25;
+                half l2 = Lum(r2);
+                return l2 < lo || l2 > hi ? r1 : r2;
+            }
+
             half3 FetchPost(float2 uv)
             {
                 half3 c;
+                UNITY_BRANCH if (_QS_SS.w > 0) c = Crisp(uv);
+                else
                 UNITY_BRANCH if (_QS_SS.x > 0)
                 {
                     c = (SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2(-_QS_SS.y, -_QS_SS.z), 0).rgb +

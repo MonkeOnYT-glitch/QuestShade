@@ -30,7 +30,7 @@ namespace QuestShade
         // World
         public float Wet = 0f, Reflections = 1f, Clouds = 0f, CloudSpeed = 1f;
         public bool LateDepth = true; // ini only: false = the old, slower way of getting the headset's depth
-        public bool PlayerShadows = true, WallShadows = true;
+        public bool PlayerShadows = true, WallShadows = true, GuessSun = true;
         public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow = 0f; public string BloodTexture = "";
         // Menu
         public bool MenuSkin = true, DynamicPerf = true; public ShadowRes ShadowQuality = ShadowRes.High; public PerfMode Perf = PerfMode.Custom;
@@ -76,7 +76,7 @@ namespace QuestShade
             Clouds = Mathf.Clamp01(ini.Float("Lighting", "Clouds", 0f));
             CloudSpeed = Mathf.Clamp(ini.Float("Lighting", "CloudSpeed", 1f), 0f, 5f);
             LateDepth = ini.Bool("Lighting", "LateDepth", true);
-            PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true); WallShadows = ini.Bool("Lighting", "WallShadows", true);
+            PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true); WallShadows = ini.Bool("Lighting", "WallShadows", true); GuessSun = ini.Bool("Lighting", "GuessSun", true);
             BloodOn = ini.Bool("Blood", "Enabled", false);
             if (ColorUtility.TryParseHtmlString((ini.Str("Blood", "Color", "#26E6FF") ?? "").Trim(), out var bc)) BloodColor = bc;
             BloodGlow = Mathf.Clamp(ini.Float("Blood", "Glow", 0f), 0f, 5f);
@@ -104,7 +104,7 @@ namespace QuestShade
             SetKey("General", "OverlayName", OverlayName); SetKey("General", "OverlayNumber", OverlayNumber);
             SetKey("Lighting", "WetFloors", F(Wet)); SetKey("Lighting", "Reflections", F(Reflections));
             SetKey("Lighting", "Clouds", F(Clouds)); SetKey("Lighting", "CloudSpeed", F(CloudSpeed));
-            SetKey("Lighting", "PlayerShadows", B(PlayerShadows)); SetKey("Lighting", "WallShadows", B(WallShadows));
+            SetKey("Lighting", "PlayerShadows", B(PlayerShadows)); SetKey("Lighting", "WallShadows", B(WallShadows)); SetKey("Lighting", "GuessSun", B(GuessSun));
             SetKey("Blood", "Enabled", B(BloodOn)); SetKey("Blood", "Color", Hex(BloodColor));
             SetKey("Blood", "Glow", F(BloodGlow)); SetKey("Blood", "Texture", BloodTexture);
             SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());

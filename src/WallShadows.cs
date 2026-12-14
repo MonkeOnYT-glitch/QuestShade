@@ -46,15 +46,17 @@ namespace QuestShade
         public static void Off() { if (_ready) Shader.SetGlobalVector(OriginId, Vector4.zero); _ready = false; }
 
         // Per camera: w is the darkness, 0 for cameras without shadows.
-        public static void BeginCamera(float dark) { if (_ready) Shader.SetGlobalVector(OriginId, new Vector4(_origin.x, _origin.y, _origin.z, dark)); }
+        public static void BeginCamera(float dark) { if (_ready) Shader.SetGlobalVector(OriginId, new Vector4(_origin.x, _origin.y, _origin.z, dark * _open)); }
+        private static float _open = 1f; private static bool _guess; // a guessed sun only throws wall shadows under the open sky
 
         // Crash guard: the file is there while the first few maps of this session are drawn, and gone once that went fine.
         private static string Guard => System.IO.Path.Combine(Config.Root, "wall-shadows.txt");
         private static bool _checked; private static int _maps; private static float _safeAt;
 
         // sun: draw the sun's map too, not only keep the list of level objects ready for the flashlight.
-        public static void Tick(Vector3 head, Vector3 dir, bool sun)
+        public static void Tick(Vector3 head, Vector3 dir, bool sun, bool guess = false)
         {
+            _guess = guess; _open = !guess ? 1f : _ready ? Mathf.MoveTowards(_open, _clip < 1e5f ? 0f : 1f, Mathf.Min(Time.unscaledDeltaTime, 0.1f)) : 0f;
             if (_failed || ShaderPack.WallCaster == null) return;
             if (!_checked)
             {
@@ -89,6 +91,7 @@ namespace QuestShade
                 { var c = h.collider; if (c == null || c.attachedRigidbody != null || h.normal.y > -0.3f) continue; clip = Mathf.Min(clip, h.point.y - 0.05f); }
                 _clip = clip;
             }
+            if (_guess && _clip < 1e5f && _open <= 0f) { _job = null; Off(); return; }
             float age = now - _drawnAt;
             bool again = !_ready || (_job == null && Res != ShadowMap.Size(Quality)) || (_dirty && age > 0.5f) || age > Refresh || (head - _at).sqrMagnitude > Walk * Walk
                 || (age > 0.25f && Vector3.Angle(dir, _dir) > 0.3f) || (age > 0.5f && Mathf.Abs(_clip - _drawnClip) > 0.3f);

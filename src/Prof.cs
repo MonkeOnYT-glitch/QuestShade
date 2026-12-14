@@ -14,6 +14,10 @@ namespace QuestShade
         private static int _frames; private static float _next = 30f, _since = -1f;
         private static readonly double ToMs = 1000.0 / Stopwatch.Frequency;
 
+        // The slowest part of this frame, for the line about a stutter.
+        private static double _topMs; private static string _top;
+        public static string Slowest => _topMs >= 3 ? $", mostly {_top} {_topMs:0.0}" : "";
+
         public static long Now => Stopwatch.GetTimestamp();
 
         public static void Add(string name, long start)
@@ -21,11 +25,12 @@ namespace QuestShade
             double ms = (Stopwatch.GetTimestamp() - start) * ToMs;
             if (!_slots.TryGetValue(name, out var s)) _slots[name] = s = new Slot();
             s.Sum += ms; if (ms > s.Max) s.Max = ms;
+            if (ms > _topMs) { _topMs = ms; _top = name; }
         }
 
         public static void EndFrame()
         {
-            _frames++;
+            _frames++; _topMs = 0; _top = null;
             float now = Time.unscaledTime;
             if (_since < 0f) { _since = now; _frames = 0; }
             if (now < _next) return;
@@ -41,6 +46,7 @@ namespace QuestShade
                     sb.Append(list[i].Key).Append(' ').Append((list[i].Value.Sum / _frames).ToString("0.00")).Append(" / ").Append(list[i].Value.Max.ToString("0.0"));
                 }
                 Mod.Log.Msg(sb.ToString());
+                var t = Timing.Report((now - _since) * 1000f / _frames); if (t != null) Mod.Log.Msg(t);
             }
             _slots.Clear(); _frames = 0; _since = now;
         }

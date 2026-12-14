@@ -145,6 +145,7 @@ namespace QuestShade
             world.CreateEnum("Shadow quality", Color.white, cfg.ShadowQuality, v => { cfg.ShadowQuality = (ShadowRes)v; Save(); });
             world.CreateBool("Soft shadow edges (costs fps)", Color.white, cfg.SoftShadows, v => { cfg.SoftShadows = v; Save(); });
             world.CreateBool("Walls cast shadows too", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; cfg.FlashlightWorldShadows = v; Save(); });
+            world.CreateBool("Guess the sun if a map has none", Color.white, cfg.GuessSun, v => { cfg.GuessSun = v; Save(); });
             world.CreateBool("Lamps cast shadows and light", Color.white, cfg.LampLight, v => { cfg.LampLight = v; Save(); });
             MenuV2.BloodPage(world, cfg);
             world.CreateFloat("Wet floors", Color.white, cfg.Wet, 0.1f, 0f, 1f, v => { cfg.Wet = v; Save(); });

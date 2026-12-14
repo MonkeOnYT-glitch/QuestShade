@@ -14,8 +14,10 @@ namespace QuestShade
         private static float _ema = -1f, _overFor, _underFor, _target = 1f / 72f;
         private static float _nextRefresh, _ignoreUntil;
         public static void OnSceneLoaded() { _ignoreUntil = Time.unscaledTime + 20f; _ema = -1f; _overFor = _underFor = 0f; _wait = 12f; }
-        private static readonly float[] Trip = { 2.2f, 3f, 4f };
-        private static readonly float[] Hold = { 4f, 4f, 6f };
+        // How many times too slow before the next step (on 90 Hz: under 56, 43, 30 and 22 fps). It used to wait until 41 fps to do anything.
+        // 1: crisp, smaller shadow maps, slower camera screen. 2: no clouds and wet floors. 3: no real lights. 4: no bloom in videos.
+        private static readonly float[] Trip = { 1.6f, 2.1f, 3f, 4f };
+        private static readonly float[] Hold = { 3f, 3f, 4f, 6f };
 
         public static void Tick(float dt)
         {
@@ -32,12 +34,12 @@ namespace QuestShade
             }
             _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.03f);
             float ratio = _ema / _target;
-            _lightFor = (Light ? ratio < 1.15f && Level == 0 : ratio > 1.4f) ? _lightFor + dt : 0f;
+            _lightFor = (Light ? ratio < 1.15f && Level == 0 : ratio > 1.3f) ? _lightFor + dt : 0f;
             if (_lightFor > (Light ? _wait : 4f)) { Light = !Light; _lightFor = 0f; if (!Light) _wait = Mathf.Min(_wait * 2f, 120f); Mod.Log.Msg($"Perf: {1f / _ema:0} fps - {(Light ? "lighter" : "full")} glow and shadows"); }
-            if (Level < 3 && ratio > Trip[Level]) { _overFor += dt; _underFor = 0f; }
+            if (Level < 4 && ratio > Trip[Level]) { _overFor += dt; _underFor = 0f; }
             else if (Level > 0 && ratio < Trip[Level - 1] * 0.75f) { _underFor += dt; _overFor = 0f; }
             else { _overFor = 0f; _underFor = 0f; }
-            if (Level < 3 && _overFor > Hold[Level]) { Level++; _overFor = 0f; Mod.Log.Msg($"Perf: game far behind ({_ema * 1000f:0.0} ms vs {_target * 1000f:0.0}) - QuestShade load level {Level}"); }
+            if (Level < 4 && _overFor > Hold[Level]) { Level++; _overFor = 0f; Mod.Log.Msg($"Perf: game far behind ({_ema * 1000f:0.0} ms vs {_target * 1000f:0.0}) - QuestShade load level {Level}"); }
             else if (_underFor > 5f && Level > 0) { Level--; _underFor = 0f; Mod.Log.Msg($"Perf: recovered - QuestShade load level {Level}"); }
         }
 
@@ -49,7 +51,9 @@ namespace QuestShade
             if (Level >= 2) fps = Mathf.Min(fps, 10);
             return fps;
         }
-        public static bool PreviewExtras => Level < 3;
-        public static bool RecordingExtras => Level < 3;
+        public static bool PreviewExtras => Level < 4;
+        public static bool RecordingExtras => Level < 4;
+        // Videos keep their size; the picture in them is drawn a bit smaller while the game can't keep up.
+        public static float RecordScale => Level >= 4 ? 0.6667f : Level == 3 ? 0.8f : Level == 2 ? 0.9f : 1f;
     }
 }

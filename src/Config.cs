@@ -361,8 +361,8 @@ namespace QuestShade
             {
                 "480p" => (848, 480, 6000),
                 "540p" => (960, 540, 8000),
-                "1080p" => (1920, 1080, 20000),
-                _ => (1280, 720, 12000),
+                "1080p" => (1920, 1080, 28000),
+                _ => (1280, 720, 14000),
             };
             RecordSupersample = Mathf.Clamp(ini.Float("Camera", "RecordSupersample", 1f), 1f, 2f);
             double room = Math.Sqrt(budget * 1.3 / ((double)RecordWidth * RecordHeight));

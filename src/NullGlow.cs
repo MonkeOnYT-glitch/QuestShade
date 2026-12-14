@@ -33,8 +33,10 @@ namespace QuestShade
             float now = Time.unscaledTime;
             int hl = HeadsetLayer != null ? HeadsetLayer() : -1, ll = LensLayer != null ? LensLayer() : -1;
             // Keep the camera copies on whatever layer the camera currently draws alone (it changes when the camera opens / closes).
+            // One of them a frame: asking every mesh of six NPCs every frame took up to 1 ms.
+            int turn = 0, at = _glows.Count > 0 ? Time.frameCount % Math.Max(3, _glows.Count) : 0;
             foreach (var g in _glows.Values)
-                foreach (var (s, h, l) in g.Copies)
+                if (turn++ == at) foreach (var (s, h, l) in g.Copies)
                 {
                     try
                     {

@@ -31,9 +31,9 @@ namespace QuestShade
         public static void Tick(Config cfg, Camera head, Camera lens, Material headMat)
         {
             _cfg = cfg;
-            bool on = Mod.BetaOn && cfg.Enabled && Perf.Level < 2; // the game is far behind: drop these first
-            float wet = on ? cfg.Wet : 0f, clouds = on ? cfg.Clouds : 0f;
-            _blur = on ? cfg.HeadsetBlur : 0f;
+            bool on = Mod.BetaOn && cfg.Enabled, heavy = on && Perf.Level < 2; // the game is far behind: drop these first
+            float wet = heavy ? cfg.Wet : 0f, clouds = heavy ? cfg.Clouds : 0f;
+            _blur = heavy ? cfg.HeadsetBlur : 0f;
             bool lensWater = on && cfg.OverlayCamera == Overlay.Underwater;
             Active = head != null && (wet > 0.01f || clouds > 0.01f || _blur > 0.01f || lensWater || (on && cfg.OverlayHeadset == Overlay.Underwater));
             float dt = Mathf.Min(Time.deltaTime, 0.1f);

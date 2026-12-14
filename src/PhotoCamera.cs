@@ -786,6 +786,7 @@ namespace QuestShade
                 float rstep = 1f / _recFps;
                 bool rrender = _recAccum >= rstep;
                 if (rrender) SetFar(_fullFar);
+                if (rrender) FitRecording();
                 if (rrender) { _recAccum = Mathf.Min(_recAccum - rstep, rstep); _recRendered = true; }
                 if (_cam.enabled != rrender) _cam.enabled = rrender;
                 return;

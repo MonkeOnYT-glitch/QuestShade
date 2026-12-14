@@ -145,7 +145,8 @@ namespace QuestShade
                 var tex = new Vector4(1f / dst.width, 1f / dst.height, dst.width, dst.height);
                 _post.SetVector(ID.Texel, tex);
                 bool ss = raw.width > dst.width + 1;
-                _post.SetVector(ID.SS, ss ? new Vector4(1, 0.25f / dst.width, 0.25f / dst.height, 0) : Vector4.zero);
+                // Photos and videos have no anti-aliasing of their own: the last pass smooths the edges (not for the camera's little screen).
+                _post.SetVector(ID.SS, ss ? new Vector4(1, 0.25f / dst.width, 0.25f / dst.height, 0) : light ? Vector4.zero : new Vector4(0, 1f / w, 1f / h, 1));
                 if (extras && _bloomIntensity > 0f && !_calDone) Calibrate(raw);
                 var bloomV = BloomEff();
                 _post.SetVector(ID.Bloom, extras ? bloomV : Vector4.zero);

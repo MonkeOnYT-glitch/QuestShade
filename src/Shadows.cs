@@ -43,7 +43,7 @@ namespace QuestShade
 
         public static void OnLevel()
         {
-            WallShadows.OnLevel(); Lamps.OnLevel();
+            WallShadows.OnLevel(); Lamps.OnLevel(); SunGuess.Reset(); _guessAt = Time.unscaledTime + 4f; _guessScenes = -1;
             _skipRoots.Clear(); _bodyRoot.Clear(); _colBody.Clear(); _mineBodies.Clear(); _bodyPlayer.Clear(); _scan = null;
             _sun = null; _sunAt = Time.unscaledTime + 2f; _fade = 0f; _logged = false; _plane = false; _wall = false; _sunSeen = false;
             _wait = Time.unscaledTime + 4f;
@@ -591,11 +591,11 @@ namespace QuestShade
             if (_scanMask == 0) { int sl = LayerMask.NameToLayer("Static"); _scanMask = ~(1 << 2) & (sl > 0 ? ~(1 << sl) : ~0); }
             var _cols = Physics.OverlapSphere(at, OthersReach, _scanMask, QueryTriggerInteraction.Ignore); int n = _cols != null ? _cols.Length : 0;
             T("npcs: sort " + n);
-            int noBody = 0, dup = 0, mine = 0, held = 0;
+            int noBody = 0, dup = 0, mine = 0, held = 0, per = Perf.Level >= 1 ? 30 : CollidersPerFrame;
             yield return null;
             for (int i = 0; i < n; i++)
             {
-                if (i % CollidersPerFrame == CollidersPerFrame - 1) { yield return null; if (av == null || rig == null) yield break; }
+                if (i % per == per - 1) { yield return null; if (av == null || rig == null) yield break; }
                 var col = _cols[i];
                 if (col == null) continue;
                 int colId = col.GetInstanceID();
@@ -973,7 +973,9 @@ namespace QuestShade
             float now = Time.unscaledTime;
             if (now >= _sunAt) { if (_sun == null || !_sun.isActiveAndEnabled) FindSun(); _sunAt = now + (_sun == null ? 20f : 6f); }
             Vector3 dir = Slant;
-            if (_sun != null && _sun.isActiveAndEnabled && _sun.intensity > 0.05f && _sun.transform.forward.y < -0.2f) dir = _sun.transform.forward;
+            bool real = _sun != null && _sun.isActiveAndEnabled && _sun.intensity > 0.05f, guessed = false;
+            if (real && _sun.transform.forward.y < -0.2f) dir = _sun.transform.forward;
+            else if (cfg.GuessSun) { GuessSun(now); if (SunGuess.Found) { dir = SunGuess.Dir; guessed = true; } }
             _dir = Vector3.Slerp(_dir, dir, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 2f));
 
             int L = ShadowMap.Layer;
@@ -1002,9 +1004,22 @@ namespace QuestShade
             }
 
             Lamps.Tick(cfg, head.transform.position, _sun != null && _sun.isActiveAndEnabled ? _sun.intensity : 0f, Flashlights.AnyOn);
-            if (cfg.WallShadows || cfg.LampLight || (cfg.FlashlightShadows && cfg.FlashlightWorldShadows)) WallShadows.Tick(head.transform.position, _dir, cfg.WallShadows && Lamps.K < 0.99f && _sun != null && _sun.isActiveAndEnabled && _sun.intensity > 0.05f); else WallShadows.Off();
+            if (cfg.WallShadows || cfg.LampLight || (cfg.FlashlightShadows && cfg.FlashlightWorldShadows)) WallShadows.Tick(head.transform.position, _dir, cfg.WallShadows && Lamps.K < 0.99f && (real || guessed), guessed); else WallShadows.Off();
             ShadowMap.Update(cfg, head, Lens, _dir, Mathf.Clamp01(cfg.ShadowDarkness) * 0.8f * (1f - Lamps.K));
             if (!_mapLogged) { _mapLogged = true; Mod.Log.Msg($"Shadows: shadow map casters: {_bodyCasts.Count} body, {_heldCasts.Count} held parts, {_groups.Count} NPCs/props"); }
+        }
+
+        // No sun in this map: work out where its light comes from. Again when a part of the level streams in.
+        private static float _guessAt; private static int _guessScenes = -1; private static bool _guessFailed;
+        private static void GuessSun(float now)
+        {
+            if (_guessFailed || now < _guessAt) return;
+            int scenes = UnityEngine.SceneManagement.SceneManager.sceneCount;
+            if (scenes == _guessScenes) { _guessAt = now + 2f; return; }
+            bool first = _guessScenes < 0; _guessScenes = scenes; _guessAt = now + 5f;
+            string was = SunGuess.From;
+            try { SunGuess.Look(); } catch (Exception e) { _guessFailed = true; Mod.Log.Warning("Sun guess: turned off after an error (not a crash): " + e.Message); return; }
+            if (first || SunGuess.From != was) Mod.Log.Msg(SunGuess.Found ? $"Sun: none in this map, guessed from {SunGuess.From} ({SunGuess.Dir.x:0.00}, {SunGuess.Dir.y:0.00}, {SunGuess.Dir.z:0.00})" : "Sun: none in this map and its lights don't agree on a direction, using the default position");
         }
 
         private static void FindSun()
@@ -1036,7 +1051,7 @@ namespace QuestShade
             if (avId == _avatarId && now >= _bodyAt) { _bodyAt = now + (_bodyLogs > 4 ? 10f : 1f); int key = BodyKey(av); if (key != _bodyKey) { if (_bodyLogs++ < 5) Mod.Log.Msg("Shadows: your body's meshes changed, copying it again"); _avatarId = 0; } }
             if (avId != _avatarId) { S("copy body"); _bodyKey = BodyKey(av); _bodyAt = now + 1f; Build(av); }
             if (now >= _nextItems) { _nextItems = now + 0.25f; S("held items"); Items(); }
-            if (_scan == null && now >= _nextOthers) { _nextOthers = now + 1.5f; S("npcs and props"); _scan = Others(av, head.transform.position); }
+            if (_scan == null && now >= _nextOthers) { _nextOthers = now + (Perf.Level >= 2 ? 3f : Perf.Level == 1 ? 2.2f : 1.5f); S("npcs and props"); _scan = Others(av, head.transform.position); }
             if (_scan != null) { long t0 = Prof.Now; if (!_scan.MoveNext()) _scan = null; Prof.Add("(finding props)", t0); }
             // The risky part (copying meshes) is done. Mark it so a later crash elsewhere (e.g. a recording) is never blamed on shadows,
             // and stop rewriting the step file every frame while there's no floor to cast onto.

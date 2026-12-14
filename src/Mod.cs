@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.15-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.16-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.15", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.16", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -228,6 +228,7 @@ namespace QuestShade
             if (_ownMs > _ownMax) _ownMax = _ownMs;
             SpikeWatch();
             Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime);
+            Timing.Tick();
             Prof.EndFrame();
             _ownMs = 0;
         }
@@ -242,7 +243,7 @@ namespace QuestShade
             _spikes++;
             if (Time.unscaledTime < _nextSpikeLog) return;
             _nextSpikeLog = Time.unscaledTime + 2f;
-            Log.Msg($"Perf: {dt * 1000f:0} ms frame (QuestShade {_ownMs:0.0} ms{(gcRan ? ", .NET GC ran" : "")}{(_cam.Recording ? ", recording" : "")}{(_cam.Open ? ", camera open" : "")}) - {_spikes} spikes so far");
+            Log.Msg($"Perf: {dt * 1000f:0} ms frame (QuestShade {_ownMs:0.0} ms{Prof.Slowest}{(gcRan ? ", .NET GC ran" : "")}{(_cam.Recording ? ", recording" : "")}{(_cam.Open ? ", camera open" : "")}) - {_spikes} spikes so far");
         }
 
         // Each 2.0 feature on its own: one that breaks gets switched off instead of taking the rest of QuestShade down with it.
@@ -252,6 +253,7 @@ namespace QuestShade
             for (int i = 0; i < _v2Fails.Length; i++)
             {
                 if (_v2Fails[i] >= 3) continue;
+                long t0 = Prof.Now;
                 try
                 {
                     switch (i)
@@ -264,6 +266,7 @@ namespace QuestShade
                     }
                 }
                 catch (Exception e) { _v2Fails[i]++; Log.Error($"2.0 {(i == 0 ? "world effects" : i == 1 ? "hide body" : i == 2 ? "menu look" : i == 3 ? "blood" : "wide view")} failed{(_v2Fails[i] >= 3 ? ", off until you restart" : "")}: {e}"); }
+                if (i == 3) Prof.Add("(blood colors)", t0); else if (i == 2) Prof.Add("(menu look)", t0);
             }
         }
 

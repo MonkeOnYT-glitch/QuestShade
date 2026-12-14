@@ -45,7 +45,8 @@ namespace QuestShade
             foreach (var e in _mats.Values) if (e.Ours) { try { if (e.M != null) ShaderPack.SetStereo(e.M, want); } catch { } }
         }
 
-        public static void OnLevel() { Restore(); _next = Time.unscaledTime + 3f; }
+        public static void OnLevel() { Restore(); _next = Time.unscaledTime + 3f; _early = 1; _news = 0; }
+        private static int _news, _early = 1; private static float _last = -99f;
 
         public static void Tick(Config cfg, bool beta)
         {
@@ -54,8 +55,12 @@ namespace QuestShade
             if (_run != null && _on && Config.Hex(cfg.BloodColor) + "|" + cfg.BloodGlow.ToString("0.00") + "|" + cfg.BloodTexture == _key) { if (!_run.MoveNext()) _run = null; return; }
             string key = Config.Hex(cfg.BloodColor) + "|" + cfg.BloodGlow.ToString("0.00") + "|" + cfg.BloodTexture;
             if (!_on || key != _key) { Restore(); _on = true; _key = key; _next = Mathf.Min(_next, Time.unscaledTime + 0.2f); }
-            if (Time.unscaledTime < _next) return;
-            _next = Time.unscaledTime + 6f; // new materials turn up as NPCs and weapons spawn
+            // New materials turn up as NPCs spawn and parts of the level load. Looking through everything the game has loaded takes 8 to
+            // 20 ms in one go and can't be split, so it is done when there is something new, not every six seconds: each time was a stutter.
+            float now = Time.unscaledTime; int news = Shadows.Npcs.Count * 64 + UnityEngine.SceneManagement.SceneManager.sceneCount;
+            if (news != _news) { bool more = news > _news; _news = news; if (more) _next = Mathf.Min(_next, Mathf.Max(now + 1f, _last + 15f)); }
+            if (now < _next) return;
+            _last = now; _next = now + (_early > 0 ? 8f : cfg.Shadows ? 120f : 40f); if (_early > 0) _early--;
             _run = Scan(cfg);
         }
         // Thousands of materials: a few at a time, or it was a 15 ms stutter every time.

@@ -47,6 +47,18 @@ namespace QuestShade
         public bool StartRecording(Config cfg, out string error) => StartRecording(cfg, out error, false);
 
         private int _recFps = 30;
+        private float _recBaseSS = 1f, _recScale = 1f, _recScaleAt;
+
+        // The game got slower or faster during the take: draw the picture smaller or bigger. The video itself keeps its size.
+        private void FitRecording()
+        {
+            if (!_recHQ || _rawRecRT == null || _recRT == null || Time.unscaledTime < _recScaleAt || Perf.RecordScale == _recScale) return;
+            _recScale = Perf.RecordScale; _recScaleAt = Time.unscaledTime + 3f;
+            int rw = Mathf.RoundToInt(_recRT.width * _recBaseSS * _recScale) & ~1, rh = Mathf.RoundToInt(_recRT.height * _recBaseSS * _recScale) & ~1;
+            var next = MakeRaw(rw, rh, "QuestShade_RecordRaw"); var old = _rawRecRT;
+            _rawRecRT = next; _cam.targetTexture = next; Free(ref old);
+            Mod.Log.Msg($"Recording: the game runs {(_recScale < 0.99f ? "slow, " : "well again, ")}drawing {rw}x{rh} for the {_recRT.width}x{_recRT.height} video");
+        }
 
         private bool StartRecording(Config cfg, out string error, bool stream)
         {
@@ -72,9 +84,11 @@ namespace QuestShade
             }
             LeavePreviewHQ();
             float ss = cfg.RecordSupersample;
-            int rw = Mathf.RoundToInt(w * ss), rh = Mathf.RoundToInt(h * ss);
+            _recBaseSS = ss; _recScale = Perf.RecordScale; _recScaleAt = Time.unscaledTime + 3f;
+            if (Fx != null && Fx.CanPost) ss *= _recScale;
+            int rw = Mathf.RoundToInt(w * ss) & ~1, rh = Mathf.RoundToInt(h * ss) & ~1;
             _recExtras = Fx != null && Fx.WantsHQ;
-            _recHQ = Fx != null && Fx.CanPost && (_recExtras || ss > 1.01f);
+            _recHQ = Fx != null && Fx.CanPost; // always: that pass smooths the edges too
             _recSS = !_recHQ && ss > 1.01f;
             if (_recHQ || _recSS)
             {
