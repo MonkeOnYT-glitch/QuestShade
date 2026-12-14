@@ -200,7 +200,8 @@ namespace QuestShade
                 catch { FollowCamera = null; }
             }
             SlowAim(cfg, dt, ref _lensRot, _lensPos); // slow-mo: turn gently toward the NPC or object being framed
-            _lensGo.transform.SetPositionAndRotation(_lensPos, _lensRot);
+            ShakeStrength = cfg.GunShake;
+            _lensGo.transform.SetPositionAndRotation(_lensPos, _lensRot * (_vertical ? Quaternion.Euler(0f, 0f, -90f) * Shake() * Quaternion.Euler(0f, 0f, 90f) : Shake()));
             if (_hoverMat != null && _hoverWanted)
             {
                 _hoverMat.mainTexture = _screenMat.mainTexture;

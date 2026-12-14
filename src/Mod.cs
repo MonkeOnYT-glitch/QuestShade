@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.8-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.9-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.8", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.9", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -68,6 +68,7 @@ namespace QuestShade
                 try { BoneMenuUi.Build(this, _cfg); _cam.ChestProvider = BoneMenuUi.Chest; Focus.PlayerRoot = BoneMenuUi.PlayerRoot; _cam.HideHead = BoneMenuUi.HideHead; _cam.RestoreHead = BoneMenuUi.RestoreHead; _cam.UiLayerMask = BoneMenuUi.UiLayerMask; _cam.ActorPose = BoneMenuUi.ActorPose; _cam.HideHeadOf = BoneMenuUi.HideHeadOf; _cam.HeadToLayer = BoneMenuUi.HeadToLayer; Effects.LensHide = BoneMenuUi.LensHide; _cam.HeadRestore = BoneMenuUi.RestoreHeadLayer; _cam.OwnBodyToLayer = BoneMenuUi.OwnBodyToLayer;
                     Shadows.OtherPlayer = BoneMenuUi.RigOf; WallShadows.InRig = BoneMenuUi.InRig; _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; _cam.GunMuzzle = BoneMenuUi.GunMuzzle; _cam.OwnRoot = BoneMenuUi.PlayerRoot; FlashBeams.HeadsetLayer = () => _cam.LensHiddenLayer; FlashBeams.LensLayer = () => _cam.LensOnlyLayer; NullGlow.HeadsetLayer = () => _cam.LensHiddenLayer; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.PlayerDying = () => _dyingNow; NullGlow.LensLayer = () => _cam.LensOnlyLayer; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
                 catch (Exception e) { _boneLib = false; Log.Warning("BoneLib found but menu failed (gestures still work): " + e.Message); }
+                try { if (_boneLib) BoneMenuUi.OnGunshot(_cam.Gunshot); } catch (Exception e) { Log.Warning("Camera shake isn't possible here: " + e.Message); }
             }
             else Log.Msg("BoneLib not found - using controller gestures only");
         }
@@ -676,7 +677,7 @@ namespace QuestShade
         }
 
         // The timeline page's zoom slider: changes the field of view the current camera mode uses, live.
-        internal float LiveFov => _cam.UsesBodyFov ? _cfg.ChestFov : _cfg.Fov;
+        internal float LiveFov => _cam.Mode == CamMode.PoliceCam ? Mathf.Max(_cfg.ChestFov, 115f) : _cam.UsesBodyFov ? _cfg.ChestFov : _cfg.Fov;
         internal void SetLiveFov(float v)
         {
             if (_cam.UsesBodyFov) _cfg.ChestFov = v; else _cfg.Fov = v;
@@ -853,7 +854,7 @@ namespace QuestShade
             if (BetaOn && _boneLib && Time.unscaledTime >= _betaMarkAt)
             {
                 _betaMarkAt = Time.unscaledTime + 0.25f;
-                try { BoneMenuUi.MarkBeta(SlowMo.Level, _cam.Mode, _cam.MoveRecording, _cam.MoveRecordedSoFar); } catch { }
+                try { BoneMenuUi.MarkBeta(SlowMo.Level, _cam.Mode, _cam.MoveRecording, _cam.MoveRecordedSoFar, LiveFov); } catch { }
                 try { BoneMenuUi.MarkTimeline(TimelineLink.Installed ? TimelineLine : "Timeline mod: not installed", _tlManual, _tlRender, TimelineLink.Installed ? TimelineLink.PlayHead : 0f); } catch { }
             }
         }

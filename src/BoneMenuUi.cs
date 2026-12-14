@@ -157,6 +157,16 @@ namespace QuestShade
             return true;
         }
 
+        // Tells where every gun that fires is: yours, another player's or an NPC's.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void OnGunshot(Action<Vector3> shot)
+        {
+            BoneLib.Hooking.OnPostFireGun += gun =>
+            {
+                try { if (gun != null) { var m = gun.firePointTransform; shot(m != null ? m.position : gun.transform.position); } } catch { }
+            };
+        }
+
         // Muzzle of the gun you're holding (right hand first).
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static Transform GunMuzzle()
@@ -754,7 +764,7 @@ namespace QuestShade
         private static FunctionElement _moveRecBtn;
         // Timeline page: live status, play / render labels and the time slider following the playhead.
         private static FunctionElement _tlStatus, _tlPlay, _tlRender;
-        private static FloatElement _tlTime;
+        private static FloatElement _tlTime, _zoom; private static bool _zoomQuiet; private static float _zoomShown = -1f;
         private static string _tlStatusShown, _tlPlayShown, _tlRenderShown; private static float _tlTimeShown = -1f;
         public static bool SettingTimeSlider { get; private set; }
 
@@ -778,7 +788,7 @@ namespace QuestShade
         private static int _markedSlow = -1; private static CamMode _markedMode = (CamMode)(-1); private static string _markedRec;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void MarkBeta(int slowLevel, CamMode mode, bool recordingMove, float seconds)
+        public static void MarkBeta(int slowLevel, CamMode mode, bool recordingMove, float seconds, float fov)
         {
             if (slowLevel != _markedSlow)
             {
@@ -786,6 +796,13 @@ namespace QuestShade
                 for (int i = 0; i < _slowBtns.Length; i++) if (_slowBtns[i] != null) _slowBtns[i].ElementColor = i == slowLevel ? Color.green : Color.white;
             }
             if (mode != _markedMode) MarkStyles(mode);
+            // The slider belongs to the place the camera sits in now: body cameras have a wider view of their own.
+            if (_zoom != null && Mathf.Abs(fov - _zoomShown) > 0.05f)
+            {
+                _zoomShown = fov; _zoomQuiet = true;
+                try { _zoom.Value = _zoomShown; } catch { }
+                _zoomQuiet = false;
+            }
             if (_moveRecBtn != null)
             {
                 string label = recordingMove ? $"Stop recording ({(int)seconds / 60}:{(int)seconds % 60:00})" : "Record move";

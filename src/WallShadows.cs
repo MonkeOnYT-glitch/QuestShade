@@ -131,7 +131,7 @@ namespace QuestShade
             }
             if (_next < _found.Length) return;
             int total = _found.Length; _found = null;
-            _items.Clear(); _items.AddRange(_fresh); _fresh.Clear(); _dirty = true;
+            _items.Clear(); _items.AddRange(_fresh); _fresh.Clear(); _dirty = true; Lamps.WallsOld = true;
             if (!_logged) { _logged = true; Mod.Log.Msg($"Wall shadows: {_items.Count} fixed level objects can cast ({total} looked at)"); }
         }
 
@@ -150,7 +150,7 @@ namespace QuestShade
                 if (_mat.passCount < 2) { _flFailed = true; return; }
                 // Which walls: worked out a few times a second with some room around the beam, not every frame.
                 float now = Time.unscaledTime;
-                if (now >= _flPickAt || _flOn == 0 || (at - _flAt).sqrMagnitude > 0.25f || Vector3.Angle(fwd, _flDir) > 8f) { _flPickAt = now + 0.5f; _flAt = at; _flDir = fwd; PickFlash(at, fwd, angle * 0.5f + 12f, range); RecordFlash(rt); }
+                if (now >= _flPickAt || _flOn == 0 || (at - _flAt).sqrMagnitude > 0.25f || Vector3.Angle(fwd, _flDir) > 8f) { _flPickAt = now + 0.5f; _flAt = at; _flDir = fwd; PickFlash(_flDraw, at, fwd, angle * 0.5f + 12f, range, MaxFlash, false); if (_flOn++ == 0) Mod.Log.Msg($"Flashlight: {_flDraw.Count} walls / fixed objects block the beam"); RecordFlash(rt); }
                 if (_flDraw.Count == 0) return;
                 Shader.SetGlobalMatrix(VPId, vp);
                 Shader.SetGlobalVector(DrawId, new Vector4(at.x, at.y, at.z, 0f));
@@ -172,25 +172,50 @@ namespace QuestShade
             }
         }
 
-        private static void PickFlash(Vector3 at, Vector3 fwd, float half, float range)
+        // Once per lamp, into a picture of its own: how far its light gets before it hits a wall.
+        private static CommandBuffer _lpCb; private static readonly List<Item> _lpDraw = new List<Item>();
+        public static void DrawLamp(RenderTexture rt, Vector3 at, Vector3 fwd, float angle, float range, Matrix4x4 vp)
         {
-            _flDraw.Clear();
+            if (_mat == null && ShaderPack.WallCaster != null) _mat = new Material(ShaderPack.WallCaster) { name = "QuestShade_WallCaster", hideFlags = HideFlags.HideAndDontSave };
+            _lpCb ??= new CommandBuffer { name = "QuestShade lamp walls" };
+            _lpCb.Clear();
+            _lpCb.SetRenderTarget(new RenderTargetIdentifier(rt));
+            _lpCb.ClearRenderTarget(false, true, new Color(1000f, 0f, 0f, 1f));
+            if (!_failed && _mat != null && _mat.passCount >= 2)
+            {
+                PickFlash(_lpDraw, at, fwd, angle * 0.5f + 5f, range, 140, true);
+                foreach (var it in _lpDraw)
+                {
+                    if (it.R == null || !it.R.enabled || !it.R.gameObject.activeInHierarchy) continue;
+                    for (int s = 0; s < it.Subs; s++) if ((it.Solid & (1u << s)) != 0) _lpCb.DrawRenderer(it.R, _mat, s, 1);
+                }
+            }
+            Shader.SetGlobalMatrix(VPId, vp);
+            Shader.SetGlobalVector(DrawId, new Vector4(at.x, at.y, at.z, 0f));
+            Graphics.ExecuteCommandBuffer(_lpCb);
+        }
+
+        private static void PickFlash(List<Item> to, Vector3 at, Vector3 fwd, float half, float range, int max, bool lamp)
+        {
+            to.Clear();
             float cos = Mathf.Cos(half * Mathf.Deg2Rad), sin = Mathf.Sin(half * Mathf.Deg2Rad);
             for (int i = 0; i < _items.Count; i++)
             {
                 var it = _items[i]; var e = it.E;
                 it.D = Gap(it.C.x - at.x, e.x) + Gap(it.C.y - at.y, e.y) + Gap(it.C.z - at.z, e.z);
                 if (it.D > range * range) continue;
+                // The lamp's own shade and holder, or the post it hangs on.
+                if (lamp && it.D <= 0.0025f && e.x < 0.8f && e.y < 0.8f && e.z < 0.8f) continue;
+                if (lamp && it.D <= 0f && (e.x < 0.8f || e.y < 0.8f || e.z < 0.8f)) continue;
                 float vx = it.C.x - at.x, vy = it.C.y - at.y, vz = it.C.z - at.z;
                 float r = (float)Math.Sqrt(e.x * e.x + e.y * e.y + e.z * e.z), along = vx * fwd.x + vy * fwd.y + vz * fwd.z, d2 = vx * vx + vy * vy + vz * vz;
                 if (along < -r || along > range + r) continue;
                 // Ball against cone.
                 float side = (float)Math.Sqrt(Math.Max(0f, d2 - along * along));
                 if (d2 > r * r && side * cos - along * sin > r) continue;
-                _flDraw.Add(it);
+                to.Add(it);
             }
-            if (_flDraw.Count > MaxFlash) { _flDraw.Sort((a, b) => a.D.CompareTo(b.D)); _flDraw.RemoveRange(MaxFlash, _flDraw.Count - MaxFlash); }
-            if (_flOn++ == 0) Mod.Log.Msg($"Flashlight: {_flDraw.Count} walls / fixed objects block the beam");
+            if (to.Count > max) { to.Sort((a, b) => a.D.CompareTo(b.D)); to.RemoveRange(max, to.Count - max); }
         }
 
         // Spread over about ten frames (it was one frame of 35-45 ms every two metres you walked); the map you have stays up until then.

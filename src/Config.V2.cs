@@ -12,7 +12,7 @@ namespace QuestShade
     {
         // Camera
         public bool PinchZoom = true, ThrowCamera, CamLight, QuickRecord, WristPreview, WristPreviewRight = true, ResumeRecording = true;
-        public float CamLightPower = 1f, Steady = 0f;
+        public float CamLightPower = 1f, Steady = 0f, GunShake = 0.5f;
         public float GunCamUp = 0.07f, GunCamBack = 0.14f, GunCamSide = 0f;
         // Headset
         public bool HeadsetEffects = true, HeadsetDof, HideSelf;
@@ -54,6 +54,7 @@ namespace QuestShade
             WristPreviewRight = ini.Bool("Camera", "WristPreviewRight", true);
             ResumeRecording = ini.Bool("Camera", "ResumeRecordingAfterLoading", true);
             Steady = Mathf.Clamp01(ini.Float("Camera", "Steady", 0f));
+            GunShake = Mathf.Clamp(ini.Float("Camera", "GunShake", 0.5f), 0f, 2f);
             GunCamUp = Mathf.Clamp(ini.Float("Camera", "GunCamUp", 0.07f), -0.3f, 0.4f);
             GunCamBack = Mathf.Clamp(ini.Float("Camera", "GunCamBack", 0.14f), -0.3f, 0.8f);
             GunCamSide = Mathf.Clamp(ini.Float("Camera", "GunCamSide", 0f), -0.3f, 0.3f);
@@ -90,7 +91,7 @@ namespace QuestShade
             SetKey("Camera", "QuickRecord", B(QuickRecord));
             SetKey("Camera", "WristPreview", B(WristPreview)); SetKey("Camera", "WristPreviewRight", B(WristPreviewRight));
             SetKey("Camera", "ResumeRecordingAfterLoading", B(ResumeRecording));
-            SetKey("Camera", "Steady", F(Steady));
+            SetKey("Camera", "Steady", F(Steady)); SetKey("Camera", "GunShake", F(GunShake));
             SetKey("Camera", "GunCamUp", F(GunCamUp)); SetKey("Camera", "GunCamBack", F(GunCamBack)); SetKey("Camera", "GunCamSide", F(GunCamSide));
             SetKey("General", "HeadsetEffects", B(HeadsetEffects)); SetKey("General", "HeadsetDepthOfField", B(HeadsetDof));
             SetKey("General", "HideOwnBody", B(HideSelf));

@@ -164,12 +164,17 @@ Shader "Hidden/QuestShade/FinalBlit"
 
             #include "QSWorld.hlsl"
 
-            // 1 = lit, 0 = shadowed, with bilinear blending between the 4 nearest shadow-map texels (read in one go).
+            // 1 = lit, 0 = shadowed, with bilinear blending between the 4 nearest shadow-map texels.
+            // Read one by one, never with GATHER: on the headset that gave only rows of dots instead of a shadow (fine on PC).
             half QSPcf(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float t)
             {
                 float2 p = uv / t - 0.5, f = frac(p);
-                half4 g = GATHER_RED_TEXTURE2D(tex, smp, (floor(p) + 1) * t) >= d ? 1 : 0;
-                return lerp(lerp(g.w, g.z, f.x), lerp(g.x, g.y, f.x), f.y);
+                float2 b = (floor(p) + 0.5) * t;
+                half a0 = SAMPLE_TEXTURE2D_LOD(tex, smp, b, 0).r >= d ? 1 : 0;
+                half a1 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(t, 0), 0).r >= d ? 1 : 0;
+                half a2 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(0, t), 0).r >= d ? 1 : 0;
+                half a3 = SAMPLE_TEXTURE2D_LOD(tex, smp, b + float2(t, t), 0).r >= d ? 1 : 0;
+                return lerp(lerp(a0, a1, f.x), lerp(a2, a3, f.x), f.y);
             }
 
             // A surface the light only grazes gets further away a lot within one map texel: allow for that, or it draws lines on itself.
@@ -230,7 +235,9 @@ Shader "Hidden/QuestShade/FinalBlit"
             float4 _QS_FLPos;     // xyz: flashlight position, w: strength (0 = off)
             float4 _QS_FLDir;     // xyz: beam direction, w: cos(outer half-angle)
             float4 _QS_FLParams;  // x: range, y: 1/res, z: cos(inner half-angle), w: bias (m)
-            float4 _QS_FLParams2; // x: extra flashlight light on every surface (0 = off)
+            float4 _QS_FLParams2; // x: extra flashlight light on every surface (0 = off), y: reaches further, w: 1 = this is a lamp, with its walls in a map of their own
+            float4 _QS_FLCol;     // rgb: colour of that light
+            TEXTURE2D(_QS_LSTex); SAMPLER(sampler_QS_LSTex);
 
             // x: flashlight shadow (1 = not blocked), y: how strongly the flashlight lights this spot (0..1)
             half2 QSFlash(float3 w, float3 nrm)
@@ -258,14 +265,16 @@ Shader "Hidden/QuestShade/FinalBlit"
                 // Smooth falloffs: soft beam edge and a light-like fade with distance (bright close, long gentle tail),
                 // instead of straight lines that left bright bands and dark patches.
                 half cone = smoothstep(_QS_FLDir.w, _QS_FLParams.z, cosA);
-                float k = dist / (_QS_FLParams.x * 0.3);
+                float k = dist / (_QS_FLParams.x * (0.3 + _QS_FLParams2.y));
                 half near = saturate(1 / (1 + k * k) - 0.05 * dist / _QS_FLParams.x);
                 half beam = face * cone * near;
+                // Where a wall already stops the lamp there is no light to add, and no shadow either (the level has that painted in).
+                UNITY_BRANCH if (_QS_FLParams2.w > 0.5) beam *= QSPcf(TEXTURE2D_ARGS(_QS_LSTex, sampler_QS_LSTex), fuv, d - 0.04, t);
                 return half2(1 - (1 - lit) * beam * _QS_FLPos.w, lit * beam);
             }
 
             bool QSShadowOn() { return _QS_NoWorld < 0.5 && (_QS_SMOrigin.w > 0 || _QS_FLPos.w > 0); }
-            half QSShadow(float2 uv, half3 c)
+            half3 QSShadow(float2 uv, half3 c)
             {
                 UNITY_BRANCH if (!QSShadowOn()) return 1;
                 // World position and surface direction first (screen derivatives must come before any per-pixel branch).
@@ -279,7 +288,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float3 nrm = normalize(cross(ddy(w), ddx(w)));
                 nrm = dot(nrm, wn - w) < 0 ? -nrm : nrm; // face the viewer
                 if (Linear01Depth(raw, _ZBufferParams) > 0.995) return 1; // sky / nothing there
-                half s = 1;
+                half3 s = 1;
                 UNITY_BRANCH if (_QS_SMOrigin.w > 0) s = QSSunShadow(w, nrm, distance(w, wn));
                 // The darker of the two, never both on top of each other.
                 UNITY_BRANCH if (_QS_SWOrigin.w > 0) s = min(s, QSWallShadow(w, nrm, c));
@@ -289,7 +298,9 @@ Shader "Hidden/QuestShade/FinalBlit"
                 s = lerp(s, 1, saturate(f.y * 1.5));
                 // QuestShade's own flashlight light on top: BONELAB's flashlight only lights materials that take extra lights, so whole
                 // walls and floors stayed dark. This brightens every surface the beam actually reaches (not through blockers).
-                s *= f.x * (1 + f.y * _QS_FLParams2.x);
+                // A lamp lights up dark things the most, and doesn't burn out what is bright already.
+                half lift = lerp(1, 1.8 / (1 + 5 * dot(c, half3(0.3, 0.6, 0.1))), _QS_FLParams2.w);
+                s *= f.x * (1 + f.y * _QS_FLParams2.x * lift * _QS_FLCol.rgb);
                 // Menus and screens have no depth of their own: keep the shadow of what is behind them off them.
                 UNITY_BRANCH if (_QS_Panels.x > 0) s = lerp(s, 1, QSPanels(wn, w));
                 return s;

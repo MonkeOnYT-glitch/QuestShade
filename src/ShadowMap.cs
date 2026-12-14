@@ -105,7 +105,7 @@ namespace QuestShade
             }
         }
 
-        private static Matrix4x4 _view, _proj; private static Vector3 _dir; private static float _texel, _res1, _listAt; private static int _listVer = -1; private static RenderTexture _listRt;
+        private static Matrix4x4 _view, _proj; private static Vector3 _dir; private static float _texel, _res1, _listAt; private static int _listVer = -1; private static RenderTexture _listRt; private static Transform _listSkip;
         private static CommandBuffer _cb, _flCb; private static bool _drawWarned;
         private static Matrix4x4 View(Vector3 at, Quaternion rot) => Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(at, rot, Vector3.one).inverse;
         private static readonly Matrix4x4 ScaleBias = Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f));
@@ -119,8 +119,9 @@ namespace QuestShade
             {
                 // The list follows moving things by itself; it is only written again when something was added, removed or switched off.
                 float now = Time.unscaledTime;
-                if (_listVer != Shadows.CastVersion || now >= _listAt || _listRt != _rt) { _listVer = Shadows.CastVersion; _listAt = now + 0.25f; _listRt = _rt; Record(ref _cb, _rt); if (_flRt != null) Record(ref _flCb, _flRt); }
+                if (_listVer != Shadows.CastVersion || now >= _listAt || _listRt != _rt || _listSkip != Lamps.Skip) { _listVer = Shadows.CastVersion; _listAt = now + 0.25f; _listRt = _rt; _listSkip = Lamps.Skip; Record(ref _cb, _rt); if (_flRt != null) Record(ref _flCb, _flRt, _listSkip); }
                 RenderFlash(_cfg);
+                if (_dark <= 0.001f) { Prof.Add("(drawing shadow maps)", t0); return; } // a lamp has taken over from the sun
                 Shader.SetGlobalFloat(ModeId, 0f);
                 Shader.SetGlobalMatrix(VPId, GL.GetGPUProjectionMatrix(_proj, true) * _view);
                 Shader.SetGlobalVector(DirId, new Vector4(_dir.x, _dir.y, _dir.z, _res1));
@@ -134,14 +135,14 @@ namespace QuestShade
             Prof.Add("(drawing shadow maps)", t0);
         }
 
-        private static void Record(ref CommandBuffer cb, RenderTexture rt)
+        private static void Record(ref CommandBuffer cb, RenderTexture rt, Transform skip = null)
         {
             cb ??= new CommandBuffer { name = "QuestShade shadow map" };
             cb.Clear();
             // Depth is only needed while drawing: never read back in or written out, which a Quest GPU would otherwise do every frame.
             cb.SetRenderTarget(new RenderTargetIdentifier(rt), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
             cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
-            Shadows.DrawCasts(cb);
+            Shadows.DrawCasts(cb, skip);
         }
 
         // Anything for the final pass to draw?
@@ -197,7 +198,8 @@ namespace QuestShade
         {
             Light l = null;
             if (cfg.FlashlightShadows) { try { l = Flashlights.ActiveSpot(); } catch { } }
-            if (l == null) { _flStrength = 0f; Shader.SetGlobalVector(FLPosId, Vector4.zero); return; }
+            bool lamp = l == null && Lamps.On;
+            if (l == null && !lamp) { _flStrength = 0f; Shader.SetGlobalVector(FLPosId, Vector4.zero); return; }
             int res = 1024;
             if (_flRt == null)
             {
@@ -205,8 +207,10 @@ namespace QuestShade
                 _flRt = new RenderTexture(res, res, 16, fmt, RenderTextureReadWrite.Linear)
                 { name = "QuestShade_FlashShadowMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
                 _flRt.Create();
-                Record(ref _flCb, _flRt);
+                Record(ref _flCb, _flRt, Lamps.Skip);
             }
+            if (lamp) { RenderLamp(cfg, res); return; }
+            Shader.SetGlobalVector(FLColId, Vector4.one);
             var t = l.transform;
             float spot = Mathf.Clamp(l.spotAngle, 10f, 150f), range = Mathf.Clamp(l.range, 2f, 25f);
             var view = View(t.position, t.rotation); var proj = Matrix4x4.Perspective(spot + 4f, 1f, 0.25f, range);
@@ -230,6 +234,38 @@ namespace QuestShade
             if (!_flLogged) { _flLogged = true; Mod.Log.Msg($"Flashlight shadows on ({spot:0} deg, {range:0} m)"); }
         }
         private static bool _flLogged;
+
+        // A lamp: you, NPCs and things are drawn every frame, the walls around it only once (they tell where its light doesn't reach).
+        private static RenderTexture _lampRt; private static Matrix4x4 _lampVp;
+        private static readonly int FLColId = Shader.PropertyToID("_QS_FLCol"), LampTexId = Shader.PropertyToID("_QS_LSTex");
+        private static void RenderLamp(Config cfg, int res)
+        {
+            if (_lampRt == null)
+            {
+                _lampRt = new RenderTexture(res, res, 0, _flRt.format, RenderTextureReadWrite.Linear)
+                { name = "QuestShade_LampWalls", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
+                _lampRt.Create(); Lamps.WallsOld = true;
+            }
+            Vector3 at = Lamps.Pos, fwd = Lamps.Aim; float fov = Lamps.Fov, range = Lamps.Range;
+            var view = View(at, Quaternion.LookRotation(fwd, Mathf.Abs(fwd.y) > 0.99f ? Vector3.forward : Vector3.up));
+            var proj = Matrix4x4.Perspective(fov + 4f, 1f, 0.25f, range);
+            var vp = GL.GetGPUProjectionMatrix(proj, true) * view;
+            if (Lamps.WallsOld) { Lamps.WallsOld = false; WallShadows.DrawLamp(_lampRt, at, fwd, fov + 4f, range, vp); }
+            _flPos = at;
+            Shader.SetGlobalVector(OriginId, new Vector4(at.x, at.y, at.z, 0f));
+            Shader.SetGlobalVector(DirId, new Vector4(fwd.x, fwd.y, fwd.z, 0f));
+            Shader.SetGlobalFloat(ModeId, 1f);
+            Shader.SetGlobalMatrix(VPId, vp);
+            Graphics.ExecuteCommandBuffer(_flCb);
+            Shader.SetGlobalTexture(FLTexId, _flRt); Shader.SetGlobalTexture(LampTexId, _lampRt);
+            Shader.SetGlobalMatrix(FLMId, proj * view);
+            float half = fov * 0.5f * Mathf.Deg2Rad;
+            Shader.SetGlobalVector(FLDirId, new Vector4(fwd.x, fwd.y, fwd.z, Mathf.Cos(half)));
+            Shader.SetGlobalVector(FLParamsId, new Vector4(range, 1f / res, Mathf.Cos(half * 0.6f), 0.06f));
+            Shader.SetGlobalVector(FLColId, new Vector4(Lamps.Tint.r, Lamps.Tint.g, Lamps.Tint.b, 1f));
+            _flStrength = Mathf.Clamp01(cfg.ShadowDarkness) * Lamps.Share * Lamps.K;
+            Shader.SetGlobalVector(FLParams2Id, new Vector4(Lamps.Gain * Lamps.K, 0.2f, 0f, 1f));
+        }
 
         private static void Ensure(int res)
         {

@@ -67,7 +67,7 @@ namespace QuestShade
             foreach (var (name, mode) in styles) { var m = mode; _styleBtns[(int)m] = style.CreateFunction(name, Color.white, () => { mod.SetCameraMode(m); MarkStyles(m); }); }
             MarkStyles(cfg.DefaultMode);
 
-            cam.CreateFloat("Zoom (field of view)", Color.white, cfg.Fov, 5f, 10f, 150f, v => { cfg.Fov = v; Save(); });
+            _zoom = cam.CreateFloat("Zoom (field of view)", Color.white, mod.LiveFov, 5f, 10f, 150f, v => { if (!_zoomQuiet) mod.SetLiveFov(v); });
             cam.CreateBool("Screen on your wrist", Color.white, cfg.WristPreview, v => { cfg.WristPreview = v; SaveCam(); });
 
             var over = cam.CreatePage("Overlay", Color.white, 8, true);
@@ -81,6 +81,7 @@ namespace QuestShade
             set.CreateBool("Microphone", Color.white, cfg.RecordMic, v => mod.SetMic(v));
             set.CreateInt("Photo timer (s)", Color.white, cfg.PhotoTimer, 1, 0, 10, v => { cfg.PhotoTimer = v; Save(); });
             set.CreateFloat("Steady (less shake)", Color.white, cfg.Steady, 0.1f, 0f, 1f, v => { cfg.Steady = v; Save(); });
+            set.CreateFloat("Gunshots shake the camera (0 = off)", Color.white, cfg.GunShake, 0.25f, 0f, 2f, v => { cfg.GunShake = v; Save(); });
             set.CreateFloat("Fisheye", Color.white, cfg.Fisheye, 0.1f, 0f, 1f, v => { cfg.Fisheye = v; Save(); });
             set.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; Save(); mod.ReapplyEffects(); });
             set.CreateBool("Camera light", Warm, cfg.CamLight, v => { cfg.CamLight = v; Save(); });
@@ -141,6 +142,7 @@ namespace QuestShade
             world.CreateBool("Shadows", Color.white, cfg.Shadows, v => { cfg.Shadows = v; Save(); if (v) Shadows.Retry(); });
             world.CreateFloat("Shadow darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; Save(); });
             world.CreateBool("Walls cast shadows too", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; cfg.FlashlightWorldShadows = v; Save(); });
+            world.CreateBool("Lamps cast shadows and light", Color.white, cfg.LampLight, v => { cfg.LampLight = v; Save(); });
             world.CreateFloat("Lighten the map's own shadows", Color.white, cfg.LightenBaked, 0.1f, 0f, 1f, v => { cfg.LightenBaked = v; Save(); });
             MenuV2.BloodPage(world, cfg);
             world.CreateFloat("Wet floors", Color.white, cfg.Wet, 0.1f, 0f, 1f, v => { cfg.Wet = v; Save(); });
@@ -203,6 +205,7 @@ namespace QuestShade
             // Everything on one page, top to bottom in the order you use it.
             var tl = film.CreatePage("Timeline (needs the Timeline mod)", new Color(1f, 0.62f, 0.15f), 8, true);
             tl.CreateFunction("How to use", Info, () => Notify("1. Record your scene with the Timeline mod.  2. Show recorded people.  3. Move the Time slider to a moment and Add a shot.  4. Render: QuestShade films the whole clip with your shots and saves the video.", 10f));
+            tl.CreateBool("Film by itself when a Timeline plays", Color.white, cfg.TimelineFilm && cfg.TimelineAutoRecord, v => { cfg.TimelineFilm = cfg.TimelineAutoRecord = v; cfg.SaveMenuSettings(); });
             _tlStatus = tl.CreateFunction("Status", Color.white, () => Notify(mod.TimelineLine, 3f));
             tl.CreateFunction("Show recorded people", new Color(0.45f, 0.9f, 1f), () => mod.ShowTimelinePeople());
             _tlPlay = tl.CreateFunction("Play preview", Color.green, () => mod.TimelinePlayPause());

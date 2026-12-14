@@ -27,7 +27,7 @@ namespace QuestShade
         public bool HeadsetBloom = false;
         public bool MotionBlur = false;
         // Shadow map (test): world-space shadows on every surface. CpuMatrices / FlipY are test switches for the per-eye math.
-        public bool FlashlightShadows = true, FlashlightWorldShadows = true; public float FlashShadowDarkness = 0.4f, FlashlightLight = 0.35f;
+        public bool LampLight = true, FlashlightShadows = true, FlashlightWorldShadows = true; public float FlashShadowDarkness = 0.4f, FlashlightLight = 0.35f;
         public bool ShadowMap = true, ShadowMapCpuMatrices = false, ShadowMapFlipY = false, ShadowMapCamera = true, ShadowMapCameraFlipY = false;
         public int ShadowMapRes = 2048;
         public float ShadowMapRange = 6f, ShadowMapBias = 0.02f, ShadowMapSoftness = 1f;
@@ -283,6 +283,7 @@ namespace QuestShade
             ShadowMapSoftness = ini.Float("Lighting", "ShadowMapSoftness", 1f);
             ShadowMapCamera = ini.Bool("Lighting", "ShadowMapCamera", true);
             FlashlightShadows = ini.Bool("Lighting", "FlashlightShadows", true);
+            LampLight = ini.Bool("General", "LampLight", true);
             FlashlightWorldShadows = ini.Bool("Lighting", "FlashlightWorldShadows", true);
             FlashShadowDarkness = ini.Float("Lighting", "FlashShadowDarkness", 0.4f);
             FlashlightLight = ini.Float("Lighting", "FlashlightLight", 0.35f);
@@ -317,7 +318,7 @@ namespace QuestShade
             PhotoHeight = Mathf.Clamp(ini.Int("Camera", "PhotoHeight", 1080), 128, 4096);
             PhotoMsaa = ini.Int("Camera", "PhotoMSAA", 2) switch { >= 8 => 8, >= 4 => 4, >= 2 => 2, _ => 1 };
             if (Application.platform == RuntimePlatform.Android) PhotoMsaa = 1;
-            Fov = Mathf.Clamp(ini.Float("Camera", "FieldOfView", 60f), 10f, 140f);
+            Fov = Mathf.Clamp(ini.Float("Camera", "FieldOfView", 60f), 10f, 150f);
             var fc = ini.Float("Camera", "FarClip", 0f);
             FarClip = fc <= 0f ? 0f : Mathf.Clamp(fc, 10f, 100000f);
             Smoothing = Mathf.Clamp01(ini.Float("Camera", "Smoothing", 0.12f));
@@ -674,6 +675,7 @@ namespace QuestShade
             SetKey("Controls", "Shortcuts", ControllerShortcuts ? "true" : "false");
             SetKey("Controls", "LeftHanded", LeftHanded ? "true" : "false");
             SetKey("General", "DarkMaps", DarkMaps.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            SetKey("General", "LampLight", LampLight ? "true" : "false");
             SetKey("General", "LightenBaked", LightenBaked.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("General", "FlashlightBoost", FlashlightBoost.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("Camera", "HurtEffect", HurtEffect ? "true" : "false");

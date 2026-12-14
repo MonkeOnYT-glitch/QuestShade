@@ -43,7 +43,7 @@ namespace QuestShade
 
         public static void OnLevel()
         {
-            WallShadows.OnLevel();
+            WallShadows.OnLevel(); Lamps.OnLevel();
             _skipRoots.Clear(); _bodyRoot.Clear(); _colBody.Clear(); _mineBodies.Clear(); _bodyPlayer.Clear(); _scan = null;
             _sun = null; _sunAt = Time.unscaledTime + 2f; _fade = 0f; _logged = false; _plane = false; _wall = false; _sunSeen = false;
             _wait = Time.unscaledTime + 4f;
@@ -360,11 +360,11 @@ namespace QuestShade
             Let(_bodyCasts); _avatarId = 0; ClearOthers(); _nextOthers = 0f;
         }
 
-        public static void DrawCasts(CommandBuffer cb)
+        public static void DrawCasts(CommandBuffer cb, Transform skip = null)
         {
             // Your body counts even while a camera has your head or body hidden: that is only for that camera's picture.
             Draw(cb, _bodyCasts, true); Draw(cb, _heldCasts);
-            foreach (var g in _groups) Draw(cb, g.Casts);
+            foreach (var g in _groups) if (skip == null || g.Root == null || (g.Root != skip && !skip.IsChildOf(g.Root))) Draw(cb, g.Casts);
         }
         private static void Draw(CommandBuffer cb, List<Caster> list, bool hiddenToo = false)
         {
@@ -669,6 +669,7 @@ namespace QuestShade
                 T("npcs: build " + root.name);
                 var grp = new Group { Root = root, RootId = id, Player = body != null, Npc = npc };
                 var from = body != null ? body : root;
+                if (_mapMode && body == null && !npc) Lamps.AddProp(root);
                 int meshes0 = meshes, skins0 = skins;
                 var smrs = from.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                 var mrs = from.GetComponentsInChildren<MeshRenderer>(false);
@@ -952,8 +953,9 @@ namespace QuestShade
                 foreach (var g in _heldGroups) foreach (var r in g.Copies) if (r != null && !r.enabled) r.enabled = true;
             }
 
-            if (cfg.WallShadows || (cfg.FlashlightShadows && cfg.FlashlightWorldShadows)) WallShadows.Tick(head.transform.position, _dir, cfg.WallShadows); else WallShadows.Off();
-            ShadowMap.Update(cfg, head, Lens, _dir, Mathf.Clamp01(cfg.ShadowDarkness) * 0.8f);
+            Lamps.Tick(cfg, head.transform.position, _sun != null && _sun.isActiveAndEnabled ? _sun.intensity : 0f, Flashlights.AnyOn);
+            if (cfg.WallShadows || cfg.LampLight || (cfg.FlashlightShadows && cfg.FlashlightWorldShadows)) WallShadows.Tick(head.transform.position, _dir, cfg.WallShadows && Lamps.K < 0.99f); else WallShadows.Off();
+            ShadowMap.Update(cfg, head, Lens, _dir, Mathf.Clamp01(cfg.ShadowDarkness) * 0.8f * (1f - Lamps.K));
             if (!_mapLogged) { _mapLogged = true; Mod.Log.Msg($"Shadows: shadow map casters: {_bodyCasts.Count} body, {_heldCasts.Count} held parts, {_groups.Count} NPCs/props"); }
         }
 
