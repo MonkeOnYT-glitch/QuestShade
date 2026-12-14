@@ -141,7 +141,7 @@ namespace QuestShade
             world.CreateBool("Shadows", Color.white, cfg.Shadows, v => { cfg.Shadows = v; Save(); if (v) Shadows.Retry(); });
             world.CreateFloat("Shadow darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; Save(); });
             world.CreateBool("Walls cast shadows too", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; cfg.FlashlightWorldShadows = v; Save(); });
-            world.CreateFloat("Brighten very dark maps", Color.white, cfg.DarkMaps, 0.1f, 0f, 1f, v => { cfg.DarkMaps = v; Save(); mod.ReapplyEffects(); });
+            world.CreateFloat("Lighten the map's own shadows", Color.white, cfg.LightenBaked, 0.1f, 0f, 1f, v => { cfg.LightenBaked = v; Save(); });
             MenuV2.BloodPage(world, cfg);
             world.CreateFloat("Wet floors", Color.white, cfg.Wet, 0.1f, 0f, 1f, v => { cfg.Wet = v; Save(); });
             world.CreateFloat("Clouds", Color.white, cfg.Clouds, 0.1f, 0f, 1f, v => { cfg.Clouds = v; Save(); });
@@ -179,6 +179,7 @@ namespace QuestShade
             cam.CreateFloat("Camera light brightness", Color.white, cfg.CamLightPower, 0.2f, 0.2f, 3f, v => { cfg.CamLightPower = v; Save(); });
 
             var look = more.CreatePage("More look settings", Color.white, 8, true);
+            look.CreateFloat("Brighten very dark maps", Color.white, cfg.DarkMaps, 0.1f, 0f, 1f, v => { cfg.DarkMaps = v; SaveFx(); });
             look.CreateBool("Flashlight beams", Color.white, cfg.FlashlightBeams, v => { cfg.FlashlightBeams = v; Save(); });
             look.CreateFloat("Flashlight boost", Color.white, cfg.FlashlightBoost, 0.25f, 0f, 2f, v => { cfg.FlashlightBoost = v; Save(); });
             look.CreateBool("Other players' shadows", Color.white, cfg.PlayerShadows, v => { cfg.PlayerShadows = v; Save(); });

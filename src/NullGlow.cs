@@ -17,11 +17,12 @@ namespace QuestShade
         private sealed class Glow { public Transform Npc; public readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer head, SkinnedMeshRenderer lens)> Copies = new List<(SkinnedMeshRenderer, SkinnedMeshRenderer, SkinnedMeshRenderer)>(); }
         private static readonly Dictionary<IntPtr, Glow> _glows = new Dictionary<IntPtr, Glow>();
         private static Material _matHead, _matLens;
-        private static float _nextScan;
+        private static float _nextScan, _nextFull;
+        private static readonly HashSet<IntPtr> _not = new HashSet<IntPtr>(); // NPCs that turned out not to be nullbodies
         private static bool _on, _logged, _namesLogged, _stereo;
         private static Color _color;
 
-        public static void OnLevel() { _glows.Clear(); NullColor.Sweep(); _nextScan = Time.unscaledTime + 4f; }
+        public static void OnLevel() { _glows.Clear(); _not.Clear(); Shadows.Npcs.Clear(); _nextFull = 0f; NullColor.Sweep(); _nextScan = Time.unscaledTime + 4f; }
 
         public static void Tick(Config cfg, Vector3 player, bool beta)
         {
@@ -99,16 +100,26 @@ namespace QuestShade
                 // Only NPCs have an AI brain: far fewer objects to look through than every pooled item in the level.
                 var found = new List<(Transform root, Poolee p, float d)>();
                 var seen = new HashSet<IntPtr>();
-                foreach (var brain in UnityEngine.Object.FindObjectsOfType<Il2CppSLZ.Marrow.AI.AIBrain>())
+                void Look(Transform root, Poolee p)
                 {
-                    if (brain == null || !brain.gameObject.activeInHierarchy) continue;
-                    var p = brain.GetComponentInParent<Poolee>();
-                    var root = p != null ? p.transform : brain.transform.root;
-                    if (root == null || _glows.ContainsKey(root.Pointer) || !seen.Add(root.Pointer)) continue;
-                    if (!IsNullbody(root, p)) continue;
+                    if (root == null || _glows.ContainsKey(root.Pointer) || _not.Contains(root.Pointer) || !seen.Add(root.Pointer)) return;
+                    if (!IsNullbody(root, p)) { _not.Add(root.Pointer); return; }
                     found.Add((root, p, (root.position - player).sqrMagnitude));
                 }
-                if (found.Count == 0 && seen.Count > 0 && !_namesLogged)
+                // The ones near you are known already from the shadows. Searching the whole game takes 8 ms, so that happens rarely.
+                foreach (var t in Shadows.Npcs) if (t != null && t.gameObject.activeInHierarchy) Look(t, t.GetComponent<Poolee>());
+                float now = Time.unscaledTime; bool full = now >= _nextFull;
+                if (full)
+                {
+                    _nextFull = now + (cfg.Shadows ? 15f : 5f);
+                    foreach (var brain in UnityEngine.Object.FindObjectsOfType<Il2CppSLZ.Marrow.AI.AIBrain>())
+                    {
+                        if (brain == null || !brain.gameObject.activeInHierarchy) continue;
+                        var p = brain.GetComponentInParent<Poolee>();
+                        Look(p != null ? p.transform : brain.transform.root, p);
+                    }
+                }
+                if (full && found.Count == 0 && seen.Count > 0 && !_namesLogged)
                 {
                     _namesLogged = true;
                     var names = new List<string>();

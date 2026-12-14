@@ -6,7 +6,7 @@ TEXTURE2D(_QS_NoiseTex); SAMPLER(sampler_QS_NoiseTex);
 float4x4 _QS_VP0, _QS_VP1, _QS_PVP0, _QS_PVP1; // world -> clip per eye, this frame and the one before
 float4 _QS_MB;     // x: headset motion blur strength (0 = off)
 float4 _QS_MBC;    // straight ahead in each eye: xy left, zw right
-float4 _QS_Wet;    // x: wetness 0..1, y: time, z: nothing above this height gets wet (hands, tables)
+float4 _QS_Wet;    // x: wetness 0..1, y: time, z: nothing above this height gets wet (hands, tables), w: 1 = headset
 float4 _QS_Cloud;  // x: amount 0..1, yz: wind offset
 float4 _QS_CloudTint;
 TEXTURECUBE(_QS_RefTex); SAMPLER(sampler_QS_RefTex); // the level's own reflection probe nearest to you
@@ -33,7 +33,7 @@ float2 QSClipUV(float4 c)
     return n;
 }
 
-half3 QSProbe(float3 w, float3 r)
+half3 QSProbe(float3 w, float3 r, float blur)
 {
     if (_QS_RefPos.w > 0.5)
     {
@@ -43,7 +43,7 @@ half3 QSProbe(float3 w, float3 r)
         float t = min(m.x, min(m.y, m.z));
         if (t > 0) r = w + r * t - _QS_RefPos.xyz;
     }
-    half4 e = SAMPLE_TEXTURECUBE_LOD(_QS_RefTex, sampler_QS_RefTex, r, 1.5);
+    half4 e = SAMPLE_TEXTURECUBE_LOD(_QS_RefTex, sampler_QS_RefTex, r, blur);
     half a = max(_QS_RefHDR.w * (e.a - 1) + 1, 0);
     return min(_QS_RefHDR.x * pow(a, _QS_RefHDR.y) * e.rgb, 4);
 }
@@ -58,11 +58,22 @@ half3 QSWetFloor(half3 c, float2 uv, float3 w, float3 dir, float3 nrm, float dis
     half puddle = smoothstep(0.44, 0.56, n0);
     half wet = saturate(_QS_Wet.x * 1.4) * lerp(puddle, 1, _QS_Wet.x * _QS_Wet.x * 0.6) * up;
     if (wet <= 0.01) return c;
+    // In the headset: only the level's own reflection picture, softly. Mirroring what is on screen looks right on a flat picture, but in VR
+    // each eye finds something else to mirror, it ends in a line that moves with your head, and it swims when you turn. Cheaper too.
+    UNITY_BRANCH if (_QS_Wet.w > 0.5)
+    {
+        half2 wob = half2(QSNoiseL(w.xz * 0.4, lod + 2), QSNoiseL(w.zx * 0.4, lod + 2)) - 0.5; // still water: nothing crawls
+        float3 hn = normalize(float3(wob.x * 0.03, 1, wob.y * 0.03)), hr = reflect(dir, hn);
+        hr.y = max(hr.y, 0.02);
+        half3 soft = min(QSProbe(w, normalize(hr), 2.5), 1.5);
+        half hf = 0.09 + 0.5 * pow(1 - saturate(dot(-dir, hn)), 4);
+        return lerp(c * lerp(1, 0.7, wet), soft, hf * wet);
+    }
     float2 rip = float2(QSNoiseL(w.xz * 0.55 + _QS_Wet.y * 0.012, lod + 1), QSNoiseL(w.zx * 0.55 - _QS_Wet.y * 0.01, lod + 1)) - 0.5;
     float3 n = normalize(float3(rip.x * 0.02, 1, rip.y * 0.02));
     float3 r = reflect(dir, n);
     r.y = max(r.y, 0.02); r = normalize(r);
-    half3 refl = QSProbe(w, r);
+    half3 refl = QSProbe(w, r, 1.5);
 
     // Things on screen reflect for real: walk along the ray until it goes behind something, then narrow that down.
     float3 o = w + float3(0, 0.02, 0);

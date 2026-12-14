@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.7-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.8-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.7", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.8", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -84,7 +84,7 @@ namespace QuestShade
             _cam.OnSceneLoaded();
             Flashlights.Reset();
             Lighting.OnLevel();
-            Shadows.OnLevel();
+            Shadows.OnLevel(); BakedShadows.OnLevel();
             NullGlow.OnLevel(); WristChat.OnLevel(); WorldFx.OnLevel(); SelfHide.OnLevel(); Blood.OnLevel(); Panels.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
             Director.Clear(); _tlManual = _tlRender = false;
             SlowMo.OnLevel();
@@ -117,7 +117,7 @@ namespace QuestShade
                 bool ownLight = _cfg.ShadowMap && _cfg.FlashlightShadows && _cfg.FlashlightLight > 0.01f && ShadowMap.Available;
                 Flashlights.Scale = ownLight ? 0.25f : 1f;
                 Flashlights.Tick(_cfg.FlashlightBoost, _cfg.FlashlightBeams);
-                { long t0 = Prof.Now; Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
+                { long t0 = Prof.Now; Lighting.Tick(_cfg); BakedShadows.Tick(_cfg); Prof.Add("lighting", t0); }
                 { long t0 = Prof.Now; try { var hc = _fx.BoundCamera; if (hc != null) NullGlow.Tick(_cfg, hc.transform.position, BetaOn); } catch { } Prof.Add("nullbody glow", t0); }
                 BetaOn = Beta;
                 { long t0 = Prof.Now; V2Tick(); Prof.Add("2.0 effects", t0); }

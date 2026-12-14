@@ -172,6 +172,9 @@ Shader "Hidden/QuestShade/FinalBlit"
                 return lerp(lerp(g.w, g.z, f.x), lerp(g.x, g.y, f.x), f.y);
             }
 
+            // A surface the light only grazes gets further away a lot within one map texel: allow for that, or it draws lines on itself.
+            float QSSlope(float ndl) { return min(sqrt(saturate(1 - ndl * ndl)) / max(ndl, 0.05), 4) * 1.5; }
+
             float4 _QS_SMParams; // x: world size of one shadow-map texel (m)
 
             // Sun: world-space map along the light direction.
@@ -190,7 +193,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float2 suv = mul(_QS_SM, float4(w, 1)).xy;
                 float2 edge = min(suv, 1 - suv);
                 if (edge.x <= 0 || edge.y <= 0) return 1;
-                float d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz) - _QS_SMOpts.z * close;
+                float d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz) - _QS_SMOpts.z * close - _QS_SMParams.x * QSSlope(ndl);
                 float t = _QS_SMDir.w;
                 // One bilinear-filtered comparison (4 texels): a crisp edge one shadow-map texel wide. The old "4 quick samples,
                 // then blur near edges" left a sharp edge with a second, lighter ring around it; this is sharper and 4x cheaper.
@@ -214,10 +217,10 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float2 uv = mul(_QS_SW, float4(w, 1)).xy;
                 float2 edge = min(uv, 1 - uv);
                 if (edge.x <= 0 || edge.y <= 0) return 1;
-                float d = dot(w - _QS_SWOrigin.xyz, _QS_SWDir.xyz) - 0.03, t = _QS_SWDir.w;
+                float d = dot(w - _QS_SWOrigin.xyz, _QS_SWDir.xyz) - 0.03 - _QS_SWParams.x * QSSlope(ndl), t = _QS_SWDir.w;
                 half lit = QSPcf(TEXTURE2D_ARGS(_QS_SWTex, sampler_QS_SWTex), uv, d, t);
                 // Levels already have many of these shadows painted into their light: don't darken what is dark already.
-                half room = smoothstep(0.01, 0.12, dot(c, half3(0.3, 0.6, 0.1)));
+                half room = smoothstep(0.004, 0.05, dot(c, half3(0.3, 0.6, 0.1))); // (a wide range turned dark, rough floors into static)
                 return 1 - (1 - lit) * face * room * saturate(min(edge.x, edge.y) * 8) * _QS_SWOrigin.w;
             }
 
@@ -425,17 +428,26 @@ Shader "Hidden/QuestShade/FinalBlit"
                     float sp, cp;
                     sincos(phase * 2.3999632, sp, cp);
                     float2 rx = float2(cp, -sp) * rad.x, ry = float2(sp, cp) * rad.y;
-                    UNITY_UNROLL for (int k = 0; k < 16; k++)
+                    // Two halves of the same spiral. When the game can't keep up only the first is used (w: 1): half the work, a bit grainier.
+                    UNITY_UNROLL for (int h = 0; h < 2; h++)
                     {
-                        float a = k * 9.5998528;
-                        float2 dir = float2(cos(a), sin(a));
-                        float2 o = float2(dot(dir, rx), dot(dir, ry)) * sqrt((k * 4.0 + phase + 0.5) / 64.0);
-                        half3 s = FetchRaw(uv + o);
-                        half br = max(s.r, max(s.g, s.b));
-                        half soft = clamp(br - _QS_LiveBloom.x + knee, 0, 2 * knee);
-                        soft = soft * soft / (4 * knee + 1e-4);
-                        b += s * (max(soft, br - _QS_LiveBloom.x) / max(br, 1e-4)) * exp(-2.5 * (k * 4.0 + 0.5) / 64.0);
+                        UNITY_BRANCH if (h == 0 || _QS_LiveBloom.w < 0.5)
+                        {
+                            UNITY_UNROLL for (int j = 0; j < 8; j++)
+                            {
+                                int k = j * 2 + h;
+                                float a = k * 9.5998528;
+                                float2 dir = float2(cos(a), sin(a));
+                                float2 o = float2(dot(dir, rx), dot(dir, ry)) * sqrt((k * 4.0 + phase + 0.5) / 64.0);
+                                half3 s = FetchRaw(uv + o);
+                                half br = max(s.r, max(s.g, s.b));
+                                half soft = clamp(br - _QS_LiveBloom.x + knee, 0, 2 * knee);
+                                soft = soft * soft / (4 * knee + 1e-4);
+                                b += s * (max(soft, br - _QS_LiveBloom.x) / max(br, 1e-4)) * exp(-2.5 * (k * 4.0 + 0.5) / 64.0);
+                            }
+                        }
                     }
+                    b *= 1 + 0.855 * _QS_LiveBloom.w;
                     c += b * (2.72 / 16.0 * exp(-0.0390625 * phase)) * _QS_Live.x * _QS_LiveTint.rgb;
                     UNITY_BRANCH if (_QS_LiveFlare.x > 0)
                     {

@@ -6,10 +6,13 @@ namespace QuestShade
     internal static class Perf
     {
         public static int Level { get; private set; }
+        // The game runs below about 60% of the headset's speed: cheaper versions of things that look nearly the same.
+        public static bool Light { get; private set; }
+        private static float _lightFor;
         private static float _ema = -1f, _overFor, _underFor, _target = 1f / 72f;
         private static float _nextRefresh, _ignoreUntil;
         public static void OnSceneLoaded() { _ignoreUntil = Time.unscaledTime + 20f; _ema = -1f; _overFor = _underFor = 0f; }
-        private static readonly float[] Trip = { 3f, 4f, 5f };
+        private static readonly float[] Trip = { 2.2f, 3f, 4f };
         private static readonly float[] Hold = { 4f, 4f, 6f };
 
         public static void Tick(float dt)
@@ -26,6 +29,8 @@ namespace QuestShade
             }
             _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.03f);
             float ratio = _ema / _target;
+            _lightFor = (Light ? ratio < 1.2f : ratio > 1.6f) ? _lightFor + dt : 0f;
+            if (_lightFor > (Light ? 12f : 4f)) { Light = !Light; _lightFor = 0f; Mod.Log.Msg($"Perf: {1f / _ema:0} fps - {(Light ? "lighter" : "full")} headset glow"); }
             if (Level < 3 && ratio > Trip[Level]) { _overFor += dt; _underFor = 0f; }
             else if (Level > 0 && ratio < Trip[Level - 1] * 0.75f) { _underFor += dt; _overFor = 0f; }
             else { _overFor = 0f; _underFor = 0f; }

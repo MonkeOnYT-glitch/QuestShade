@@ -6,27 +6,26 @@ using UnityEngine.Rendering.Universal;
 namespace QuestShade
 {
     // QuestShade's own shadow map, rendered next to BONELAB's renderer:
-    //  1. a small orthographic "sun camera" draws only the shadow-caster copies (on a layer no other camera draws)
-    //     into a distance map, in world space, so shadows never swim with head movement;
+    //  1. everything that casts (you, held items, nearby NPCs and props) is drawn into a distance map seen from the sun, in world
+    //     space, so shadows never swim with head movement. That is one recorded list of draws, run right before the headset draws:
+    //     no extra cameras (each one cost about a millisecond a frame) and always in the same pose as what you see;
     //  2. the headset's final pass reconstructs each pixel's world position from scene depth and darkens it if a
     //     caster sits between it and the sun. That lands on floors, walls, tables, props and over edges alike.
     internal static class ShadowMap
     {
-        private static Camera _cam;
         private static RenderTexture _rt;
         private static Camera _head, _lens;
         private static UniversalAdditionalCameraData _lensData;
         private static int _layer = -2, _res;
-        private static bool _on, _logged, _renderWarned;
+        private static bool _on, _logged, _drawn = true;
         private static float _dark;
         private static Config _cfg;
 
         private static readonly int SMTexId = Shader.PropertyToID("_QS_SMTex"), SMId = Shader.PropertyToID("_QS_SM"),
             OriginId = Shader.PropertyToID("_QS_SMOrigin"), DirId = Shader.PropertyToID("_QS_SMDir"), OptsId = Shader.PropertyToID("_QS_SMOpts"),
             InvVP0Id = Shader.PropertyToID("_QS_InvVP0"), InvVP1Id = Shader.PropertyToID("_QS_InvVP1"), ParamsId = Shader.PropertyToID("_QS_SMParams"),
-            ModeId = Shader.PropertyToID("_QS_SMMode"), FLTexId = Shader.PropertyToID("_QS_FLTex"), FLMId = Shader.PropertyToID("_QS_FLM"),
+            ModeId = Shader.PropertyToID("_QS_SMMode"), VPId = Shader.PropertyToID("_QS_SWVP"), FLTexId = Shader.PropertyToID("_QS_FLTex"), FLMId = Shader.PropertyToID("_QS_FLM"),
             FLPosId = Shader.PropertyToID("_QS_FLPos"), FLDirId = Shader.PropertyToID("_QS_FLDir"), FLParamsId = Shader.PropertyToID("_QS_FLParams"), FLParams2Id = Shader.PropertyToID("_QS_FLParams2");
-        private static Camera _flCam;
         private static RenderTexture _flRt;
         private static float _flStrength;
         private static Vector3 _flPos;
@@ -49,8 +48,7 @@ namespace QuestShade
         public static void Off()
         {
             if (!_on) return;
-            _on = false;
-            if (_cam != null) _cam.enabled = false;
+            _on = false; _drawn = true;
             Shader.SetGlobalVector(OriginId, Vector4.zero);
             _flStrength = 0f; Shader.SetGlobalVector(FLPosId, Vector4.zero);
         }
@@ -60,16 +58,16 @@ namespace QuestShade
             _cfg = cfg; _head = head; _lens = lens; _dark = Mathf.Clamp01(darkness);
             int L = Layer;
             if (L < 0 || head == null) { Off(); return; }
-            int res = Mathf.ClosestPowerOfTwo(Mathf.Clamp(cfg.ShadowMapRes, 256, 2048));
-            float range = Mathf.Clamp(cfg.ShadowMapRange, 3f, 20f), depth = range * 4f;
+            int res = Mathf.ClosestPowerOfTwo(Mathf.Clamp(cfg.ShadowMapRes, 256, Perf.Level >= 1 ? 1024 : 2048));
+            // 8 m around a point in front of you: shadows up to 12 m ahead (it was 6, so anyone further away had none), little behind your back.
+            float range = Mathf.Clamp(Mathf.Max(cfg.ShadowMapRange, 8f), 3f, 20f), depth = range * 4f;
             Ensure(res);
-            if (_cam == null || _rt == null) { Off(); return; }
+            if (_rt == null) { Off(); return; }
 
-            // Only the sun camera may see the casters.
+            // No camera may see the body copies.
             int bit = 1 << L;
             if ((head.cullingMask & bit) != 0) head.cullingMask &= ~bit;
             if (lens != null && (lens.cullingMask & bit) != 0) lens.cullingMask &= ~bit;
-            if (_cam.cullingMask != bit) _cam.cullingMask = bit;
 
             // The headset needs scene depth to place each pixel in the world.
             HeadDepth.Want();
@@ -84,42 +82,66 @@ namespace QuestShade
                 catch { }
             }
 
-            // Place the sun camera around the player and snap it to whole shadow-map texels, so edges don't shimmer as you walk.
+            // Around the player, snapped to whole shadow-map texels, so edges don't shimmer as you walk.
             dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.down;
             var rot = Quaternion.LookRotation(dir, Mathf.Abs(dir.y) > 0.99f ? Vector3.forward : Vector3.up);
             Vector3 right = rot * Vector3.right, up = rot * Vector3.up;
-            Vector3 c = head.transform.position;
+            Vector3 c = head.transform.position, ahead = head.transform.forward; ahead.y = 0f;
+            c += Vector3.ClampMagnitude(ahead, 1f) * (range * 0.5f);
             float texel = 2f * range / res;
             float cx = Mathf.Round(Vector3.Dot(c, right) / texel) * texel, cy = Mathf.Round(Vector3.Dot(c, up) / texel) * texel, cz = Vector3.Dot(c, dir);
             Vector3 center = right * cx + up * cy + dir * cz;
-            Vector3 origin = center - dir * (depth * 0.5f);
-            var t = _cam.transform;
-            t.SetPositionAndRotation(origin, rot);
-            _cam.orthographicSize = range;
-            _cam.nearClipPlane = 0.02f;
-            _cam.farClipPlane = depth;
-
-            RenderFlash(cfg, bit);
-            Shader.SetGlobalFloat(ModeId, 0f);
-            var scaleBias = Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f));
-            Shader.SetGlobalMatrix(SMId, scaleBias * _cam.projectionMatrix * _cam.worldToCameraMatrix);
-            Shader.SetGlobalTexture(SMTexId, _rt);
-            Shader.SetGlobalVector(ParamsId, new Vector4(texel, 0f, 0f, 0f));
-            Shader.SetGlobalVector(DirId, new Vector4(dir.x, dir.y, dir.z, 1f / res));
-            Shader.SetGlobalVector(OptsId, new Vector4(cfg.ShadowMapCpuMatrices ? 1f : 0f, cfg.ShadowMapFlipY ? 1f : 0f, Mathf.Clamp(cfg.ShadowMapBias, 0f, 0.5f), Mathf.Clamp(cfg.ShadowMapSoftness, 0.5f, 4f)));
-            // The casters measure distance from this point; w (darkness) is set per camera in BeginCamera.
-            Shader.SetGlobalVector(OriginId, new Vector4(origin.x, origin.y, origin.z, _dark));
-            _originXYZ = origin;
-            _on = true;
-            // Kept disabled and rendered by hand: an enabled extra camera (lowest depth in the scene) can be picked up by the game or
-            // other mods as "the" camera, which made the player freeze / lose the joystick until regrabbing.
-            if (cfg.ShadowMapManualRender) { if (_cam.enabled) _cam.enabled = false; try { long t0 = Prof.Now; _cam.Render(); Prof.Add("(drawing shadow maps)", t0); } catch (Exception e) { if (!_renderWarned) { _renderWarned = true; Mod.Log.Warning("Shadow map: manual render failed, switching to auto: " + e.Message); } cfg.ShadowMapManualRender = false; } }
-            else if (!_cam.enabled) _cam.enabled = true;
+            _view = View(center - dir * (depth * 0.5f), rot);
+            _proj = Matrix4x4.Ortho(-range, range, -range, range, 0.02f, depth);
+            _dir = dir; _texel = texel; _res1 = 1f / res;
+            // Distances are counted from your head, not from the far end of the map: the map holds small numbers very exactly and big
+            // ones only roughly (steps of 1 to 3 cm), and those steps are what drew lines over bodies and floors.
+            _originXYZ = center;
+            _on = true; _drawn = false;
             if (!_logged)
             {
                 _logged = true;
                 Mod.Log.Msg($"Shadow map on: {res}x{res}, {range * 2f:0} m across, layer {L}, {(cfg.ShadowMapCpuMatrices ? "CPU" : "built-in")} eye matrices{(cfg.ShadowMapFlipY ? ", flipped" : "")}");
             }
+        }
+
+        private static Matrix4x4 _view, _proj; private static Vector3 _dir; private static float _texel, _res1, _listAt; private static int _listVer = -1; private static RenderTexture _listRt;
+        private static CommandBuffer _cb, _flCb; private static bool _drawWarned;
+        private static Matrix4x4 View(Vector3 at, Quaternion rot) => Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(at, rot, Vector3.one).inverse;
+        private static readonly Matrix4x4 ScaleBias = Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f));
+
+        // Once per frame, right before the first camera that shows shadows: by then every body is in its final pose.
+        private static void DrawNow()
+        {
+            _drawn = true;
+            long t0 = Prof.Now;
+            try
+            {
+                // The list follows moving things by itself; it is only written again when something was added, removed or switched off.
+                float now = Time.unscaledTime;
+                if (_listVer != Shadows.CastVersion || now >= _listAt || _listRt != _rt) { _listVer = Shadows.CastVersion; _listAt = now + 0.25f; _listRt = _rt; Record(ref _cb, _rt); if (_flRt != null) Record(ref _flCb, _flRt); }
+                RenderFlash(_cfg);
+                Shader.SetGlobalFloat(ModeId, 0f);
+                Shader.SetGlobalMatrix(VPId, GL.GetGPUProjectionMatrix(_proj, true) * _view);
+                Shader.SetGlobalVector(DirId, new Vector4(_dir.x, _dir.y, _dir.z, _res1));
+                Shader.SetGlobalVector(OriginId, new Vector4(_originXYZ.x, _originXYZ.y, _originXYZ.z, _dark));
+                Graphics.ExecuteCommandBuffer(_cb);
+                Shader.SetGlobalMatrix(SMId, ScaleBias * _proj * _view);
+                Shader.SetGlobalTexture(SMTexId, _rt);
+                Shader.SetGlobalVector(ParamsId, new Vector4(_texel, 0f, 0f, 0f));
+            }
+            catch (Exception e) { if (!_drawWarned) { _drawWarned = true; Mod.Log.Warning("Shadow map: " + e); } }
+            Prof.Add("(drawing shadow maps)", t0);
+        }
+
+        private static void Record(ref CommandBuffer cb, RenderTexture rt)
+        {
+            cb ??= new CommandBuffer { name = "QuestShade shadow map" };
+            cb.Clear();
+            // Depth is only needed while drawing: never read back in or written out, which a Quest GPU would otherwise do every frame.
+            cb.SetRenderTarget(new RenderTargetIdentifier(rt), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
+            cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
+            Shadows.DrawCasts(cb);
         }
 
         // Anything for the final pass to draw?
@@ -132,11 +154,9 @@ namespace QuestShade
         public static void BeginCamera(Camera cam)
         {
             if (!_on || cam == null || _cfg == null) return;
-            // Our own shadow cameras: leave their globals alone (this used to overwrite the flashlight's position with the sun's
-            // right before the flashlight map was drawn, so flashlight shadows never lined up).
-            if ((_cam != null && cam.Pointer == _cam.Pointer) || (_flCam != null && cam.Pointer == _flCam.Pointer)) return;
             bool head = _head != null && cam.Pointer == _head.Pointer;
             bool lens = !head && _lens != null && _cfg.ShadowMapCamera && cam.Pointer == _lens.Pointer;
+            if ((head || lens) && !_drawn) DrawNow();
             Shader.SetGlobalVector(OriginId, new Vector4(_originXYZ.x, _originXYZ.y, _originXYZ.z, head || lens ? _dark : 0f));
             Shader.SetGlobalVector(FLPosId, new Vector4(_flPos.x, _flPos.y, _flPos.z, head || lens ? _flStrength : 0f));
             WallShadows.BeginCamera(head || lens ? _dark : 0f);
@@ -173,11 +193,11 @@ namespace QuestShade
 
         // Flashlight shadows: a perspective map from the held flashlight (only while one is on). Drawn with the same caster
         // copies; the near clip starts past the flashlight and the hand holding it so they don't block the whole beam.
-        private static void RenderFlash(Config cfg, int bit)
+        private static void RenderFlash(Config cfg)
         {
             Light l = null;
             if (cfg.FlashlightShadows) { try { l = Flashlights.ActiveSpot(); } catch { } }
-            if (l == null) { _flStrength = 0f; Shader.SetGlobalVector(FLPosId, Vector4.zero); if (_flCam != null) _flCam.enabled = false; return; }
+            if (l == null) { _flStrength = 0f; Shader.SetGlobalVector(FLPosId, Vector4.zero); return; }
             int res = 1024;
             if (_flRt == null)
             {
@@ -185,46 +205,24 @@ namespace QuestShade
                 _flRt = new RenderTexture(res, res, 16, fmt, RenderTextureReadWrite.Linear)
                 { name = "QuestShade_FlashShadowMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
                 _flRt.Create();
-            }
-            if (_flCam == null)
-            {
-                var go = new GameObject("QuestShade_FlashCam");
-                UnityEngine.Object.DontDestroyOnLoad(go);
-                go.hideFlags = HideFlags.HideAndDontSave;
-                _flCam = go.AddComponent<Camera>();
-                _flCam.enabled = false;
-                _flCam.aspect = 1f;
-                _flCam.clearFlags = CameraClearFlags.SolidColor;
-                _flCam.backgroundColor = new Color(1000f, 0f, 0f, 1f);
-                _flCam.depth = -101f;
-                _flCam.allowHDR = false; _flCam.allowMSAA = false; _flCam.useOcclusionCulling = false;
-                _flCam.stereoTargetEye = StereoTargetEyeMask.None;
-                _flCam.targetTexture = _flRt;
-                try
-                {
-                    var d = go.AddComponent<UniversalAdditionalCameraData>();
-                    d.renderShadows = false; d.requiresDepthTexture = false; d.requiresColorTexture = false; d.renderPostProcessing = false; d.antialiasing = AntialiasingMode.None;
-                }
-                catch { }
+                Record(ref _flCb, _flRt);
             }
             var t = l.transform;
             float spot = Mathf.Clamp(l.spotAngle, 10f, 150f), range = Mathf.Clamp(l.range, 2f, 25f);
-            _flCam.cullingMask = bit;
-            _flCam.transform.SetPositionAndRotation(t.position, t.rotation);
-            _flCam.fieldOfView = spot + 4f;
-            _flCam.nearClipPlane = 0.25f;
-            _flCam.farClipPlane = range;
+            var view = View(t.position, t.rotation); var proj = Matrix4x4.Perspective(spot + 4f, 1f, 0.25f, range);
             _flPos = t.position;
             var fwd = t.forward;
             Shader.SetGlobalVector(OriginId, new Vector4(_flPos.x, _flPos.y, _flPos.z, 0f));
             Shader.SetGlobalVector(DirId, new Vector4(fwd.x, fwd.y, fwd.z, 0f));
             Shader.SetGlobalFloat(ModeId, 1f);
-            try { long t0 = Prof.Now; _flCam.Render(); Prof.Add("(drawing shadow maps)", t0); } catch { _flStrength = 0f; return; }
+            var vp = GL.GetGPUProjectionMatrix(proj, true) * view;
+            Shader.SetGlobalMatrix(VPId, vp);
+            Graphics.ExecuteCommandBuffer(_flCb);
             // Walls, doors and shelves block the beam too.
-            if (cfg.FlashlightWorldShadows) WallShadows.DrawFlash(_flRt, t.position, fwd, spot + 4f, range, GL.GetGPUProjectionMatrix(_flCam.projectionMatrix, true) * _flCam.worldToCameraMatrix);
+            if (cfg.FlashlightWorldShadows) WallShadows.DrawFlash(_flRt, t.position, fwd, spot + 4f, range, vp);
             float inner = l.innerSpotAngle > 1f ? l.innerSpotAngle : spot * 0.6f;
             Shader.SetGlobalTexture(FLTexId, _flRt);
-            Shader.SetGlobalMatrix(FLMId, _flCam.projectionMatrix * _flCam.worldToCameraMatrix);
+            Shader.SetGlobalMatrix(FLMId, proj * view);
             Shader.SetGlobalVector(FLDirId, new Vector4(fwd.x, fwd.y, fwd.z, Mathf.Cos(spot * 0.5f * Mathf.Deg2Rad)));
             Shader.SetGlobalVector(FLParamsId, new Vector4(range, 1f / res, Mathf.Cos(inner * 0.5f * Mathf.Deg2Rad), 0.06f));
             _flStrength = Mathf.Clamp01(cfg.FlashShadowDarkness);
@@ -243,34 +241,7 @@ namespace QuestShade
                 { name = "QuestShade_ShadowMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
                 _rt.Create();
                 _res = res;
-                if (_cam != null) _cam.targetTexture = _rt;
             }
-            if (_cam != null) return;
-            var go = new GameObject("QuestShade_SunCam");
-            UnityEngine.Object.DontDestroyOnLoad(go);
-            go.hideFlags = HideFlags.HideAndDontSave;
-            _cam = go.AddComponent<Camera>();
-            _cam.enabled = false;
-            _cam.orthographic = true;
-            _cam.aspect = 1f;
-            _cam.clearFlags = CameraClearFlags.SolidColor;
-            _cam.backgroundColor = new Color(1000f, 0f, 0f, 1f); // "no caster": very far
-            _cam.depth = -100f;
-            _cam.allowHDR = false;
-            _cam.allowMSAA = false;
-            _cam.useOcclusionCulling = false;
-            _cam.stereoTargetEye = StereoTargetEyeMask.None;
-            _cam.targetTexture = _rt;
-            try
-            {
-                var d = go.AddComponent<UniversalAdditionalCameraData>();
-                d.renderShadows = false;
-                d.requiresDepthTexture = false;
-                d.requiresColorTexture = false;
-                d.renderPostProcessing = false;
-                d.antialiasing = AntialiasingMode.None;
-            }
-            catch (Exception e) { Mod.Log.Warning("Shadow map: camera setup: " + e.Message); }
         }
     }
 }

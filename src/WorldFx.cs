@@ -18,7 +18,7 @@ namespace QuestShade
         private static Texture2D _noise;
         private static Config _cfg;
         private static Matrix4x4 _p0, _p1; private static bool _havePrev; private static int _prevFrame = -10;
-        private static Vector2 _wind;
+        private static Vector2 _wind; private static Vector4 _wet;
         private static float _blur;
         private static Light _sun; private static float _sunAt;
         private static UniversalAdditionalCameraData _ld;
@@ -39,7 +39,8 @@ namespace QuestShade
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
             _wind += new Vector2(0.0035f, 0.0014f) * (cfg.CloudSpeed * dt);
             if (_wind.x > 100f) _wind -= new Vector2(100f, 0f);
-            Shader.SetGlobalVector(WetId, new Vector4(Active ? wet : 0f, Time.time % 1000f, head != null ? head.transform.position.y - 0.45f : 0f, 0f));
+            _wet = new Vector4(Active ? wet : 0f, Time.time % 1000f, head != null ? head.transform.position.y - 0.45f : 0f, 0f);
+            Shader.SetGlobalVector(WetId, _wet);
             Shader.SetGlobalVector(CloudId, new Vector4(Active ? clouds : 0f, _wind.x, _wind.y, 0f));
             if (headMat != null) headMat.SetVector(ZoomId, on && cfg.HeadsetZoom > 1.01f ? new Vector4(1f / cfg.HeadsetZoom, 0f, 0f, 0f) : Vector4.zero);
             if (!Active) { _havePrev = false; Shader.SetGlobalVector(MB, Vector4.zero); return; }
@@ -127,6 +128,7 @@ namespace QuestShade
                 headMat.SetVector(ZoomCId, mid); headMat.SetVector(OvMidId, mid); headMat.SetVector(MBCId, mid);
             }
             if (!Active) return;
+            Shader.SetGlobalVector(WetId, new Vector4(_wet.x, _wet.y, _wet.z, head ? 1f : 0f));
             Matrix4x4 a, b;
             if (stereo)
             {

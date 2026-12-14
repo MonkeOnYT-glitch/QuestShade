@@ -95,7 +95,7 @@ namespace QuestShade
             _mat.SetVector(ID.LiveFlare, new Vector4(flare * 0.45f * _calInt, Mathf.Clamp(p.Float("LensFlare", "Spacing", 0.35f), 0.1f, 0.8f),
                 Mathf.Clamp(p.Float("LensFlare", "Halo", 0.4f), 0.05f, 0.7f) * 0.6f, 0f));
             float thr = Mathf.Max(Mathf.Clamp(p.Float("Bloom", "Threshold", 0.85f), 0f, 4f), _calThr);
-            _mat.SetVector(ID.LiveBloom, new Vector4(thr, thr * Mathf.Clamp01(p.Float("Bloom", "SoftKnee", 0.5f)), 0.006f + 0.01f * Mathf.Clamp01(p.Float("Bloom", "Scatter", 0.7f)), 0));
+            _mat.SetVector(ID.LiveBloom, new Vector4(thr, thr * Mathf.Clamp01(p.Float("Bloom", "SoftKnee", 0.5f)), 0.006f + 0.01f * Mathf.Clamp01(p.Float("Bloom", "Scatter", 0.7f)), Perf.Light ? 1f : 0f)); _bloomLight = Perf.Light;
             var tint = p.Color("Bloom", "Tint", Color.white);
             _mat.SetVector(ID.LiveTint, new Vector4(tint.r, tint.g, tint.b, 1));
             Mod.Log.Msg($"Headset bloom {(live ? "on" : "off")}, depth of field {(_liveDof ? "on" : "off")} (light version)");
@@ -589,8 +589,14 @@ namespace QuestShade
             Active = false;
         }
 
+        private bool _bloomLight;
         public void Tick(Config cfg)
         {
+            if (_bloomLight != Perf.Light && _mat != null)
+            {
+                _bloomLight = Perf.Light;
+                var lb = _mat.GetVector(ID.LiveBloom); lb.w = _bloomLight ? 1f : 0f; _mat.SetVector(ID.LiveBloom, lb);
+            }
             // Applying everything takes a moment, so holding a menu button down only does it a few times a second, not on every click.
             if (_dirty && Time.unscaledTime - _rebuiltAt > 0.35f)
             {

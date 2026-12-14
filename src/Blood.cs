@@ -51,12 +51,15 @@ namespace QuestShade
         {
             bool want = beta && cfg.BloodOn && cfg.Enabled && ShaderPack.Blood != null;
             if (!want) { if (_on) { Restore(); _on = false; } return; }
+            if (_run != null && _on && Config.Hex(cfg.BloodColor) + "|" + cfg.BloodGlow.ToString("0.00") + "|" + cfg.BloodTexture == _key) { if (!_run.MoveNext()) _run = null; return; }
             string key = Config.Hex(cfg.BloodColor) + "|" + cfg.BloodGlow.ToString("0.00") + "|" + cfg.BloodTexture;
             if (!_on || key != _key) { Restore(); _on = true; _key = key; _next = Mathf.Min(_next, Time.unscaledTime + 0.2f); }
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 6f; // new materials turn up as NPCs and weapons spawn
-            Scan(cfg);
+            _run = Scan(cfg);
         }
+        // Thousands of materials: a few at a time, or it was a 15 ms stutter every time.
+        private static System.Collections.IEnumerator _run;
 
         private static bool Named(string n)
         {
@@ -72,7 +75,7 @@ namespace QuestShade
             return new Vector4(c.r * k, c.g * k, c.b * k, 1f);
         }
 
-        private static void Scan(Config cfg)
+        private static System.Collections.IEnumerator Scan(Config cfg)
         {
             List<int> dead = null;
             foreach (var kv in _mats) if (kv.Value.M == null) { Free(kv.Value.Rt); (dead ??= new List<int>()).Add(kv.Key); }
@@ -80,8 +83,12 @@ namespace QuestShade
 
             int bodies = 0, splashes = 0, blobs = 0; var names = new List<string>();
             void Note(string n) { if (names.Count < 10) names.Add(n); }
-            foreach (var m in Resources.FindObjectsOfTypeAll<Material>())
+            var all = Resources.FindObjectsOfTypeAll<Material>(); int count = all.Length;
+            yield return null;
+            for (int i = 0; i < count; i++)
             {
+                if (i % 150 == 149) yield return null;
+                var m = all[i];
                 if (m == null || !_seen.Add(m.GetInstanceID())) continue;
                 string name = m.name;
                 if (name.StartsWith("QuestShade", StringComparison.Ordinal)) continue;
@@ -96,6 +103,7 @@ namespace QuestShade
                 if (prop >= 0 && (Named(name) || Named(tex.name))) { Splash(m, tex, cfg); splashes++; Note(name); }
                 else if (prop < 0 && m.HasProperty(ColorId) && (Named(name) || name.StartsWith("RoundDrip", StringComparison.Ordinal) || name.Contains("_Splatter"))) { Blob(m, cfg); blobs++; Note(name); }
             }
+            yield return null;
             if (!_decalsBroken)
             {
                 try
@@ -216,7 +224,7 @@ namespace QuestShade
                 Free(e.Rt);
             }
             foreach (var r in _ramps.Values) Free(r);
-            _mats.Clear(); _ramps.Clear(); _rampOf.Clear(); _seen.Clear();
+            _mats.Clear(); _ramps.Clear(); _rampOf.Clear(); _seen.Clear(); _run = null;
         }
     }
 }

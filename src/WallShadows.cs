@@ -13,13 +13,14 @@ namespace QuestShade
     // Level meshes are merged by Unity (static batching), so copies can't be made of them: the renderers themselves are drawn.
     internal static class WallShadows
     {
-        private const float Range = 10f, Depth = 60f, Walk = 2f, Refresh = 4f;
+        private const float Range = 10f, Depth = 60f, Walk = 2f, Refresh = 10f;
         private const int Res = 2048, MaxDraws = 400, PerFrame = 60;
 
-        private struct Item { public Renderer R; public Vector3 C, E; public int Subs; public uint Solid; public float D; }
+        private struct Item { public Renderer R; public Vector3 C, E; public int Subs; public uint Solid; public float D; public Material[] Cut; }
         private static readonly List<Item> _items = new List<Item>(), _draw = new List<Item>();
         private static Il2CppArrayBase<MeshRenderer> _found;
-        private static int _next, _scenes = -1;
+        private static int _next, _scenes = -1, _static = -2;
+        private static readonly int SMOriginId = Shader.PropertyToID("_QS_SMOrigin"), SMDirId = Shader.PropertyToID("_QS_SMDir"), SMModeId = Shader.PropertyToID("_QS_SMMode");
         private static float _findAt = -1f, _drawnAt = -99f, _roofAt, _clip = 1e6f, _drawnClip;
         private static Vector3 _at, _dir;
         private static bool _ready, _dirty, _logged, _failed;
@@ -37,7 +38,7 @@ namespace QuestShade
         {
             _flOn = 0; _flDraw.Clear();
             _items.Clear(); _draw.Clear(); _found = null; _next = 0; _ready = false; _logged = false; _scenes = -1;
-            _findAt = Time.unscaledTime + 3f;
+            _findAt = Time.unscaledTime + 3f; _job = null;
             Shader.SetGlobalVector(OriginId, Vector4.zero);
         }
 
@@ -70,7 +71,7 @@ namespace QuestShade
             if (scenes != _scenes) { if (_scenes >= 0 || _findAt < 0f) _findAt = now + 1.5f; _scenes = scenes; } // the level streamed a part in or out
             if (_findAt >= 0f && now >= _findAt && _found == null) { _findAt = -1f; _found = UnityEngine.Object.FindObjectsOfType<MeshRenderer>(); _next = 0; _fresh.Clear(); }
             if (_found != null) Sort();
-            if (_items.Count == 0 || !sun) { Off(); return; }
+            if (_items.Count == 0 || !sun) { _job = null; Off(); return; }
 
             // Indoors the sun would be blocked by the ceiling and the whole room would go dark (its baked light is dark enough already),
             // so only what is below the ceiling over your head casts.
@@ -89,7 +90,8 @@ namespace QuestShade
                 || (age > 0.25f && Vector3.Angle(dir, _dir) > 0.3f) || (age > 0.5f && Mathf.Abs(_clip - _drawnClip) > 0.3f);
             if (_maps > 0 && _safeAt > 0f && now > _safeAt) { _safeAt = 0f; try { System.IO.File.Delete(Guard); } catch { } }
             if (again && _maps++ == 0) { _safeAt = now + 5f; try { System.IO.File.WriteAllText(Guard, Mod.BuildVersion); } catch { } }
-            if (again) { long t0 = Prof.Now; Draw(head, dir.normalized); Prof.Add("(drawing wall shadows)", t0); }
+            if (again && _job == null) _job = Draw(head, dir.normalized);
+            if (_job != null) { long t0 = Prof.Now; if (!_job.MoveNext()) _job = null; Prof.Add("(drawing wall shadows)", t0); }
         }
 
         // Looks at a few renderers per frame: a level has thousands.
@@ -97,6 +99,7 @@ namespace QuestShade
         private static void Sort()
         {
             int end = Mathf.Min(_next + PerFrame, _found.Length);
+            if (_static == -2) _static = LayerMask.NameToLayer("Static");
             int pl = 0; try { pl = Shadows.PlayerLayers != null ? Shadows.PlayerLayers() & ~1 : 0; } catch { }
             for (; _next < end; _next++)
             {
@@ -110,13 +113,19 @@ namespace QuestShade
                     if (e.x < 0.08f && e.y < 0.08f && e.z < 0.08f) continue;
                     if (e.x > 150f && e.z > 150f && e.y > 60f) continue; // a sky dome
                     string name = go.name;
-                    if (name.StartsWith("QuestShade", StringComparison.Ordinal) || Shadows.NotLod0(name)) continue;
-                    if (r.GetComponentInParent<Rigidbody>() != null) continue; // can be moved: has its own shadow
+                    if (name.StartsWith("QuestShade", StringComparison.Ordinal) || Shadows.LowDetail(r.transform)) continue;
+                    if (go.layer != _static && r.GetComponentInParent<Rigidbody>() != null) continue; // can be moved: has its own shadow
                     if (InRig != null && InRig(r.transform)) continue;
-                    uint solid = 0; int n = 0;
-                    foreach (var m in r.sharedMaterials) { if (n >= 32) break; if (m != null && m.renderQueue < 2450) solid |= 1u << n; n++; }
-                    if (solid == 0) continue; // glass, fences, light shafts, decals
-                    _fresh.Add(new Item { R = r, C = b.center, E = e, Subs = n, Solid = solid });
+                    uint solid = 0; int n = 0; Material[] cut = null;
+                    foreach (var m in r.sharedMaterials)
+                    {
+                        if (n >= 32) break;
+                        if (m != null && m.renderQueue < 2450) solid |= 1u << n;
+                        else if (m != null && m.renderQueue < 2900) { var cm = Shadows.CutFor(m); if (cm != null) { cut ??= new Material[32]; cut[n] = cm; } }
+                        n++;
+                    }
+                    if (solid == 0 && cut == null) continue; // glass, light shafts, decals
+                    _fresh.Add(new Item { R = r, C = b.center, E = e, Subs = n, Solid = solid, Cut = cut });
                 }
                 catch { }
             }
@@ -169,25 +178,31 @@ namespace QuestShade
             float cos = Mathf.Cos(half * Mathf.Deg2Rad), sin = Mathf.Sin(half * Mathf.Deg2Rad);
             for (int i = 0; i < _items.Count; i++)
             {
-                var it = _items[i]; var v = it.C - at;
-                float r = it.E.magnitude, along = Vector3.Dot(v, fwd), d2 = v.sqrMagnitude;
+                var it = _items[i]; var e = it.E;
+                it.D = Gap(it.C.x - at.x, e.x) + Gap(it.C.y - at.y, e.y) + Gap(it.C.z - at.z, e.z);
+                if (it.D > range * range) continue;
+                float vx = it.C.x - at.x, vy = it.C.y - at.y, vz = it.C.z - at.z;
+                float r = (float)Math.Sqrt(e.x * e.x + e.y * e.y + e.z * e.z), along = vx * fwd.x + vy * fwd.y + vz * fwd.z, d2 = vx * vx + vy * vy + vz * vz;
                 if (along < -r || along > range + r) continue;
                 // Ball against cone.
-                float side = Mathf.Sqrt(Mathf.Max(0f, d2 - along * along));
+                float side = (float)Math.Sqrt(Math.Max(0f, d2 - along * along));
                 if (d2 > r * r && side * cos - along * sin > r) continue;
-                var q = new Vector3(Mathf.Max(0f, Mathf.Abs(v.x) - it.E.x), Mathf.Max(0f, Mathf.Abs(v.y) - it.E.y), Mathf.Max(0f, Mathf.Abs(v.z) - it.E.z));
-                it.D = q.sqrMagnitude;
-                if (it.D > range * range) continue;
                 _flDraw.Add(it);
             }
             if (_flDraw.Count > MaxFlash) { _flDraw.Sort((a, b) => a.D.CompareTo(b.D)); _flDraw.RemoveRange(MaxFlash, _flDraw.Count - MaxFlash); }
             if (_flOn++ == 0) Mod.Log.Msg($"Flashlight: {_flDraw.Count} walls / fixed objects block the beam");
         }
 
-        private static float Reach(Vector3 e, Vector3 a) => Mathf.Abs(a.x) * e.x + Mathf.Abs(a.y) * e.y + Mathf.Abs(a.z) * e.z;
+        // Spread over about ten frames (it was one frame of 35-45 ms every two metres you walked); the map you have stays up until then.
+        // Plain numbers on purpose: in a mod every Vector3 sum is a slow call into the game, and this is thousands of them.
+        private static System.Collections.IEnumerator _job;
+        private const int RecordPerFrame = 40;
+        private static float Abs(float v) => v < 0f ? -v : v;
+        private static float Gap(float d, float e) { d = Abs(d) - e; return d > 0f ? d * d : 0f; }
 
-        private static void Draw(Vector3 head, Vector3 dir)
+        private static System.Collections.IEnumerator Draw(Vector3 head, Vector3 dir)
         {
+            float clip = _clip; _dirty = false;
             if (_mat == null) _mat = new Material(ShaderPack.WallCaster) { name = "QuestShade_WallCaster", hideFlags = HideFlags.HideAndDontSave };
             if (_rt == null)
             {
@@ -208,39 +223,48 @@ namespace QuestShade
             _draw.Clear();
             for (int i = 0; i < _items.Count; i++)
             {
-                var it = _items[i]; var v = it.C - origin;
-                if (it.C.y - it.E.y > _clip) continue;
-                if (Mathf.Abs(Vector3.Dot(v, right)) > Range + Reach(it.E, right) || Mathf.Abs(Vector3.Dot(v, up)) > Range + Reach(it.E, up)) continue;
-                float z = Vector3.Dot(v, dir), rz = Reach(it.E, dir);
+                var it = _items[i]; var e = it.E;
+                if (it.C.y - e.y > clip) continue;
+                float vx = it.C.x - origin.x, vy = it.C.y - origin.y, vz = it.C.z - origin.z;
+                if (Abs(vx * right.x + vy * right.y + vz * right.z) > Range + Abs(right.x) * e.x + Abs(right.y) * e.y + Abs(right.z) * e.z) continue;
+                if (Abs(vx * up.x + vy * up.y + vz * up.z) > Range + Abs(up.x) * e.x + Abs(up.y) * e.y + Abs(up.z) * e.z) continue;
+                float z = vx * dir.x + vy * dir.y + vz * dir.z, rz = Abs(dir.x) * e.x + Abs(dir.y) * e.y + Abs(dir.z) * e.z;
                 if (z + rz < 0f || z - rz > Depth) continue;
-                var q = it.C - head;
-                it.D = new Vector3(Mathf.Max(0f, Mathf.Abs(q.x) - it.E.x), Mathf.Max(0f, Mathf.Abs(q.y) - it.E.y), Mathf.Max(0f, Mathf.Abs(q.z) - it.E.z)).sqrMagnitude;
+                it.D = Gap(it.C.x - head.x, e.x) + Gap(it.C.y - head.y, e.y) + Gap(it.C.z - head.z, e.z);
                 _draw.Add(it);
             }
             if (_draw.Count > MaxDraws) { _draw.Sort((a, b) => a.D.CompareTo(b.D)); _draw.RemoveRange(MaxDraws, _draw.Count - MaxDraws); }
 
             var view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(origin, rot, Vector3.one).inverse;
             var proj = Matrix4x4.Ortho(-Range, Range, -Range, Range, 0.02f, Depth);
+            _cb.Clear();
+            _cb.SetGlobalMatrix(VPId, GL.GetGPUProjectionMatrix(proj, true) * view);
+            // Counted from your head, like the other map: counted from 30 m up, the floor's distance only had steps of 3 cm, and every floor
+            // and wall put lines and speckles on itself.
+            _cb.SetGlobalVector(DrawId, new Vector4(center.x, center.y, center.z, clip));
+            // (What the see-through ones use; the other map sets its own right before it draws.)
+            _cb.SetGlobalVector(SMOriginId, new Vector4(center.x, center.y, center.z, 0f)); _cb.SetGlobalVector(SMDirId, new Vector4(dir.x, dir.y, dir.z, 0f)); _cb.SetGlobalFloat(SMModeId, 0f);
+            _cb.SetRenderTarget(new RenderTargetIdentifier(_rt), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
+            _cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
+            int drawn = 0, atOnce = _ready ? RecordPerFrame : 100;
+            for (int i = 0; i < _draw.Count; i++)
+            {
+                if (i % atOnce == atOnce - 1) yield return null;
+                var it = _draw[i];
+                if (it.R == null || !it.R.enabled || !it.R.gameObject.activeInHierarchy) continue;
+                for (int s = 0; s < it.Subs; s++)
+                    if ((it.Solid & (1u << s)) != 0) _cb.DrawRenderer(it.R, _mat, s, 0);
+                    else if (it.Cut != null && it.Cut[s] != null && it.C.y + it.E.y < clip) _cb.DrawRenderer(it.R, it.Cut[s], s, 0);
+                drawn++;
+            }
+            yield return null;
+            Graphics.ExecuteCommandBuffer(_cb);
             Shader.SetGlobalMatrix(MId, Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f)) * proj * view);
             Shader.SetGlobalVector(DirId, new Vector4(dir.x, dir.y, dir.z, 1f / Res));
             Shader.SetGlobalVector(ParamsId, new Vector4(texel, 0f, 0f, 0f));
-
-            _cb.Clear();
-            _cb.SetGlobalMatrix(VPId, GL.GetGPUProjectionMatrix(proj, true) * view);
-            _cb.SetGlobalVector(DrawId, new Vector4(origin.x, origin.y, origin.z, _clip));
-            _cb.SetRenderTarget(new RenderTargetIdentifier(_rt));
-            _cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
-            int drawn = 0;
-            foreach (var it in _draw)
-            {
-                if (it.R == null || !it.R.enabled || !it.R.gameObject.activeInHierarchy) continue;
-                for (int s = 0; s < it.Subs; s++) if ((it.Solid & (1u << s)) != 0) _cb.DrawRenderer(it.R, _mat, s, 0);
-                drawn++;
-            }
-            Graphics.ExecuteCommandBuffer(_cb);
             Shader.SetGlobalTexture(TexId, _rt);
-            _origin = origin; _at = head; _dir = dir; _drawnAt = Time.unscaledTime; _drawnClip = _clip; _dirty = false;
-            if (!_ready) Mod.Log.Msg($"Wall shadows on: {drawn} walls / fixed objects around you{(_clip < 1e5f ? ", indoors (the ceiling doesn't cast)" : "")}");
+            _origin = center; _at = head; _dir = dir; _drawnAt = Time.unscaledTime; _drawnClip = clip;
+            if (!_ready) Mod.Log.Msg($"Wall shadows on: {drawn} walls / fixed objects around you{(clip < 1e5f ? ", indoors (the ceiling doesn't cast)" : "")}");
             _ready = true;
         }
     }
