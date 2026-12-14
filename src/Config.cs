@@ -79,7 +79,7 @@ namespace QuestShade
         public float RecordSupersample = 1.5f;
         public bool RecordGameAudio = true, RecordMic = true;
         public float GameVolume = 1f, MicVolume = 1f;
-        internal bool _audioMigrated, _micMigrated;
+        internal bool _audioMigrated, _micMigrated, _blurMigrated;
         public int AudioBitrateKbps = 128;
         // Livestream: RTMP server + stream key from Twitch / YouTube / Kick.
         public string StreamServer = "rtmp://live.twitch.tv/app", StreamKey = "";
@@ -255,6 +255,8 @@ namespace QuestShade
             BloomStrength = Mathf.Clamp(ini.Float("General", "BloomStrength", 1f), 0f, 10f);
             HeadsetBloom = ini.Bool("General", "HeadsetBloomOn", false);
             MotionBlur = ini.Bool("General", "MotionBlur", false);
+            _blurMigrated = !ini.HasKey("General", "MotionBlurDefaultOff"); // 2.0.15: off once for everyone, after that it stays how you set it
+            if (_blurMigrated) MotionBlur = false;
             MotionBlurStrength = Mathf.Clamp(ini.Float("General", "MotionBlurStrength", 0.5f), 0f, 1f);
             ControllerShortcuts = ini.Bool("Controls", "Shortcuts", true);
             LeftHanded = ini.Bool("Controls", "LeftHanded", false);
@@ -671,7 +673,7 @@ namespace QuestShade
             SetKey("General", "BloomStrength", BloomStrength.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("General", "BlurStrength", BlurStrength.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("General", "HeadsetBloomOn", HeadsetBloom ? "true" : "false");
-            SetKey("General", "MotionBlur", MotionBlur ? "true" : "false");
+            SetKey("General", "MotionBlur", MotionBlur ? "true" : "false"); SetKey("General", "MotionBlurDefaultOff", "true");
             SetKey("General", "MotionBlurStrength", MotionBlurStrength.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("Controls", "Shortcuts", ControllerShortcuts ? "true" : "false");
             SetKey("Controls", "LeftHanded", LeftHanded ? "true" : "false");

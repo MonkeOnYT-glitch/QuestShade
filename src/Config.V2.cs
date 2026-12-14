@@ -62,7 +62,7 @@ namespace QuestShade
             HeadsetEffects = ini.Bool("General", "HeadsetEffects", true);
             HeadsetDof = ini.Bool("General", "HeadsetDepthOfField", false);
             HideSelf = ini.Bool("General", "HideOwnBody", false);
-            HeadsetBlur = Mathf.Clamp01(ini.Float("General", "HeadsetMotionBlur", 0f));
+            HeadsetBlur = _blurMigrated ? 0f : Mathf.Clamp01(ini.Float("General", "HeadsetMotionBlur", 0f));
             HeadsetDirt = Mathf.Clamp(ini.Float("General", "HeadsetLensDirt", 0f), 0f, 2f);
             HeadsetZoom = Mathf.Clamp(ini.Float("General", "HeadsetZoom", 1f), 0.5f, 3.3f);
             HeadsetGlow = Mathf.Clamp(ini.Float("General", "HeadsetGlow", 1f), 0f, 6f);

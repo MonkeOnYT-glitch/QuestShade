@@ -68,6 +68,7 @@ namespace QuestShade
             MarkStyles(cfg.DefaultMode);
 
             _zoom = cam.CreateFloat("Zoom (field of view)", Color.white, mod.LiveFov, 5f, 10f, 150f, v => { if (!_zoomQuiet) mod.SetLiveFov(v); });
+            cam.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; Save(); mod.ReapplyEffects(); });
             cam.CreateBool("Screen on your wrist", Color.white, cfg.WristPreview, v => { cfg.WristPreview = v; SaveCam(); });
 
             var over = cam.CreatePage("Overlay", Color.white, 8, true);
@@ -83,7 +84,6 @@ namespace QuestShade
             set.CreateFloat("Steady (less shake)", Color.white, cfg.Steady, 0.1f, 0f, 1f, v => { cfg.Steady = v; Save(); });
             set.CreateFloat("Gunshots shake the camera (0 = off)", Color.white, cfg.GunShake, 0.25f, 0f, 2f, v => { cfg.GunShake = v; Save(); });
             set.CreateFloat("Fisheye", Color.white, cfg.Fisheye, 0.1f, 0f, 1f, v => { cfg.Fisheye = v; Save(); });
-            set.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; Save(); mod.ReapplyEffects(); });
             set.CreateBool("Camera light", Warm, cfg.CamLight, v => { cfg.CamLight = v; Save(); });
             Help(set, "How to use the camera", "Squeeze grip on a handle to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. Everything saves to your Quest gallery.");
         }
@@ -127,6 +127,7 @@ namespace QuestShade
             head.CreateBool("Presets show in your headset", Color.white, cfg.HeadsetEffects, v => { cfg.HeadsetEffects = v; SaveFx(); });
             head.CreateFloat("Field of view (100 = normal)", Color.white, Mathf.Round(ZoomToFov(cfg.HeadsetZoom) / 5f) * 5f, 5f, 40f, MaxFov, v => SetFov(cfg, v));
             head.CreateFloat("Glow (0 = off)", Color.white, cfg.HeadsetBloom ? cfg.HeadsetGlow : 0f, 0.25f, 0f, 6f, v => { cfg.HeadsetBloom = v > 0f; if (v > 0f) cfg.HeadsetGlow = v; SaveFx(); });
+            head.CreateFloat("Motion blur (0 = off)", Color.white, cfg.HeadsetBlur, 0.1f, 0f, 1f, v => { cfg.HeadsetBlur = v; Save(); });
             head.CreateBool("Blur far things", Color.white, cfg.HeadsetDof, v => { cfg.HeadsetDof = v; SaveFx(); });
             head.CreateFloat("Lens dirt (near bright light)", Color.white, cfg.HeadsetDirt, 0.25f, 0f, 2f, v => { cfg.HeadsetDirt = v; SaveFx(); });
             head.CreateEnum("Overlay", Color.white, (HeadsetOverlay)(int)cfg.OverlayHeadset, v => { cfg.OverlayHeadset = (Overlay)(int)(HeadsetOverlay)v; SaveFx(); });
@@ -189,7 +190,6 @@ namespace QuestShade
             look.CreateFloat("Reflections", Color.white, cfg.Reflections, 0.25f, 0f, 3f, v => { cfg.Reflections = v; Save(); Lighting.Reapply(); });
             look.CreateBool("Eyes adjust to the dark", Color.white, cfg.EyeAdapt, v => { cfg.EyeAdapt = v; SaveFx(); });
             look.CreateFloat("Overlay strength", Color.white, cfg.OverlayStrength, 0.1f, 0f, 1f, v => { cfg.OverlayStrength = v; SaveFx(); });
-            look.CreateFloat("Headset motion blur", Color.white, cfg.HeadsetBlur, 0.1f, 0f, 1f, v => { cfg.HeadsetBlur = v; Save(); });
         }
 
         // Camera moves and the Timeline mod.
