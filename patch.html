@@ -104,7 +104,7 @@
           <div class="row"><input type="text" id="chat" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" class="mini" data-paste="chat">Paste</button></div>
           <p class="hint" id="chathint"></p>
         </div>
-        <p class="hint" id="nochat" hidden>Chat on your wrist works with YouTube and Twitch for now.</p>
+        <p class="hint" id="nochat" hidden>Chat on your wrist works with YouTube, Twitch and TikTok for now.</p>
       </fieldset>
 
       <fieldset class="two">
@@ -133,7 +133,8 @@ const SITES = {
   twitch: { url: "https://dashboard.twitch.tv/settings/stream", open: "Open Twitch dashboard", how: "Copy the Primary stream key.",
     server: "rtmp://live.twitch.tv/app", chat: "Your Twitch channel name", ph: "yourname", hint: "So your chat shows on your wrist. Usually fills in by itself from your key." },
   kick: { url: "https://dashboard.kick.com/channel/stream", open: "Open Kick dashboard", on: "#0b1a04", how: "Copy the Stream key. If the Stream URL there is different from the one below, copy that too.", ask: true, def: "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app" },
-  tiktok: { url: "https://livecenter.tiktok.com/producer", open: "Open TikTok LIVE", on: "#001514", how: "Pick streaming software, then copy the Server URL and Stream key. TikTok only gives these to some accounts, and the key changes every stream.", ask: true, tall: true },
+  tiktok: { url: "https://livecenter.tiktok.com/producer", open: "Open TikTok LIVE", on: "#001514", how: "Pick streaming software, then copy the Server URL and Stream key. TikTok only gives these to some accounts, and the key changes every stream.", ask: true, tall: true,
+    chat: "Your TikTok @username", ph: "@yourname", hint: "So your chat shows on your wrist (needs QuestShade 2.0.13 or newer). It goes through Euler Stream, an unofficial chat service that only gets your @username." },
   other: { ask: true },
 };
 const $ = id => document.getElementById(id);
