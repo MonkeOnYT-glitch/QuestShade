@@ -21,7 +21,7 @@ namespace QuestShade
         private static float FovToZoom(float fov) => Mathf.Clamp(TanNormal / Mathf.Tan(Mathf.Clamp(fov, 10f, MaxFov) * 0.5f * Mathf.Deg2Rad), 0.5f, 3.3f);
         private static void SetFov(Config cfg, float fov)
         {
-            if (fov > NormalFov + 0.5f && cfg.HeadsetZoom >= 0.99f) Notify("Higher than 100 may cause lag/unstable gameplay. Please don't make a bug report if your FOV is higher than 100.", 8f);
+            if (fov > NormalFov + 0.5f && cfg.HeadsetZoom >= 0.99f) Notify("Higher than 100 makes the middle look smaller and warped when you turn, and may cause lag. Please don't make a bug report if your FOV is higher than 100.", 8f);
             cfg.HeadsetZoom = Mathf.Abs(fov - NormalFov) < 0.5f ? 1f : FovToZoom(fov); cfg.SaveMenuSettings();
         }
 

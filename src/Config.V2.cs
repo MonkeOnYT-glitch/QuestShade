@@ -49,6 +49,8 @@ namespace QuestShade
             PinchZoom = ini.Bool("Camera", "PinchZoom", true);
             ThrowCamera = ini.Bool("Camera", "ThrowCamera", false);
             CamLight = ini.Bool("Camera", "CameraLight", false);
+            _lightMigrated = !ini.HasKey("Camera", "CameraLightDefaultOff"); // 2.0.18: off once for everyone, after that it stays how you set it
+            if (_lightMigrated) CamLight = false;
             CamLightPower = Mathf.Clamp(ini.Float("Camera", "CameraLightPower", 1f), 0.2f, 3f);
             QuickRecord = ini.Bool("Camera", "QuickRecord", false);
             WristPreview = ini.Bool("Camera", "WristPreview", false);
@@ -90,7 +92,7 @@ namespace QuestShade
         private void SaveV2()
         {
             SetKey("Camera", "PinchZoom", B(PinchZoom)); SetKey("Camera", "ThrowCamera", B(ThrowCamera));
-            SetKey("Camera", "CameraLight", B(CamLight)); SetKey("Camera", "CameraLightPower", F(CamLightPower));
+            SetKey("Camera", "CameraLight", B(CamLight)); SetKey("Camera", "CameraLightDefaultOff", "true"); SetKey("Camera", "CameraLightPower", F(CamLightPower));
             SetKey("Camera", "QuickRecord", B(QuickRecord));
             SetKey("Camera", "WristPreview", B(WristPreview)); SetKey("Camera", "WristPreviewRight", B(WristPreviewRight));
             SetKey("Camera", "ResumeRecordingAfterLoading", B(ResumeRecording));

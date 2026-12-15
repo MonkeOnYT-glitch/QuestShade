@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.17-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.18-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.17", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.18", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -41,6 +41,7 @@ namespace QuestShade
                 Shadows.PlayersOn = _cfg.PlayerShadows && BetaOn;
                 if (_cfg._blurMigrated) { _cfg._blurMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Motion blur: off (new default, switch it on in Camera or Your view)"); }
                 if (_cfg._filmMigrated) { _cfg._filmMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Filming Timeline playback by itself: off (new default, switch it on in Camera)"); }
+                if (_cfg._lightMigrated) { _cfg._lightMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Camera light: off (new default, switch it on in Camera > Camera settings)"); }
                 if (_cfg._audioMigrated) { _cfg._audioMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Game audio + mic in recordings: on (new default)"); }
                 Sharing.Init(_cfg);
                 PhotoSaver.ResolveFolder(_cfg.SaveFolder);

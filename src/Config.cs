@@ -79,7 +79,7 @@ namespace QuestShade
         public float RecordSupersample = 1.5f;
         public bool RecordGameAudio = true, RecordMic = true;
         public float GameVolume = 1f, MicVolume = 1f;
-        internal bool _audioMigrated, _micMigrated, _blurMigrated, _filmMigrated;
+        internal bool _audioMigrated, _micMigrated, _blurMigrated, _filmMigrated, _lightMigrated;
         public int AudioBitrateKbps = 128;
         // Livestream: RTMP server + stream key from Twitch / YouTube / Kick.
         public string StreamServer = "rtmp://live.twitch.tv/app", StreamKey = "";
