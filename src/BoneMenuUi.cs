@@ -719,7 +719,7 @@ namespace QuestShade
             {
                 var name = p;
                 string shown = name.EndsWith(ReShadeImport.Suffix) ? name.Substring(0, name.Length - ReShadeImport.Suffix.Length) : name;
-                var q = _importPage.CreatePage($"[{shown}] Was Too Heavy To Run. Would You Like To Compress It?", Color.yellow, 8, true);
+                var q = _importPage.CreatePage($"[{shown}] Was Too Heavy To Run. Would You Like To Compress It?", Color.yellow, 0, true);
                 q.CreateFunction("Yes - compress it (colours only, fastest)", Color.green, () => { ReShadeImport.Answer(name, true); _mod.SelectPreset(name); _mod.ReloadAll(); Notify($"{shown}: compressed to colours only"); });
                 q.CreateFunction("No - keep everything that runs", Color.white, () => { ReShadeImport.Answer(name, false); _mod.SelectPreset(name); _mod.ReloadAll(); Notify($"{shown}: kept (heavy parts skipped)"); });
             }
