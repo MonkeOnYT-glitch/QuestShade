@@ -50,6 +50,13 @@ namespace QuestShade
         private float _recBaseSS = 1f, _recScale = 1f, _recScaleAt, _recCap = 1f;
         // 1080p videos are drawn at 720p and upscaled (much less work for the headset); the game being slow can still lower it.
         private float RecScale => Mathf.Min(_recCap, Perf.RecordScale);
+        private Gsr2 _gsr; private bool _gsrOn;
+        private void GsrFail(Exception e) { _gsrOn = false; try { _cam?.ResetProjectionMatrix(); } catch { } Mod.Log.Warning("GSR 2: stopped for this video, using the simple upscaler (" + e.Message + ")"); }
+        private RenderTexture VideoSource()
+        {
+            if (!_gsrOn) return _rawRecRT;
+            try { return _gsr.Upscale(_rawRecRT, _recRT.width, _recRT.height); } catch (Exception e) { GsrFail(e); return _rawRecRT; }
+        }
 
         // The game got slower or faster during the take: draw the picture smaller or bigger. The video itself keeps its size.
         private void FitRecording()
@@ -59,6 +66,7 @@ namespace QuestShade
             int rw = Mathf.RoundToInt(_recRT.width * _recBaseSS * _recScale) & ~1, rh = Mathf.RoundToInt(_recRT.height * _recBaseSS * _recScale) & ~1;
             var next = MakeRaw(rw, rh, "QuestShade_RecordRaw"); var old = _rawRecRT;
             _rawRecRT = next; _cam.targetTexture = next; Free(ref old);
+            _gsr?.Reset();
             Mod.Log.Msg($"Recording: the game runs {(_recScale < _recCap - 0.01f ? "slow, " : "well again, ")}drawing {rw}x{rh} for the {_recRT.width}x{_recRT.height} video");
         }
 
@@ -94,16 +102,18 @@ namespace QuestShade
             _recExtras = Fx != null && Fx.WantsHQ;
             _recHQ = Fx != null && Fx.CanPost; // always: that pass smooths the edges too
             _recSS = !_recHQ && ss > 1.01f;
+            _gsrOn = _recHQ && !stream && cfg.Gsr2 && rw < w - 1 && ShaderPack.Post != null && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RFloat);
+            if (_gsrOn) { _gsr ??= new Gsr2(ShaderPack.Post); _gsr.Reset(); }
             if (_recHQ || _recSS)
             {
                 _rawRecRT = _recHQ ? MakeRaw(rw, rh, "QuestShade_RecordRaw")
                                    : new RenderTexture(rw, rh, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "QuestShade_RecordBig", hideFlags = HideFlags.HideAndDontSave };
                 _rawRecRT.Create();
-                if (_recHQ) BeginHQ(_recExtras && Fx.WantsDepth);
+                if (_recHQ) BeginHQ((_recExtras && Fx.WantsDepth) || _gsrOn);
                 _cam.targetTexture = _rawRecRT;
             }
             else _cam.targetTexture = _recRT;
-            Mod.Log.Msg($"Recording: rendering {(_recHQ || _recSS ? $"{rw}x{rh}" : $"{w}x{h}")} -> {w}x{h}{(_recExtras ? ", bloom / depth of field on" : "")}");
+            Mod.Log.Msg($"Recording: rendering {(_recHQ || _recSS ? $"{rw}x{rh}" : $"{w}x{h}")} -> {w}x{h}{(_recExtras ? ", bloom / depth of field on" : "")}{(_gsrOn ? ", GSR 2 upscaling" : "")}");
             VideoRecorder.Diag($"render {(_recHQ || _recSS ? $"{rw}x{rh}" : $"{w}x{h}")} -> {w}x{h}, effects chain {_recHQ}, extras {_recExtras}");
             _camData.renderShadows = Application.platform == RuntimePlatform.Android ? false : cfg.PhotoShadows;
             if (cfg.PreviewEnabled) _screenMat.mainTexture = _recRT;
@@ -132,6 +142,7 @@ namespace QuestShade
             ApplyHidden();
             if (_recRT != null) { _recRT.Release(); UnityEngine.Object.Destroy(_recRT); _recRT = null; }
             if (_recHQ) { EndHQ(); _recHQ = false; }
+            if (_gsr != null) { _gsr.Stop(_cam); _gsrOn = false; }
             _recSS = _recExtras = false;
             Free(ref _rawRecRT);
             Free(ref _gradeRT);
