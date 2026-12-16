@@ -80,6 +80,7 @@ namespace QuestShade
             over.CreateString("Number on the bodycam one", Color.white, cfg.OverlayNumber, v => { cfg.OverlayNumber = Config.OverlayLine(v); Save(); });
 
             var set = cam.CreatePage("Camera settings", Color.white, 0, true);
+            set.CreateInt("Video fps", Color.white, cfg.RecordFps, 5, 15, 60, v => { cfg.RecordFps = v; Save(); Notify(v > 30 ? "Takes effect on your next video. Above 30 costs more fps while recording." : "Takes effect on your next video.", 2.5f); });
             set.CreateBool("Vertical video (9:16)", Color.white, cfg.Vertical, v => { cfg.Vertical = v; Save(); });
             set.CreateBool("Microphone", Color.white, cfg.RecordMic, v => mod.SetMic(v));
             set.CreateInt("Photo timer (s)", Color.white, cfg.PhotoTimer, 1, 0, 10, v => { cfg.PhotoTimer = v; Save(); });

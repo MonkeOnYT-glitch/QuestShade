@@ -552,6 +552,8 @@ namespace QuestShade
         public delegate bool OtherPlayerFn(Rigidbody rb, out Transform chest, out Transform avatar);
         public static OtherPlayerFn OtherPlayer;
         public static bool PlayersOn;
+        public static Action<List<(Transform chest, Transform avatar)>> Recorded; // the Timeline mod's recorded characters
+        private static readonly List<(Transform chest, Transform avatar)> _recorded = new List<(Transform, Transform)>();
         private static int _playerLogs, _npcLogs;
 
         private static void ClearOthers()
@@ -663,6 +665,17 @@ namespace QuestShade
                 foreach (var r in _roots) if (root == r || root.IsChildOf(r) || r.IsChildOf(root)) { isHeld = true; break; }
                 if (isHeld) { held++; continue; }
                 _near.Add((root, (root.position - at).sqrMagnitude, root.GetInstanceID(), null));
+            }
+            // Timeline's recorded characters have no body of their own to find: add them like other players.
+            if (PlayersOn && Recorded != null)
+            {
+                try { Recorded(_recorded); } catch { _recorded.Clear(); }
+                foreach (var (chest, avatar) in _recorded)
+                {
+                    if (avatar == null || chest == null || avatar.IsChildOf(rig)) continue;
+                    int id = avatar.GetInstanceID();
+                    if (_seenRoots.Add(id) && (chest.position - at).sqrMagnitude < (OthersReach + 3f) * (OthersReach + 3f)) _near.Add((chest, (chest.position - at).sqrMagnitude, id, avatar));
+                }
             }
             if (_scanLogs < 4 && n > 0) { _scanLogs++; Mod.Log.Msg($"Shadows: scan {n} colliders -> {_near.Count} objects (no body {noBody}, same object {dup}, you {mine}, held {held})"); }
             _near.Sort((x, y) => x.d.CompareTo(y.d));

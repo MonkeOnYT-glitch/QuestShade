@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.19-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.20-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.19", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.20", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -39,6 +39,7 @@ namespace QuestShade
                 _cfg.LoadAll();
                 BetaOn = Beta; // before the saved camera mode is applied (beta-only modes)
                 Shadows.PlayersOn = _cfg.PlayerShadows && BetaOn;
+                Shadows.Recorded = TimelineLink.Recorded;
                 if (_cfg._blurMigrated) { _cfg._blurMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Motion blur: off (new default, switch it on in Camera or Your view)"); }
                 if (_cfg._filmMigrated) { _cfg._filmMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Filming Timeline playback by itself: off (new default, switch it on in Camera)"); }
                 if (_cfg._lightMigrated) { _cfg._lightMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Camera light: off (new default, switch it on in Camera > Camera settings)"); }
@@ -94,7 +95,7 @@ namespace QuestShade
             SlowMo.OnLevel();
             _fx.ResetCalibration();
             if (_startNotice != null) _noticeAt = Time.unscaledTime + 6f;
-            Perf.OnSceneLoaded();
+            Perf.OnSceneLoaded(); Refresh.OnSceneLoaded();
             _calibTries = 0; _nextCalibAt = Time.unscaledTime + 9f;
             _nextCamCheck = 0f;
             _fx.MarkDirty();
@@ -229,7 +230,7 @@ namespace QuestShade
             _ownMs += _sw.Elapsed.TotalMilliseconds;
             if (_ownMs > _ownMax) _ownMax = _ownMs;
             SpikeWatch();
-            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime);
+            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime); Refresh.Tick(_cfg.SmoothTurning, Time.unscaledDeltaTime);
             Timing.Tick();
             Prof.EndFrame();
             _ownMs = 0;

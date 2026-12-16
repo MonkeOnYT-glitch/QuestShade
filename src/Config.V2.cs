@@ -33,7 +33,7 @@ namespace QuestShade
         public bool PlayerShadows = true, WallShadows = true, GuessSun = true;
         public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow = 0f; public string BloodTexture = "";
         // Menu
-        public bool MenuSkin = true, DynamicPerf = true; public ShadowRes ShadowQuality = ShadowRes.High; public PerfMode Perf = PerfMode.Custom;
+        public bool MenuSkin = true, DynamicPerf = true, SmoothTurning = true; public ShadowRes ShadowQuality = ShadowRes.High; public PerfMode Perf = PerfMode.Custom;
 
         // "#RRGGBB". Unity's ColorUtility.ToHtmlStringRGB was stripped from the Quest game and throws.
         public static string Hex(Color c)
@@ -85,6 +85,7 @@ namespace QuestShade
             BloodTexture = (ini.Str("Blood", "Texture", "") ?? "").Trim();
             MenuSkin = ini.Bool("General", "NewMenuLook", true);
             DynamicPerf = ini.Bool("General", "DynamicPerformance", true);
+            SmoothTurning = ini.Bool("General", "SmoothTurning", true);
             ShadowQuality = Enum.TryParse<ShadowRes>(ini.Str("Lighting", "ShadowQuality", "High"), true, out var sq) && Enum.IsDefined(typeof(ShadowRes), sq) ? sq : ShadowRes.High;
             Perf = Enum.TryParse<PerfMode>(ini.Str("General", "PerformanceMode", "Custom"), true, out var pm) ? pm : PerfMode.Custom;
         }
@@ -110,7 +111,7 @@ namespace QuestShade
             SetKey("Blood", "Enabled", B(BloodOn)); SetKey("Blood", "Color", Hex(BloodColor));
             SetKey("Blood", "Glow", F(BloodGlow)); SetKey("Blood", "Texture", BloodTexture);
             SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
-            SetKey("General", "DynamicPerformance", B(DynamicPerf)); SetKey("Lighting", "ShadowQuality", ShadowQuality.ToString());
+            SetKey("General", "DynamicPerformance", B(DynamicPerf)); SetKey("General", "SmoothTurning", B(SmoothTurning)); SetKey("Lighting", "ShadowQuality", ShadowQuality.ToString());
         }
 
         // One press instead of twenty switches.

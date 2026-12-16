@@ -182,6 +182,7 @@ namespace QuestShade
         private void SteadyTick(Config cfg, float dt, ref Vector3 lp, ref Quaternion lr)
         {
             float s = Mod.BetaOn ? cfg.Steady : 0f;
+            if (OnHead) s = Mathf.Max(s, 0.4f); // head cams always even out small shakes; real turns are still followed quickly
             if (s <= 0.01f || _boneLocked || !(BodyMode || Mode == CamMode.Gun)) { _haveSteady = false; return; }
             var f = lr * Vector3.forward;
             if (Mathf.Abs(f.y) < 0.95f) lr = Quaternion.Slerp(lr, Quaternion.LookRotation(f, Vector3.up), s);

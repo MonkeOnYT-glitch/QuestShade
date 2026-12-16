@@ -146,7 +146,21 @@ Shader "Hidden/QuestShade/Post"
             // Photos and videos: smooths stair-steps along edges and brings fine detail back out. _QS_SS.w = on, _QS_SS.yz = one pixel.
             half Lum(half3 c) { half l = dot(Safe(c), half3(0.3, 0.6, 0.1)); return sqrt(l / (1 + l)); }
             half3 Tap(float2 uv) { return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb; }
-            half3 Crisp(float2 uv)
+            // Sharp upscale (Catmull-Rom in 5 taps), held between the 4 nearest pixels so edges get no halo.
+            half3 Bicubic(float2 uv, float2 px)
+            {
+                float2 p = uv / px, tc = floor(p - 0.5) + 0.5, f = p - tc;
+                float2 w0 = f * (-0.5 + f * (1 - 0.5 * f)), w1 = 1 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+                float2 w12 = w1 + w2, t0 = (tc - 1) * px, t3 = (tc + 2) * px, t12 = (tc + w2 / w12) * px;
+                half3 c = Safe(Tap(float2(t12.x, t0.y))) * (w12.x * w0.y) + Safe(Tap(float2(t0.x, t12.y))) * (w0.x * w12.y) + Safe(Tap(t12)) * (w12.x * w12.y)
+                        + Safe(Tap(float2(t3.x, t12.y))) * (w3.x * w12.y) + Safe(Tap(float2(t12.x, t3.y))) * (w12.x * w3.y);
+                c /= w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+                half3 q0 = Safe(Tap(tc * px)), q1 = Safe(Tap((tc + float2(1, 0)) * px)), q2 = Safe(Tap((tc + float2(0, 1)) * px)), q3 = Safe(Tap((tc + 1) * px));
+                return clamp(c, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
+            }
+
+            // up: the picture was drawn smaller than the video (720p for 1080p) and is upscaled here.
+            half3 Crisp(float2 uv, bool up)
             {
                 float2 px = _QS_SS.yz;
                 half3 m = Safe(Tap(uv)), a = Safe(Tap(uv + px * float2(-1, -1))), b = Safe(Tap(uv + px * float2(1, -1))),
@@ -156,7 +170,8 @@ Shader "Hidden/QuestShade/Post"
                 if (hi - lo < max(0.04, hi * 0.11))
                 {
                     // No edge here: a little sharper, never past what is around it.
-                    half3 s = m + (m - (a + b + d + e) * 0.25) * 0.6;
+                    if (up) m = Bicubic(uv, px);
+                    half3 s = m + (m - (a + b + d + e) * 0.25) * (up ? 0.35 : 0.6);
                     return clamp(s, min(m, min(min(a, b), min(d, e))), max(m, max(max(a, b), max(d, e))));
                 }
                 float2 dir = float2(-((la + lb) - (ld + le)), (la + ld) - (lb + le));
@@ -171,7 +186,7 @@ Shader "Hidden/QuestShade/Post"
             half3 FetchPost(float2 uv)
             {
                 half3 c;
-                UNITY_BRANCH if (_QS_SS.w > 0) c = Crisp(uv);
+                UNITY_BRANCH if (_QS_SS.w > 0) c = Crisp(uv, _QS_SS.w > 1.5);
                 else
                 UNITY_BRANCH if (_QS_SS.x > 0)
                 {

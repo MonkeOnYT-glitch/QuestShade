@@ -126,6 +126,31 @@ namespace QuestShade
             catch { return null; }
         }
 
+        // Every recorded character Timeline is showing right now: its avatar and chest (for shadows).
+        private static FieldInfo _recorders;
+        public static void Recorded(System.Collections.Generic.List<(Transform chest, Transform avatar)> into)
+        {
+            into.Clear();
+            try
+            {
+                if (!Find() || _playbackAvatar == null || _getBone == null) return;
+                var w = Instance; if (w == null) return;
+                _recorders ??= w.GetType().GetField("playbackRecorders", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (_recorders?.GetValue(w) is not System.Collections.IEnumerable list) return;
+                foreach (var r in list)
+                {
+                    if (r == null || !_playbackAvatar.DeclaringType.IsInstanceOfType(r)) continue;
+                    if (_playbackAvatar.GetValue(r) is not Component av || av == null || !av.gameObject.activeInHierarchy) continue;
+                    var p = _getBone.GetParameters();
+                    object arg = p.Length == 1 && p[0].ParameterType.IsEnum ? Enum.ToObject(p[0].ParameterType, Chest) : (object)Chest;
+                    var chest = _getBone.Invoke(r, new[] { arg }) as Transform;
+                    into.Add((chest != null ? chest : av.transform, av.transform));
+                    if (into.Count >= 8) break;
+                }
+            }
+            catch { }
+        }
+
         private static string Inner(Exception e) => (e.InnerException ?? e).Message;
 
         private static bool Flag(FieldInfo f) { try { return f != null && (bool)f.GetValue(null); } catch { return false; } }

@@ -721,6 +721,7 @@ namespace QuestShade
             SetKey("Camera", "RecordGameAudio", RecordGameAudio ? "true" : "false");
             SetKey("Camera", "AudioDefaultOn", "true");
             SetKey("Camera", "RecordMic", RecordMic ? "true" : "false");
+            SetKey("Camera", "RecordFps", RecordFps.ToString());
             SetKey("Camera", "MicDefaultOn", "true");
             SetKey("Camera", "PhotoTimer", PhotoTimer.ToString());
             SetKey("Camera", "FreezeOnRelease", FreezeOnRelease ? "true" : "false");
