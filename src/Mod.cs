@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.21-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.22-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.21", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.22", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -53,6 +53,9 @@ namespace QuestShade
                 _cam.ZoomChanged = f => { _cfg.SetKey("Camera", "FieldOfView", _cfg.Fov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); _cfg.SetKey("Camera", "ChestFieldOfView", _cfg.ChestFov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); Notify($"Zoom saved ({60f / f:0.0}x)", 1f); };
                 Flashlights.CameraLight = () => _cam.LightOn;
                 _ready = true;
+                Diag.Head = () => BoneMenuUi.Hmd; Diag.Avatar = () => _boneLib ? BoneMenuUi.AvatarRoot() : null;
+                Diag.State = () => $"load level {Perf.Level}{(Perf.Light ? " (lighter)" : "")}, dynamic performance {(_cfg.DynamicPerf ? "on" : "off")}, shadows {_cfg.ShadowQuality}, preset {_cfg.Perf}";
+                Diag.HookUnityLog();
                 _startNotice = VideoRecorder.RecoverInterrupted();
                 Log.Msg($"Ready on {Application.platform}. Config: {Config.Root}  Presets: {string.Join(", ", _cfg.Presets)}");
             }
@@ -95,7 +98,7 @@ namespace QuestShade
             SlowMo.OnLevel();
             _fx.ResetCalibration();
             if (_startNotice != null) _noticeAt = Time.unscaledTime + 6f;
-            Perf.OnSceneLoaded(); Refresh.OnSceneLoaded();
+            Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); Diag.OnLevel(sceneName);
             _calibTries = 0; _nextCalibAt = Time.unscaledTime + 9f;
             _nextCamCheck = 0f;
             _fx.MarkDirty();
@@ -232,6 +235,7 @@ namespace QuestShade
             SpikeWatch();
             Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime); Refresh.Tick(_cfg.SmoothTurning, Time.unscaledDeltaTime);
             Timing.Tick();
+            { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
             Prof.EndFrame();
             _ownMs = 0;
         }

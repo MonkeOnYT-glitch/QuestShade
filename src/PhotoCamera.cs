@@ -789,6 +789,7 @@ namespace QuestShade
                     }
                     DrawStamp(_recRT); if (frame != _recRT) DrawStamp(frame);
                     { long ts = Prof.Now; _rec.SubmitFrame(frame); Prof.Add("cam: frame to encoder", ts); }
+                    Diag.CheckPicture(frame, Streaming ? "stream" : "video", _cam.transform.position);
                     _recRendered = false;
                 }
                 { long tr = Prof.Now; _rec.Tick(); Prof.Add("cam: encode + send", tr); }
