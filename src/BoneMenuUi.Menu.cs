@@ -81,7 +81,7 @@ namespace QuestShade
 
             var set = cam.CreatePage("Camera settings", Color.white, 0, true);
             set.CreateInt("Video fps", Color.white, cfg.RecordFps, 5, 15, 60, v => { cfg.RecordFps = v; Save(); Notify(v > 30 ? "Takes effect on your next video. Above 30 costs more fps while recording." : "Takes effect on your next video.", 2.5f); });
-            set.CreateBool("Upscale 1080p after recording (less lag)", Color.white, cfg.Gsr2, v => { cfg.Gsr2 = v; Save(); Notify(v ? "On: 1080p videos record at 720p while you play, then turn 1080p in the background after you stop. Takes effect on your next video." : "Off: 1080p videos are made while you record (more lag). Takes effect on your next video.", 3.5f); });
+            set.CreateBool("Upscale 1080p after recording (less lag)", Color.white, cfg.Gsr2, v => { cfg.Gsr2 = v; Save(); Notify(v ? "On: 1080p videos record at 720p while you play, then Snapdragon GSR 1 makes them 1080p in the background after you stop. Takes effect on your next video." : "Off: 1080p videos are made while you record (more lag). Takes effect on your next video.", 3.5f); });
             set.CreateBool("Vertical video (9:16)", Color.white, cfg.Vertical, v => { cfg.Vertical = v; Save(); });
             set.CreateBool("Microphone", Color.white, cfg.RecordMic, v => mod.SetMic(v));
             set.CreateInt("Photo timer (s)", Color.white, cfg.PhotoTimer, 1, 0, 10, v => { cfg.PhotoTimer = v; Save(); });

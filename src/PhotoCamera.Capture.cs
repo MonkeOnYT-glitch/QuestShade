@@ -122,7 +122,7 @@ namespace QuestShade
                 _cam.targetTexture = _rawRecRT;
             }
             else _cam.targetTexture = _recRT;
-            Mod.Log.Msg($"Recording: rendering {(_recHQ || _recSS ? $"{rw}x{rh}" : $"{w}x{h}")} -> {w}x{h}{(_recExtras ? ", bloom / depth of field on" : "")}{(_gsrOn ? ", GSR 2 upscaling" : "")}{(_upW > 0 ? $", upscaled to {_upW}x{_upH} after you stop" : "")}");
+            Mod.Log.Msg($"Recording: rendering {(_recHQ || _recSS ? $"{rw}x{rh}" : $"{w}x{h}")} -> {w}x{h}{(_recExtras ? ", bloom / depth of field on" : "")}{(_gsrOn ? ", GSR 2 upscaling" : "")}{(_upW > 0 ? $", upscaled to {_upW}x{_upH} with GSR 1 after you stop" : "")}");
             VideoRecorder.Diag($"render {(_recHQ || _recSS ? $"{rw}x{rh}" : $"{w}x{h}")} -> {w}x{h}, effects chain {_recHQ}, extras {_recExtras}");
             _camData.renderShadows = Application.platform == RuntimePlatform.Android ? false : cfg.PhotoShadows;
             if (cfg.PreviewEnabled) _screenMat.mainTexture = _recRT;

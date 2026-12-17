@@ -7,7 +7,7 @@ using System.Threading;
 namespace QuestShade
 {
     // 1080p videos are recorded at 720p while you play (much less work for the headset) and made 1080p here, after you stop.
-    // One background thread, low priority: decode the 720p file, upscale every frame (sharp Catmull-Rom), encode it again at
+    // One background thread, low priority: decode the 720p file, upscale every frame (Snapdragon GSR 1), encode it again at
     // 1080p and copy the sound across. Anything goes wrong and the 720p video is saved instead, so a take is never lost.
     internal static class VideoUpscaler
     {
@@ -126,7 +126,7 @@ namespace QuestShade
 
                 // Source frame layout, known once the decoder says so.
                 int color = -1, sStride = 0, sSlice = 0, cl = 0, ct = 0, fw = sw, fh = sh;
-                Taps tx = null, ty = null, tcx = null, tcy = null;
+                Taps tcx = null, tcy = null; GsrMap gx = null, gy = null;
                 short[] tmp = null;
 
                 bool inEos = false, decEos = false, encEos = false;
@@ -220,12 +220,12 @@ namespace QuestShade
                             Mod.Log.Msg($"Upscale: decoder gives colour format 0x{color:X} {w}x{h} (stride {sStride}, rows {sSlice}, picture {fw}x{fh})");
                             if (color != COLOR_NV12 && color != COLOR_QCOM_NV12 && color != COLOR_I420) throw new Exception($"unknown frame layout 0x{color:X}");
                             fw &= ~1; fh &= ~1;
-                            tx = new Taps(fw, job.W); ty = new Taps(fh, job.H); tcx = new Taps(fw / 2, job.W / 2); tcy = new Taps(fh / 2, job.H / 2);
-                            tmp = new short[Math.Max(fh * job.W, (fh / 2) * job.W)];
+                            gx = new GsrMap(fw, job.W); gy = new GsrMap(fh, job.H); tcx = new Taps(fw / 2, job.W / 2); tcy = new Taps(fh / 2, job.H / 2);
+                            tmp = new short[(fh / 2) * (job.W / 2)];
                         }
                         else if (o >= 0)
                         {
-                            if (info.size > 0 && tx != null)
+                            if (info.size > 0 && gx != null)
                             {
                                 var sb = N.AMediaCodec_getOutputBuffer(dec, (UIntPtr)o, out var sCapU);
                                 long sCap = (long)sCapU;
@@ -243,8 +243,8 @@ namespace QuestShade
                                 byte* d = (byte*)db;
                                 fixed (short* tp = tmp)
                                 {
-                                    // Y
-                                    Plane(s + (long)ct * sStride + cl, sStride, 1, fh, tx, ty, d, eStride, 1, job.H, tp);
+                                    // Y: Snapdragon GSR 1. Colour (UV): sharp Catmull-Rom (GSR 1 leaves colour at its plain sample).
+                                    Gsr1(s + (long)ct * sStride + cl, sStride, gx, gy, d, eStride);
                                     byte* dUV = d + (long)eStride * eSlice;
                                     if (color == COLOR_I420)
                                     {
@@ -329,6 +329,101 @@ namespace QuestShade
                 finally { N.AMediaFormat_delete(fmt); }
             }
             return IntPtr.Zero;
+        }
+
+        // ---- Snapdragon Game Super Resolution 1 ----
+        // Ported from Qualcomm's sgsr1_shader_mobile_edge_direction.frag (UseEdgeDirection on, EdgeThreshold 8/255,
+        // EdgeSharpness 2): https://github.com/SnapdragonStudios/snapdragon-gsr
+        // Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved. SPDX-License-Identifier: BSD-3-Clause.
+        // Run on the brightness plane (the shader's "RGBY" mode): GSR 1 adds the same change to R, G and B, which is a change to Y only.
+        internal sealed class GsrMap
+        {
+            public readonly int Dst;
+            public readonly int[] A0, A1, A2, A3; // source pixels a-1, a, a+1, a+2 (clamped)
+            public readonly float[] F;           // how far past pixel a the output pixel sits
+            public GsrMap(int n, int m)
+            {
+                Dst = m; A0 = new int[m]; A1 = new int[m]; A2 = new int[m]; A3 = new int[m]; F = new float[m];
+                for (int d = 0; d < m; d++)
+                {
+                    double p = (d + 0.5) * n / m - 0.5;
+                    int a = (int)Math.Floor(p); F[d] = (float)(p - a);
+                    A0[d] = Math.Clamp(a - 1, 0, n - 1); A1[d] = Math.Clamp(a, 0, n - 1); A2[d] = Math.Clamp(a + 1, 0, n - 1); A3[d] = Math.Clamp(a + 2, 0, n - 1);
+                }
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static void Wy(float dx, float dy, float c, float std, float dirX, float dirY, ref float sw, ref float swc)
+        {
+            float edgeDis = dx * dirY + dy * dirX;
+            float x = (dx * dx + dy * dy) + edgeDis * edgeDis * (Math.Clamp(c * c * std, 0f, 1f) * 0.7f - 1f);
+            float wA = x - 4f, wB = x * wA - wA; wA *= wA;
+            float w = wB * wA; // fastLanczos2
+            sw += w; swc += w * c;
+        }
+
+        // Two halves at once (top on a helper thread, bottom here): GSR 1 does real work on every edge pixel.
+        internal static unsafe void Gsr1(byte* src, int sStride, GsrMap mx, GsrMap my, byte* dst, int dStride)
+        {
+            int half = my.Dst / 2;
+            IntPtr s = (IntPtr)src, d = (IntPtr)dst;
+            var top = System.Threading.Tasks.Task.Run(() => Gsr1Rows((byte*)s, sStride, mx, my, (byte*)d, dStride, 0, half));
+            Gsr1Rows(src, sStride, mx, my, dst, dStride, half, my.Dst);
+            top.Wait();
+        }
+
+        private static unsafe void Gsr1Rows(byte* src, int sStride, GsrMap mx, GsrMap my, byte* dst, int dStride, int y0, int y1)
+        {
+            const float k = 1f / 255f, thr = 8f / 255f, lim = 23f / 255f;
+            int[] xa0 = mx.A0, xa1 = mx.A1, xa2 = mx.A2, xa3 = mx.A3; float[] xf = mx.F;
+            for (int y = y0; y < y1; y++)
+            {
+                byte* R0 = src + (long)my.A0[y] * sStride, R1 = src + (long)my.A1[y] * sStride, R2 = src + (long)my.A2[y] * sStride, R3 = src + (long)my.A3[y] * sStride;
+                float fy = my.F[y];
+                byte* o = dst + (long)y * dStride;
+                for (int x = 0; x < mx.Dst; x++)
+                {
+                    int c0 = xa0[x], c1 = xa1[x], c2 = xa2[x], c3 = xa3[x]; float fx = xf[x];
+                    // the four nearest pixels; the shader's own bilinear sample is the starting colour
+                    float lz = R1[c1] * k, rw = R1[c2] * k, ly = R2[c1] * k, rx = R2[c2] * k;
+                    float top = lz + (rw - lz) * fx, bot = ly + (rx - ly) * fx, c = top + (bot - top) * fy;
+                    float outv = c;
+                    if (Math.Abs(lz - ly) + Math.Abs(c - ly) + Math.Abs(c - lz) > thr)
+                    {
+                        float lx = R2[c0] * k, lw = R1[c0] * k, ry = R2[c3] * k, rz = R1[c3] * k;
+                        float ux = R0[c1] * k, uy = R0[c2] * k, uz = R3[c2] * k, uw = R3[c1] * k;
+                        float mean = (ly + lz + rx + rw) * 0.25f;
+                        lx -= mean; ly -= mean; lz -= mean; lw -= mean; rx -= mean; ry -= mean; rz -= mean; rw -= mean;
+                        ux -= mean; uy -= mean; uz -= mean; uw -= mean;
+                        float cw = c - mean;
+                        float sum = Math.Abs(lx) + Math.Abs(ly) + Math.Abs(lz) + Math.Abs(lw) + Math.Abs(rx) + Math.Abs(ry) + Math.Abs(rz) + Math.Abs(rw)
+                                  + Math.Abs(ux) + Math.Abs(uy) + Math.Abs(uz) + Math.Abs(uw);
+                        float sm = 10.14185f / Math.Max(sum, 1e-6f), std = sm * sm;
+                        float RxLz = rx - lz, RwLy = rw - ly, ddx = RxLz + RwLy, ddy = RxLz - RwLy;
+                        float inv = 1f / MathF.Sqrt(ddx * ddx + 3.075740e-05f + ddy * ddy), dirX = ddx * inv, dirY = ddy * inv;
+                        float sw = 0f, swc = 0f;
+                        Wy(fx, fy + 1f, ux, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx - 1f, fy + 1f, uy, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx - 1f, fy - 2f, uz, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx, fy - 2f, uw, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx + 1f, fy - 1f, lx, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx, fy - 1f, ly, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx, fy, lz, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx + 1f, fy, lw, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx - 1f, fy - 1f, rx, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx - 2f, fy - 1f, ry, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx - 2f, fy, rz, std, dirX, dirY, ref sw, ref swc);
+                        Wy(fx - 1f, fy, rw, std, dirX, dirY, ref sw, ref swc);
+                        float finalY = Math.Abs(sw) > 1e-9f ? swc / sw : 0f;
+                        float maxY = Math.Max(Math.Max(ly, lz), Math.Max(rx, rw)), minY = Math.Min(Math.Min(ly, lz), Math.Min(rx, rw));
+                        float delta = Math.Clamp(Math.Clamp(2f * finalY, minY, maxY) - cw, -lim, lim);
+                        if (!float.IsNaN(delta)) outv = c + delta;
+                    }
+                    int v = (int)(outv * 255f + 0.5f);
+                    o[x] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
+                }
+            }
         }
 
         // Catmull-Rom weights for scaling n source pixels to m: 4 taps per output pixel, in 1/1024ths.
