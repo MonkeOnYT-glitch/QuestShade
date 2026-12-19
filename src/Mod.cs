@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.24-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.25-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.24", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.25", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -37,6 +37,8 @@ namespace QuestShade
             {
                 Config.InitPaths();
                 _cfg.LoadAll();
+                if (!CheckGame()) return;
+                StartGuard.Step("settings");
                 BetaOn = Beta; // before the saved camera mode is applied (beta-only modes)
                 Shadows.PlayersOn = _cfg.PlayerShadows && BetaOn;
                 Shadows.Recorded = TimelineLink.Recorded;
@@ -59,7 +61,7 @@ namespace QuestShade
                 _startNotice = VideoRecorder.RecoverInterrupted();
                 Log.Msg($"Ready on {Application.platform}. Config: {Config.Root}  Presets: {string.Join(", ", _cfg.Presets)}");
             }
-            catch (Exception e) { Log.Error("Init failed, QuestShade disabled: " + e); return; }
+            catch (Exception e) { StartGuard.Finish(); Log.Error("Init failed, QuestShade disabled: " + e); return; }
 
 #if THUNDERSTORE
             Log.Msg("Updates: Thunderstore build, your mod manager keeps QuestShade up to date");
@@ -68,6 +70,7 @@ namespace QuestShade
             else Log.Msg("Updates: auto-update is off ([General] AutoUpdate)");
 #endif
 
+            StartGuard.Step("building the menu");
             _boneLib = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "BoneLib");
             if (_boneLib)
             {
@@ -78,6 +81,23 @@ namespace QuestShade
                 try { if (_boneLib) BoneMenuUi.OnGunshot(_cam.Gunshot); } catch (Exception e) { Log.Warning("Camera shake isn't possible here: " + e.Message); }
             }
             else Log.Msg("BoneLib not found - using controller gestures only");
+            StartGuard.Step(StartGuard.OtherMods);
+        }
+
+        // Old BONELAB or the December 2026 hotfix? False when this launch goes on without QuestShade.
+        private bool CheckGame()
+        {
+            string v = null;
+            try { v = MelonLoader.InternalUtils.UnityInformationHandler.GameVersion; } catch { }
+            if (string.IsNullOrWhiteSpace(v) || v == "0") { try { v = Application.version; } catch { } }
+            GameVersion.Set(v, _cfg.GameVersionMode);
+            Log.Msg($"Game: BONELAB {GameVersion.Text}, {(GameVersion.Hotfix ? "hotfix build (careful start)" : "build from before the hotfix")}");
+            if (!GameVersion.Hotfix) return true;
+            StartGuard.Begin(Config.Root);
+            if (StartGuard.Last != null) Log.Warning($"The last launch ended before the game was up, at: {StartGuard.Last}. {(StartGuard.LastWasOurs ? "That is inside QuestShade, please send this log on Discord." : "QuestShade wasn't doing anything then, so look at the other mods first.")}");
+            if (!StartGuard.SitOut) return true;
+            Log.Warning("QuestShade is OFF for this launch because the last two ended inside it. It tries again next time.");
+            return false;
         }
 
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
@@ -109,6 +129,7 @@ namespace QuestShade
             if (!_ready) return;
             float now = Time.unscaledTime;
             _sw.Restart();
+            if (StartGuard.On) { if (_fx.BoundCamera == null) StartGuard.Step(StartGuard.Waiting); StartGuard.Tick(_fx.BoundCamera != null, now); }
             try
             {
                 if (_cfg.PollChanges(now)) { _fx.MarkDirty(); _cam.Refresh(_cfg, _fx.BoundCamera); RefreshPresetMenu(); }
@@ -118,7 +139,13 @@ namespace QuestShade
                     _leveledFor = _cfg.PresetName;
                     if (!first) { _fx.ResetCalibration(); _fx.MarkDirty(); _calibTries = 0; _nextCalibAt = now + 0.5f; }
                 }
-                if (now >= _nextCamCheck) { _nextCamCheck = now + 1f; _fx.EnsureCamera(_cfg); }
+                if (now >= _nextCamCheck)
+                {
+                    _nextCamCheck = now + 1f;
+                    if (StartGuard.On && _fx.BoundCamera == null && Camera.main != null) StartGuard.Step("headset camera found, loading shaders");
+                    _fx.EnsureCamera(_cfg);
+                    if (StartGuard.On && _fx.BoundCamera != null) StartGuard.Step(_fx.Active ? "effects on, drawing" : "running, effects off");
+                }
                 { long t0 = Prof.Now; _fx.Tick(_cfg); Prof.Add("effects", t0); }
                 // With QuestShade's own flashlight light on, BONELAB's flashlight is turned down: it only lights some materials, and the two
                 // stacked made those surfaces blow out to white next to dull ones. QuestShade's light treats every surface the same.
@@ -183,6 +210,7 @@ namespace QuestShade
 
         public override void OnApplicationQuit()
         {
+            StartGuard.Finish();
             try { if (_ready && _cam.Recording) { var f = _cam.StopRecording(); Log.Msg("Recording saved on quit: " + (f ?? "nothing to save")); } } catch { }
             try { _parked?.Dispose(); _parked = null; } catch { }
         }

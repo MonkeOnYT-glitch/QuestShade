@@ -19,6 +19,7 @@ namespace QuestShade
         public bool AllowUnsupportedOnQuest = false;
         public bool ShowToasts = true;
         public bool AutoUpdate = true;
+        public string GameVersionMode = "auto"; // auto, old or hotfix: which BONELAB build to act for
         public string ShareServer = Sharing.DefaultServer, ShareAuthor = "", ShareClientId = "";
         public bool EmulateQuest;
         public bool BloomDofHeadset = false, BloomDofPreview = true, BloomDofCapture = true, BloomDofAll = true;
@@ -227,6 +228,7 @@ namespace QuestShade
             AllowUnsupportedOnQuest = ini.Bool("General", "AllowUnsupportedOnQuest", false);
             ShowToasts = ini.Bool("General", "ShowToasts", true);
             AutoUpdate = ini.Bool("General", "AutoUpdate", true);
+            GameVersionMode = ini.Str("General", "GameVersion", "auto") ?? "auto";
             ShareServer = (ini.Str("Sharing", "Server", Sharing.DefaultServer) ?? Sharing.DefaultServer).Trim().TrimEnd('/');
             ShareAuthor = ini.Str("Sharing", "Author", "") ?? "";
             ShareClientId = ini.Str("Sharing", "ClientId", "") ?? "";
