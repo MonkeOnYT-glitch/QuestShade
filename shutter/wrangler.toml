@@ -1,0 +1,19 @@
+# Shutter's instant replies: stays connected to Discord and answers with Workers AI. Separate from ../server on purpose.
+name = "questshade-shutter"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = false
+
+[ai]
+binding = "AI"
+
+[[durable_objects.bindings]]
+name = "SHUTTER"
+class_name = "Shutter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Shutter"]
+
+[triggers]
+crons = ["*/5 * * * *"]
