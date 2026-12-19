@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.25-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.26-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.25", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.26", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -94,9 +94,9 @@ namespace QuestShade
             Log.Msg($"Game: BONELAB {GameVersion.Text}, {(GameVersion.Hotfix ? "hotfix build (careful start)" : "build from before the hotfix")}");
             if (!GameVersion.Hotfix) return true;
             StartGuard.Begin(Config.Root);
-            if (StartGuard.Last != null) Log.Warning($"The last launch ended before the game was up, at: {StartGuard.Last}. {(StartGuard.LastWasOurs ? "That is inside QuestShade, please send this log on Discord." : "QuestShade wasn't doing anything then, so look at the other mods first.")}");
+            if (StartGuard.Last != null) { Log.Warning($"The last launch ended before the game was up, at: {StartGuard.Last}. {StartGuard.Verdict}"); CrashReport.LogLast(); }
             if (!StartGuard.SitOut) return true;
-            Log.Warning("QuestShade is OFF for this launch because the last two ended inside it. It tries again next time.");
+            Log.Warning("QuestShade is OFF for this launch because the last two ended while it was on. Please start the game once more after this and send that log: it says if the game crashes without QuestShade too.");
             return false;
         }
 
@@ -126,7 +126,13 @@ namespace QuestShade
 
         public override void OnUpdate()
         {
-            if (!_ready) return;
+            if (!_ready) { if (StartGuard.SitOut) StartGuard.TickOut(Time.unscaledTime); return; }
+            StartGuard.In('U');
+            try { Frame(); } finally { StartGuard.In('-'); }
+        }
+
+        private void Frame()
+        {
             float now = Time.unscaledTime;
             _sw.Restart();
             if (StartGuard.On) { if (_fx.BoundCamera == null) StartGuard.Step(StartGuard.Waiting); StartGuard.Tick(_fx.BoundCamera != null, now); }
@@ -144,7 +150,7 @@ namespace QuestShade
                     _nextCamCheck = now + 1f;
                     if (StartGuard.On && _fx.BoundCamera == null && Camera.main != null) StartGuard.Step("headset camera found, loading shaders");
                     _fx.EnsureCamera(_cfg);
-                    if (StartGuard.On && _fx.BoundCamera != null) StartGuard.Step(_fx.Active ? "effects on, drawing" : "running, effects off");
+                    if (StartGuard.On && _fx.BoundCamera != null) StartGuard.Step(_fx.Active ? StartGuard.Drawing : StartGuard.NoEffects);
                 }
                 { long t0 = Prof.Now; _fx.Tick(_cfg); Prof.Add("effects", t0); }
                 // With QuestShade's own flashlight light on, BONELAB's flashlight is turned down: it only lights some materials, and the two
@@ -223,6 +229,12 @@ namespace QuestShade
         public override void OnLateUpdate()
         {
             if (!_ready) return;
+            StartGuard.In('L');
+            try { LateFrame(); } finally { StartGuard.In('-'); }
+        }
+
+        private void LateFrame()
+        {
             _sw.Restart();
             try
             {

@@ -104,6 +104,16 @@ namespace QuestShade
                 fixed (byte* p = b) { var r = ((delegate* unmanaged<IntPtr, byte*, IntPtr>)_f[NewStringUTFI])(_e, p); Check("NewStringUTF"); return NotNull(r, "NewStringUTF"); }
             }
 
+            public string Text(IntPtr str)
+            {
+                if (str == IntPtr.Zero) return "";
+                var p = ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, IntPtr>)_f[169])(_e, str, IntPtr.Zero); Check("GetStringUTFChars");
+                if (p == IntPtr.Zero) return "";
+                var t = Marshal.PtrToStringUTF8(p);
+                ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)_f[170])(_e, str, p);
+                return t;
+            }
+
             public IntPtr New(IntPtr cls, IntPtr ctor, params long[] args)
             {
                 fixed (long* a = args) { var r = ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, long*, IntPtr>)_f[NewObjectAI])(_e, cls, ctor, a); Check("new"); return NotNull(r, "new"); }

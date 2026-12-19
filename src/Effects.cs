@@ -498,6 +498,12 @@ namespace QuestShade
 
         private void OnBeginCamera(ScriptableRenderContext ctx, Camera cam)
         {
+            char was = StartGuard.In('C'); // can happen in the middle of our own update
+            try { BeginCamera(cam); } finally { StartGuard.In(was); }
+        }
+
+        private void BeginCamera(Camera cam)
+        {
             try { ShadowMap.BeginCamera(cam); } catch { }
             try { BeginV2(cam); } catch { }
             try
