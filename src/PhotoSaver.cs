@@ -46,7 +46,7 @@ namespace QuestShade
             TempFolder ??= Path.Combine(Config.Root, "Temp");
             try { Directory.CreateDirectory(VideoFolder); Directory.CreateDirectory(Folder); Directory.CreateDirectory(TempFolder); } catch { }
             CleanTemp();
-            try { foreach (var f in Directory.GetFiles(VideoFolder, "*" + VideoUpscaler.PartExt)) File.Delete(f); } catch { }
+            try { foreach (var f in Directory.GetFiles(VideoFolder, "*" + ".upscaling")) File.Delete(f); } catch { }
             Mod.Log.Msg(_store ? $"Gallery: MediaStore ready (photos -> {PhotoDirs[0]} or {PhotoDirs[1]}, videos -> {VideoDirs[0]} or {VideoDirs[1]})"
                                : $"Gallery: folder mode. Photos -> {Folder}   Videos -> {VideoFolder}");
         }
@@ -69,7 +69,7 @@ namespace QuestShade
             if (!_store) return;
             try
             {
-                foreach (var f in Directory.GetFiles(TempFolder, "*" + VideoUpscaler.PartExt)) File.Delete(f); // an upscale the game closed during
+                foreach (var f in Directory.GetFiles(TempFolder, "*" + ".upscaling")) File.Delete(f); // an upscale the game closed during
                 foreach (var f in Directory.GetFiles(TempFolder, "*.mp4"))
                     if (new FileInfo(f).Length > 4096) PublishVideo(f); else File.Delete(f);
             }

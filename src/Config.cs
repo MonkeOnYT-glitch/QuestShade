@@ -77,8 +77,6 @@ namespace QuestShade
         public CamMode DefaultMode = CamMode.Hand;
         public bool PreviewEnabled = true;
         public int RecordWidth = 1920, RecordHeight = 1080, RecordFps = 30, RecordBitrateKbps = 35000;
-        public bool Gsr2 = true; // 1080p videos: record 720p while playing, upscale to 1080p after you stop
-        public bool Gsr2Live; // ini only: the old way, Snapdragon GSR 2 while recording (costs a lot of fps)
         public float RecordSupersample = 1.5f;
         public bool RecordGameAudio = true, RecordMic = true;
         public float GameVolume = 1f, MicVolume = 1f;
@@ -376,8 +374,6 @@ namespace QuestShade
             if ((long)RecordWidth * RecordHeight > budget)
                 Mod.Log.Warning($"RecordQuality {q} is above what a {Device.Name} usually handles while playing - expect stutter or crashes");
             RecordFps = Mathf.Clamp(ini.Int("Camera", "RecordFps", 30), 10, 60);
-            Gsr2 = ini.Bool("Camera", "Gsr2", true);
-            Gsr2Live = ini.Bool("Camera", "Gsr2Live", false);
             var br = (ini.Str("Camera", "RecordBitrate", "auto") ?? "auto").Trim();
             RecordBitrateKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, 60000) : autoKbps;
             RecordGameAudio = ini.Bool("Camera", "RecordGameAudio", true);
@@ -728,7 +724,6 @@ namespace QuestShade
             SetKey("Camera", "AudioDefaultOn", "true");
             SetKey("Camera", "RecordMic", RecordMic ? "true" : "false");
             SetKey("Camera", "RecordFps", RecordFps.ToString());
-            SetKey("Camera", "Gsr2", Gsr2 ? "true" : "false");
             SetKey("Camera", "MicDefaultOn", "true");
             SetKey("Camera", "PhotoTimer", PhotoTimer.ToString());
             SetKey("Camera", "FreezeOnRelease", FreezeOnRelease ? "true" : "false");

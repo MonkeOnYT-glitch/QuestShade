@@ -146,21 +146,7 @@ Shader "Hidden/QuestShade/Post"
             // Photos and videos: smooths stair-steps along edges and brings fine detail back out. _QS_SS.w = on, _QS_SS.yz = one pixel.
             half Lum(half3 c) { half l = dot(Safe(c), half3(0.3, 0.6, 0.1)); return sqrt(l / (1 + l)); }
             half3 Tap(float2 uv) { return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb; }
-            // Sharp upscale (Catmull-Rom in 5 taps), held between the 4 nearest pixels so edges get no halo.
-            half3 Bicubic(float2 uv, float2 px)
-            {
-                float2 p = uv / px, tc = floor(p - 0.5) + 0.5, f = p - tc;
-                float2 w0 = f * (-0.5 + f * (1 - 0.5 * f)), w1 = 1 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
-                float2 w12 = w1 + w2, t0 = (tc - 1) * px, t3 = (tc + 2) * px, t12 = (tc + w2 / w12) * px;
-                half3 c = Safe(Tap(float2(t12.x, t0.y))) * (w12.x * w0.y) + Safe(Tap(float2(t0.x, t12.y))) * (w0.x * w12.y) + Safe(Tap(t12)) * (w12.x * w12.y)
-                        + Safe(Tap(float2(t3.x, t12.y))) * (w3.x * w12.y) + Safe(Tap(float2(t12.x, t3.y))) * (w12.x * w3.y);
-                c /= w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-                half3 q0 = Safe(Tap(tc * px)), q1 = Safe(Tap((tc + float2(1, 0)) * px)), q2 = Safe(Tap((tc + float2(0, 1)) * px)), q3 = Safe(Tap((tc + 1) * px));
-                return clamp(c, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
-            }
-
-            // up: the picture was drawn smaller than the video (720p for 1080p) and is upscaled here.
-            half3 Crisp(float2 uv, bool up)
+            half3 Crisp(float2 uv)
             {
                 float2 px = _QS_SS.yz;
                 half3 m = Safe(Tap(uv)), a = Safe(Tap(uv + px * float2(-1, -1))), b = Safe(Tap(uv + px * float2(1, -1))),
@@ -170,8 +156,7 @@ Shader "Hidden/QuestShade/Post"
                 if (hi - lo < max(0.04, hi * 0.11))
                 {
                     // No edge here: a little sharper, never past what is around it.
-                    if (up) m = Bicubic(uv, px);
-                    half3 s = m + (m - (a + b + d + e) * 0.25) * (up ? 0.35 : 0.6);
+                    half3 s = m + (m - (a + b + d + e) * 0.25) * 0.6;
                     return clamp(s, min(m, min(min(a, b), min(d, e))), max(m, max(max(a, b), max(d, e))));
                 }
                 float2 dir = float2(-((la + lb) - (ld + le)), (la + ld) - (lb + le));
@@ -186,7 +171,7 @@ Shader "Hidden/QuestShade/Post"
             half3 FetchPost(float2 uv)
             {
                 half3 c;
-                UNITY_BRANCH if (_QS_SS.w > 0) c = Crisp(uv, _QS_SS.w > 1.5);
+                UNITY_BRANCH if (_QS_SS.w > 0) c = Crisp(uv);
                 else
                 UNITY_BRANCH if (_QS_SS.x > 0)
                 {
@@ -404,161 +389,6 @@ Shader "Hidden/QuestShade/Post"
                     c = half4(half3(1, 0.176, 0.176) * a, a) + c * (1 - a);
                 }
                 return half4(SRGBToLinear(saturate(c.rgb / max(c.a, 1e-3))) * c.a, c.a);
-            }
-            ENDHLSL
-        }
-
-        // ---------------- Snapdragon Game Super Resolution 2 (2-pass fragment version), for videos ----------------
-        // Ported from Qualcomm's sgsr2_convert.fs / sgsr2_upscale.fs: Copyright (c) 2024, Qualcomm Innovation Center, Inc. BSD-3-Clause.
-        // The game has no motion data of its own, so motion comes from depth and the camera's movement (what GSR 2 does for static things).
-        // Colours are squeezed into 0-1 for the history (videos are HDR here) and opened up again in the last pass.
-        HLSLINCLUDE
-        TEXTURE2D(_CameraDepthTexture); SAMPLER(sampler_CameraDepthTexture);
-        TEXTURE2D(_G_Depth);  SAMPLER(sampler_G_Depth);
-        TEXTURE2D(_G_Motion); SAMPLER(sampler_G_Motion);
-        TEXTURE2D(_G_Prev);   SAMPLER(sampler_G_Prev);
-        TEXTURE2D(_G_Raw);    SAMPLER(sampler_G_Raw);
-        float4 _G_Size, _G_Rcp, _G_Jit, _G_Misc, _G_Cam;
-        float4x4 _G_M;
-        half3 GTone(half3 c) { c = Safe(c); return c / (1 + max(c.r, max(c.g, c.b))); }
-        // History read with a sharp (Catmull-Rom) filter instead of a plain blend of 4 pixels: a moving camera re-reads the history every frame,
-        // and the plain blend softened it a little more each time.
-        float3 GPrevTap(float2 uv) { return SAMPLE_TEXTURE2D_LOD(_G_Prev, sampler_G_Prev, uv, 0).rgb; }
-        float3 GHist(float2 uv)
-        {
-            float2 px = _G_Rcp.zw;
-            float2 p = uv / px, tc = floor(p - 0.5) + 0.5, f = p - tc;
-            float2 w0 = f * (-0.5 + f * (1 - 0.5 * f)), w1 = 1 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
-            float2 w12 = w1 + w2, t0 = (tc - 1) * px, t3 = (tc + 2) * px, t12 = (tc + w2 / w12) * px;
-            float3 c = GPrevTap(float2(t12.x, t0.y)) * (w12.x * w0.y) + GPrevTap(float2(t0.x, t12.y)) * (w0.x * w12.y) + GPrevTap(t12) * (w12.x * w12.y)
-                     + GPrevTap(float2(t3.x, t12.y)) * (w3.x * w12.y) + GPrevTap(float2(t12.x, t3.y)) * (w12.x * w3.y);
-            c /= w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-            return clamp(c, 0, 0.999);
-        }
-        half3 GUntone(half3 c) { return c / max(1e-4, 1 - max(c.r, max(c.g, c.b))); }
-        ENDHLSL
-
-        Pass // 13: the camera's depth, near 0 far 1
-        {
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            float Frag(V i) : SV_Target
-            {
-                float d = SAMPLE_TEXTURE2D_LOD(_CameraDepthTexture, sampler_CameraDepthTexture, i.uv, 0).r;
-                #if UNITY_REVERSED_Z
-                d = 1 - d;
-                #endif
-                return d;
-            }
-            ENDHLSL
-        }
-
-        Pass // 14: GSR 2 convert - motion from depth and camera movement, and the depth-clip value
-        {
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            float D(int2 p) { return LOAD_TEXTURE2D(_G_Depth, clamp(p, int2(0, 0), int2(_G_Size.xy) - 1)).r; }
-            float Min4(int2 p) { return min(min(D(p), D(p + int2(1, 0))), min(D(p + int2(0, 1)), D(p + int2(1, 1)))); }
-            float4 Frag(V i) : SV_Target
-            {
-                int2 p = int2(i.uv * _G_Size.xy);
-                float maxC = Min4(p);
-                float bl = Min4(p + int2(-1, -1)), br = Min4(p + int2(1, -1)), tl = Min4(p + int2(-1, 1)), tr = Min4(p + int2(1, 1));
-                float near9 = min(min(maxC, bl), min(D(p + int2(-1, 1)), D(p + int2(1, -1))));
-                float depthclip = 0;
-                if (maxC < 1.0 - 1.0e-05)
-                {
-                    float sep = 1.37e-05 * _G_Misc.x * length(_G_Size.xy) * (1.0 - maxC), e = 1.19e-07, w = 0;
-                    w += saturate(sep / (abs(maxC - bl) + e)); w += saturate(sep / (abs(maxC - br) + e));
-                    w += saturate(sep / (abs(maxC - tl) + e)); w += saturate(sep / (abs(maxC - tr) + e));
-                    depthclip = saturate(1.0 - w * 0.25);
-                }
-                // Where this point was on screen last frame (camera movement only; _G_M = last frame's view-projection * camera-to-world).
-                float n = _G_Cam.z, f = _G_Cam.w;
-                float eye = n * f / (f - near9 * (f - n));
-                float2 ndc = i.uv * 2 - 1;
-                float4 prev = mul(_G_M, float4(ndc.x * _G_Cam.x * eye, ndc.y * _G_Cam.y * eye, -eye, 1));
-                float2 prevNdc = prev.xy / max(1e-5, prev.w);
-                float2 motion = ndc - prevNdc; // the sky (no depth) counts as far away, so turning still moves it
-                return float4(motion, depthclip, 0);
-            }
-            ENDHLSL
-        }
-
-        Pass // 15: GSR 2 upscale - new picture blended with the history (all in squeezed colours)
-        {
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            float FastLanczos(float base) { float y = base - 1.0; float y2 = y * y; return (0.75 * y + y2) * y2; }
-            half3 C(int2 p) { return GTone(LOAD_TEXTURE2D(_G_Raw, clamp(p, int2(0, 0), int2(_G_Size.xy) - 1)).rgb); }
-            float4 Frag(V i) : SV_Target
-            {
-                float biasmaxScale = _G_Misc.y, scalefactor = _G_Misc.z;
-                float2 hr = i.uv;
-                float2 jit = saturate(hr + _G_Jit.xy * _G_Rcp.xy);
-                int2 ip = int2(jit * _G_Size.xy);
-                float3 mda = SAMPLE_TEXTURE2D_LOD(_G_Motion, sampler_G_Motion, jit, 0).xyz;
-                float2 motion = mda.xy;
-                float2 prevUV = saturate(hr - 0.5 * motion);
-                float depthfactor = mda.z;
-                float3 hist = GHist(prevUV);
-
-                float4 up = 0;
-                float biasmax = biasmaxScale, biasmin = max(1.0, 0.3 + 0.3 * biasmax);
-                float kernelbias = lerp(biasmax, biasmin, 0.25 * depthfactor) * 0.5, kb2 = kernelbias * kernelbias;
-                float mlen = length(motion * _G_Size.zw);
-                float curvebias = lerp(-2.0, -3.0, saturate(mlen * 0.02));
-                float3 bc = 0, bv = 0, bmin = 1e5, bmax = -1e5; float bw = 0;
-                float2 so = float2(ip) + 0.5 - _G_Jit.xy - hr * _G_Size.xy;
-                int2 offs[5] = { int2(0, 1), int2(1, 0), int2(-1, 0), int2(0, 0), int2(0, -1) };
-                [unroll] for (int k = 0; k < 5; k++)
-                {
-                    float3 s = C(ip + offs[k]);
-                    float2 o = so + float2(offs[k]);
-                    float od = dot(o, o);
-                    float w = FastLanczos(saturate(od * kb2));
-                    up += float4(s * w, w);
-                    float boxw = exp(od * curvebias);
-                    bmin = min(bmin, s); bmax = max(bmax, s);
-                    bc += s * boxw; bv += s * s * boxw; bw += boxw;
-                }
-                bw = 1.0 / bw; bc *= bw; bv *= bw; bv = sqrt(abs(bv - bc * bc));
-                // Where the weights cancel out (some spots between the 720p pixels) the division blew up into dark dots: use the nearest pixel there.
-                up.rgb = up.w > 0.01 ? clamp(up.rgb / up.w, bmin - 0.075, bmax + 0.075) : C(ip);
-                up.w = max(up.w, 0);
-                up.w *= 1.0 / 3.0;
-
-                float baseupdate = 1.0 - depthfactor;
-                baseupdate = min(baseupdate, lerp(baseupdate, up.w * 10.0, saturate(10.0 * mlen)));
-                baseupdate = min(baseupdate, lerp(baseupdate, up.w, saturate(mlen * 0.05)));
-                float basealpha = baseupdate;
-                float boxsize = lerp(scalefactor, 1.0, max(depthfactor, saturate(mlen * 0.05)));
-                float3 sv = bv * boxsize;
-                bmax = min(bmax, bc + sv); bmin = max(bmin, bc - sv);
-                float3 clamped = clamp(hist, bmin, bmax);
-                float start = _G_Jit.z;
-                if (abs(mda.x) + abs(mda.y) > 0.000001) start = 0.0;
-                float lc = (any(bmin > hist) || any(hist > bmax)) ? start : 1.0;
-                hist = lerp(clamped, hist, saturate(lc));
-                basealpha = lerp(min(basealpha, 0.1), basealpha, saturate(lc));
-                float alpha = saturate(up.w / max(1.192e-07, basealpha + up.w) + _G_Jit.w);
-                return float4(lerp(hist, up.rgb, alpha), 1);
-            }
-            ENDHLSL
-        }
-
-        Pass // 16: the upscaled picture back to normal colours; alpha (depth of field size) from this frame
-        {
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            half4 Frag(V i) : SV_Target
-            {
-                half3 c = GUntone(SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv, 0).rgb);
-                return half4(c, SAMPLE_TEXTURE2D_LOD(_G_Raw, sampler_G_Raw, i.uv, 0).a);
             }
             ENDHLSL
         }

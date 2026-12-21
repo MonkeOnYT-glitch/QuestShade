@@ -54,6 +54,5 @@ namespace QuestShade
         public static bool PreviewExtras => Level < 4;
         public static bool RecordingExtras => Level < 4;
         // Videos keep their size; the picture in them is drawn a bit smaller while the game can't keep up.
-        public static float RecordScale => Level >= 4 ? 0.6667f : Level == 3 ? 0.8f : Level == 2 ? 0.9f : 1f;
     }
 }

@@ -315,26 +315,13 @@ namespace QuestShade
         {
             if (_rpHooked) return;
             _rpHooked = true;
-            RenderPipelineManager.add_beginCameraRendering(DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
-                new Action<ScriptableRenderContext, Camera>(OnBeginRender)));
             RenderPipelineManager.add_endCameraRendering(DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
                 new Action<ScriptableRenderContext, Camera>(OnEndRender)));
         }
 
-        // GSR 2: the video camera gets a different small nudge every frame, set here when its position for this frame is final.
-        private void OnBeginRender(ScriptableRenderContext ctx, Camera cam)
-        {
-            if (!_gsrOn || !Recording || _cam == null || cam == null || _rawRecRT == null || cam.Pointer != _cam.Pointer) return;
-            try { _gsr.BeforeRender(cam, _rawRecRT.width, _rawRecRT.height); } catch (Exception e) { GsrFail(e); }
-        }
         // The plain preview goes straight to the screen, so the timestamp is added right after the camera has drawn it.
         private void OnEndRender(ScriptableRenderContext ctx, Camera cam)
         {
-            if (_gsrOn && Recording && _cam != null && cam != null && _rawRecRT != null && cam.Pointer == _cam.Pointer)
-            {
-                try { _gsr.CopyDepth(_rawRecRT.width, _rawRecRT.height); cam.ResetProjectionMatrix(); } catch (Exception e) { GsrFail(e); }
-                return;
-            }
             if ((!_stampOn && _hud == Overlay.Off) || _cam == null || cam == null || Recording || cam.Pointer != _cam.Pointer) return;
             try { if (cam.targetTexture == _previewRT) DrawStamp(_previewRT); } catch { }
         }
@@ -778,7 +765,7 @@ namespace QuestShade
                 if (_recRendered)
                 {
                     long tq = Prof.Now;
-                    if (_recHQ) Fx.ProcessHQ(VideoSource(), _recRT, _recExtras && Perf.RecordingExtras, motionBlur: true);
+                    if (_recHQ) Fx.ProcessHQ(_rawRecRT, _recRT, _recExtras && Perf.RecordingExtras, motionBlur: true);
                     else if (_recSS) Graphics.Blit(_rawRecRT, _recRT);
                     Prof.Add("cam: video effects", tq);
                     var frame = _recRT;
@@ -797,7 +784,6 @@ namespace QuestShade
                 float rstep = 1f / _recFps;
                 bool rrender = _recAccum >= rstep;
                 if (rrender) SetFar(_fullFar);
-                if (rrender) FitRecording();
                 if (rrender) { _recAccum = Mathf.Min(_recAccum - rstep, rstep); _recRendered = true; }
                 if (_cam.enabled != rrender) _cam.enabled = rrender;
                 return;
