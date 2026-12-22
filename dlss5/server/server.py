@@ -94,7 +94,7 @@ class Render:
         self.f = open(dst, "w+b"); h = msvcrt.get_osfhandle(self.f.fileno()); os.set_handle_inheritable(h, True)
         si = subprocess.STARTUPINFO(); si.lpAttributeList = {"handle_list": [h]}
         env = {k: v for k, v in os.environ.items() if k.upper() not in ("DLSS5_KEY_FILE",)}
-        self.job = lowrights.job(8_000_000_000, 8)
+        self.job = lowrights.job(8_000_000_000, 30)      # NVIDIA starts several little programs of its own, with 8 there was no place left for the face finder
         self.p = subprocess.Popen([sys.executable, "-W", "ignore", str(HERE / "render.py"), str(src), str(h), json.dumps(settings)], cwd=HERE, env=env,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, startupinfo=si, close_fds=True, creationflags=0x08000000 | 0x00004000)
         lowrights.put_in(self.job, self.p)
@@ -289,7 +289,7 @@ class Server:
             if info:
                 j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"], j.who); self.days[j.who, "minutes"] += info["seconds"] / 60
                 show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
-                     f"{'lossless' if info['lossless'] else 'compressed'}, took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far")
+                     f"{'lossless' if info['lossless'] else 'compressed'}, took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
             else: j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)
         except Exception as e:
             j.state = "failed"; j.error = "DLSS 5 couldn't do that one"; show("one failed:", repr(e))
