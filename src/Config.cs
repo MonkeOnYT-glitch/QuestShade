@@ -374,6 +374,7 @@ namespace QuestShade
             if ((long)RecordWidth * RecordHeight > budget)
                 Mod.Log.Warning($"RecordQuality {q} is above what a {Device.Name} usually handles while playing - expect stutter or crashes");
             RecordFps = Mathf.Clamp(ini.Int("Camera", "RecordFps", 30), 10, 60);
+            VideoRecorder.OwnThread = ini.Bool("Camera", "EncoderThread", true); // ini only: false = encode on the game's own thread, like before 2.0.29
             var br = (ini.Str("Camera", "RecordBitrate", "auto") ?? "auto").Trim();
             RecordBitrateKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, 60000) : autoKbps;
             RecordGameAudio = ini.Bool("Camera", "RecordGameAudio", true);

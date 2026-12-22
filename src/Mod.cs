@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.28-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.29-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.28", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.29", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -124,8 +124,11 @@ namespace QuestShade
             _fx.MarkDirty();
         }
 
+        public override void OnFixedUpdate() => Frames.Fixed();
+
         public override void OnUpdate()
         {
+            Frames.Update();
             if (!_ready) { if (StartGuard.SitOut) StartGuard.TickOut(Time.unscaledTime); return; }
             StartGuard.In('U');
             try { Frame(); } finally { StartGuard.In('-'); }
@@ -228,6 +231,7 @@ namespace QuestShade
 
         public override void OnLateUpdate()
         {
+            Frames.LateUpdate();
             if (!_ready) return;
             StartGuard.In('L');
             try { LateFrame(); } finally { StartGuard.In('-'); }
@@ -273,7 +277,7 @@ namespace QuestShade
             _ownMs += _sw.Elapsed.TotalMilliseconds;
             if (_ownMs > _ownMax) _ownMax = _ownMs;
             SpikeWatch();
-            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime); Refresh.Tick(_cfg.SmoothTurning, Time.unscaledDeltaTime);
+            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime); Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
             Timing.Tick();
             { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
             Prof.EndFrame();

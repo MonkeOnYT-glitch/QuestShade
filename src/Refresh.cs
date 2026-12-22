@@ -3,42 +3,56 @@ using UnityEngine;
 
 namespace QuestShade
 {
-    // Smoother head turns when the game can't keep up with 90 Hz. At 90 Hz a game running 36-60 fps shows its frames for 2, then 3, then 2
-    // refreshes: that uneven rhythm is the judder you feel when you turn your head. At 72 Hz the same game shows every frame for exactly
-    // 1 or 2 refreshes, so turning looks even. It goes back to the headset's own rate when a level loads, and tries again if the game
-    // keeps up with 72 easily for a while. Nothing happens on a headset that already runs at 72 or lower.
+    // Less lag and smoother head turns when the game can't keep up with 90 Hz.
+    // BONELAB runs its physics once per screen refresh (its own rule, never under 70 a second). A game that only reaches 45 fps on a 90 Hz
+    // screen has to do all of its physics twice for every picture, which makes those pictures even later. At 72 Hz that is a fifth less
+    // work, and every picture is shown for exactly 1 or 2 refreshes instead of 2, then 3, then 2: that uneven rhythm is the judder you feel
+    // when you turn your head. Videos and streams always need the time, so it goes down as soon as one starts.
+    // It stays down in the next level too, and goes back up when the game easily keeps up for a while.
     internal static class Refresh
     {
-        private static float _ema = -1f, _slowFor, _fastFor, _ignoreUntil, _retryWait = 60f, _orig;
-        private static bool _lowered, _dead;
+        private static float _ema = -1f, _slowFor, _fastFor, _ignoreUntil, _retryWait = 60f, _orig, _checkAt;
+        private static bool _lowered, _dead, _forVideo;
 
-        public static void OnSceneLoaded() { Restore("a new level"); _ignoreUntil = Time.unscaledTime + 25f; _ema = -1f; _slowFor = _fastFor = 0f; }
+        public static void OnSceneLoaded()
+        {
+            _ignoreUntil = Time.unscaledTime + (_lowered ? 8f : 25f); _ema = -1f; _slowFor = _fastFor = 0f;
+        }
 
-        public static void Tick(bool on, float dt)
+        public static void Tick(bool on, bool video, float dt)
         {
             if (_dead) return;
             if (!on) { if (_lowered) Restore("switched off"); return; }
+            if (video && !_lowered) { if (!_forVideo) { _forVideo = true; if (Lower("a video or stream is on")) return; } }
+            else if (!video) _forVideo = false;
             if (dt <= 0f || dt > 0.5f || Time.unscaledTime < _ignoreUntil) return;
             _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.03f);
             float fps = 1f / _ema;
             if (!_lowered)
             {
                 // Well under 90 for a while (but not a loading hitch): switch down.
-                _slowFor = fps < 75f && fps > 20f ? _slowFor + dt : 0f;
-                if (_slowFor < 10f) return;
+                _slowFor = fps < 75f && fps > 12f ? _slowFor + dt : 0f;
+                if (_slowFor < 6f) return;
                 _slowFor = 0f;
-                float hz = Hz();
-                if (hz < 85f) { _ignoreUntil = Time.unscaledTime + 60f; return; } // already 72 (or the rate can't be read)
-                if (!Set(72f)) return;
-                _orig = hz; _lowered = true; _fastFor = 0f;
-                Mod.Log.Msg($"Smooth turning: the game runs {fps:0} fps, so the headset goes from {hz:0} to 72 Hz (even frames, less judder)");
+                if (!Lower($"the game runs {fps:0} fps")) _ignoreUntil = Time.unscaledTime + 60f; // already 72 (or the rate can't be read)
             }
             else
             {
+                // The game may set its own rate again in a new level.
+                if (Time.unscaledTime > _checkAt) { _checkAt = Time.unscaledTime + 5f; if (Hz() > 85f) Set(72f); }
                 // Keeping up with 72 the whole time: maybe it can do 90 again.
-                _fastFor = fps > 70f ? _fastFor + dt : 0f;
+                _fastFor = fps > 70f && !video ? _fastFor + dt : 0f;
                 if (_fastFor > _retryWait) { _retryWait = Mathf.Min(_retryWait * 2f, 600f); Restore("the game keeps up again"); _ignoreUntil = Time.unscaledTime + 15f; }
             }
+        }
+
+        private static bool Lower(string why)
+        {
+            float hz = Hz();
+            if (hz < 85f || !Set(72f)) return false;
+            _orig = hz; _lowered = true; _fastFor = 0f; _checkAt = Time.unscaledTime + 5f;
+            Mod.Log.Msg($"Smooth turning: {why}, so the headset goes from {hz:0} to 72 Hz (a fifth less physics to do, even frames)");
+            return true;
         }
 
         private static float Hz()

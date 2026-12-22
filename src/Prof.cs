@@ -47,6 +47,7 @@ namespace QuestShade
                 }
                 Mod.Log.Msg(sb.ToString());
                 var t = Timing.Report((now - _since) * 1000f / _frames); if (t != null) Mod.Log.Msg(t);
+                var w = Frames.Report(); if (w != null) Mod.Log.Msg(w);
             }
             _slots.Clear(); _frames = 0; _since = now;
         }

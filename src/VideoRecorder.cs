@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace QuestShade
 {
-    internal sealed class VideoRecorder
+    internal sealed partial class VideoRecorder
     {
         public bool Recording { get; private set; }
         public int Width { get; private set; }
@@ -28,7 +29,7 @@ namespace QuestShade
         private long _vTrack = -1, _aTrack = -1;
         private bool _muxStarted, _vEos, _aEos, _aEosQueued;
         private int _step;
-        private void Step(int bit, string msg) { if ((_step & bit) != 0) return; _step |= bit; Mod.Log.Msg("Recording step: " + msg); Diag(msg); }
+        private void Step(int bit, string msg) { if ((Interlocked.Or(ref _step, bit) & bit) != 0) return; Mod.Log.Msg("Recording step: " + msg); Diag(msg); }
         private float _nextBeat;
 
         internal static void Diag(string msg, bool fresh = false)
@@ -113,6 +114,7 @@ namespace QuestShade
         public bool Start(int w, int h, int fps, int bitrate, string folder, Config cfg)
         {
             if (Recording) return true;
+            if (_stuck) { Mod.Log.Error("Recording: the video encoder is stuck since an earlier recording, restart the game"); return false; }
             if (ShaderPack.Yuv == null) { Mod.Log.Error("Recording: YUV shader unavailable on this GPU"); return false; }
             bool stream = Stream != null;
             Width = stream ? w & ~7 : w & ~15; Height = h & ~1; // streams keep 1080-wide portrait frames (1080 isn't a multiple of 16)
@@ -180,11 +182,13 @@ namespace QuestShade
                 {
                     Stream.Configure(Width, Height, fps, bitrate / 1000, cfg.AudioBitrateKbps, _cap?.Rate ?? 48000);
                     Stream.Start();
+                    StartWorker();
                     Diag($"streaming: audio={(_audio != IntPtr.Zero ? _cap.Status : "none")}");
                     Mod.Log.Msg($"Stream {Width}x{Height}@{fps} {bitrate / 1000} kbps H.264{(_audio != IntPtr.Zero ? " + audio" : "")}");
                     return true;
                 }
                 SetMarker(FilePath);
+                StartWorker();
                 Diag($"recording: audio={(_audio != IntPtr.Zero ? _cap.Status : "none")}");
                 Mod.Log.Msg($"Recording {Width}x{Height}@{fps} {bitrate / 1000} kbps (NV12 {stride}x{slice}){(_audio != IntPtr.Zero ? " + audio" : "")} -> {FilePath}");
                 return true;
@@ -264,7 +268,7 @@ namespace QuestShade
         public void SubmitFrame(RenderTexture src)
         {
             if (!Recording || src == null) return;
-            if (_pending.Count >= 4) { _dropped++; return; }
+            if (_pending.Count >= 4) { Interlocked.Increment(ref _dropped); return; }
             Step(1, "first frame -> NV12");
             Graphics.Blit(src, _yuv, _yuvMat);
             var req = AsyncGPUReadback.Request(_yuv, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
@@ -282,14 +286,22 @@ namespace QuestShade
             if (tNow >= _nextBeat && _nextBeat <= 10f) { _nextBeat += 1f; Diag($"t={tNow:0.0}s frames={_frames} dropped={_dropped} pending={_pending.Count} audio={_aFrames} muxer={(_muxStarted ? "on" : "waiting")}"); }
             try
             {
+                if (_workerError != null) throw _workerError;
                 while (_pending.Count > 0)
                 {
                     var (req, pts) = _pending.Peek();
                     if (!req.done) break;
                     _pending.Dequeue();
-                    if (req.hasError) { _dropped++; continue; }
+                    if (req.hasError) { Interlocked.Increment(ref _dropped); continue; }
                     Step(2, $"first readback ({req.layerDataSize} bytes) -> encoder");
-                    Feed(req.GetDataRaw(0), req.layerDataSize, pts, 0);
+                    Hand(req.GetDataRaw(0), req.layerDataSize, pts, false);
+                }
+                if (_worker != null)
+                {
+                    if (_audio == IntPtr.Zero) return;
+                    Step(16, "audio: mixing game sound + mic");
+                    lock (_pcmLock) _cap.Mix(ref _pcm, ref _pcmLen);
+                    return; // the encoder's own thread does the rest
                 }
                 Drain(_codec, true, false);
                 if (_audio != IntPtr.Zero)
@@ -309,13 +321,13 @@ namespace QuestShade
 
         private unsafe void Feed(IntPtr data, int size, long pts, uint flags)
         {
-            long idx = (long)Ndk.AMediaCodec_dequeueInputBuffer(_codec, flags == FLAG_END_OF_STREAM ? 50_000L : 0L);
-            if (idx < 0) { _dropped++; return; }
+            long idx = (long)Ndk.AMediaCodec_dequeueInputBuffer(_codec, flags == FLAG_END_OF_STREAM ? 50_000L : _worker != null ? 10_000L : 0L);
+            if (idx < 0) { Interlocked.Increment(ref _dropped); return; }
             if (size > 0 && data != IntPtr.Zero)
             {
                 var dst = Ndk.AMediaCodec_getInputBuffer(_codec, (UIntPtr)idx, out UIntPtr capU);
                 long cap = (long)capU;
-                if (dst == IntPtr.Zero || cap <= 0) { Ndk.AMediaCodec_queueInputBuffer(_codec, (UIntPtr)idx, 0, UIntPtr.Zero, (ulong)Math.Max(0, pts), 0); _dropped++; return; }
+                if (dst == IntPtr.Zero || cap <= 0) { Ndk.AMediaCodec_queueInputBuffer(_codec, (UIntPtr)idx, 0, UIntPtr.Zero, (ulong)Math.Max(0, pts), 0); Interlocked.Increment(ref _dropped); return; }
                 int n = (int)Math.Min(size, cap);
                 Buffer.MemoryCopy((void*)data, (void*)dst, cap, n);
                 if (Stream != null) StreamWatermark.Apply((byte*)dst, n, Width, Height, _stride, _slice);
@@ -447,6 +459,7 @@ namespace QuestShade
         public RtmpClient DetachStream()
         {
             if (!Recording || Stream == null) return null;
+            StopWorker();
             var s = Stream;
             Stream = null; // so Release() doesn't hang up
             Recording = false;
@@ -477,8 +490,9 @@ namespace QuestShade
                 while (_pending.Count > 0)
                 {
                     var (req, pts) = _pending.Dequeue();
-                    if (req.done && !req.hasError) Feed(req.GetDataRaw(0), req.layerDataSize, pts, 0);
+                    if (req.done && !req.hasError) Hand(req.GetDataRaw(0), req.layerDataSize, pts, true);
                 }
+                if (!StopWorker()) throw new Exception("the encoder stopped answering");
                 long end = (long)((Time.realtimeSinceStartup - _t0) * 1_000_000.0);
                 Feed(IntPtr.Zero, 0, end, FLAG_END_OF_STREAM);
                 if (_audio != IntPtr.Zero)
@@ -506,6 +520,7 @@ namespace QuestShade
         private void Release()
         {
             Recording = false;
+            StopWorker();
             _pending.Clear();
             _early.Clear();
             try { Stream?.Dispose(); } catch { }

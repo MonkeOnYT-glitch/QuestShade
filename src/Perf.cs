@@ -53,6 +53,5 @@ namespace QuestShade
         }
         public static bool PreviewExtras => Level < 4;
         public static bool RecordingExtras => Level < 4;
-        // Videos keep their size; the picture in them is drawn a bit smaller while the game can't keep up.
     }
 }

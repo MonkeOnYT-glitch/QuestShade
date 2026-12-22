@@ -105,13 +105,14 @@ namespace QuestShade
         private static readonly int SourceTexId = Shader.PropertyToID("_SourceTex");
         private Material _matGrade;
 
-        private RenderTexture _mbPrev;
+        private RenderTexture _mbPrev, _mbNext;
         private void ResetMotionBlur()
         {
             if (_mbPrev == null) return;
             if (_post != null) _post.SetTexture(ID.PrevTex, null);
             UnityEngine.Object.Destroy(_mbPrev);
             _mbPrev = null;
+            if (_mbNext != null) { UnityEngine.Object.Destroy(_mbNext); _mbNext = null; }
         }
 
         public bool GradeAgain(RenderTexture src, RenderTexture dst)
@@ -138,7 +139,7 @@ namespace QuestShade
         {
             if (raw == null || dst == null || _post == null) return;
             int w = raw.width, h = raw.height;
-            RenderTexture src = raw, dof = null, dof2 = null, flare = null, flare2 = null, god = null, mbTmp = null;
+            RenderTexture src = raw, dof = null, dof2 = null, flare = null, flare2 = null, god = null;
             int levels = 0;
             try
             {
@@ -205,19 +206,24 @@ namespace QuestShade
                     float blurW = Mathf.Clamp01(_cfg.MotionBlurStrength) * 0.85f;
                     if (_mbPrev == null || _mbPrev.width != dst.width || _mbPrev.height != dst.height)
                     {
-                        if (_mbPrev != null) { UnityEngine.Object.Destroy(_mbPrev); _mbPrev = null; }
+                        if (_mbPrev != null) ResetMotionBlur();
                         _mbPrev = new RenderTexture(dst.width, dst.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear) { name = "QuestShade_MotionBlur", hideFlags = HideFlags.HideAndDontSave };
                         _mbPrev.Create();
                         Graphics.Blit(dst, _mbPrev);
                     }
                     else
                     {
-                        mbTmp = RenderTexture.GetTemporary(dst.width, dst.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                        // The two pictures take turns: the new one is next frame's old one, so it isn't copied back a second time.
+                        if (_mbNext == null)
+                        {
+                            _mbNext = new RenderTexture(dst.width, dst.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear) { name = "QuestShade_MotionBlur2", hideFlags = HideFlags.HideAndDontSave };
+                            _mbNext.Create();
+                        }
                         _post.SetTexture(ID.PrevTex, _mbPrev);
                         _post.SetFloat(ID.MotionBlur, blurW);
-                        Graphics.Blit(dst, mbTmp, _post, 8);
-                        Graphics.Blit(mbTmp, dst);
-                        Graphics.Blit(dst, _mbPrev);
+                        Graphics.Blit(dst, _mbNext, _post, 8);
+                        Graphics.Blit(_mbNext, dst);
+                        (_mbPrev, _mbNext) = (_mbNext, _mbPrev);
                     }
                 }
             }
@@ -228,7 +234,6 @@ namespace QuestShade
                 if (dof2 != null) RenderTexture.ReleaseTemporary(dof2);
                 if (flare != null) RenderTexture.ReleaseTemporary(flare);
                 if (flare2 != null) RenderTexture.ReleaseTemporary(flare2);
-                if (mbTmp != null) RenderTexture.ReleaseTemporary(mbTmp);
                 if (god != null) RenderTexture.ReleaseTemporary(god);
                 for (int i = 0; i < _down.Length; i++)
                 {
@@ -433,7 +438,7 @@ namespace QuestShade
                     new Action<ScriptableRenderContext, Camera>(OnBeginCamera)));
             RenderPipelineManager.add_endCameraRendering(
                 DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
-                    new Action<ScriptableRenderContext, Camera>((ctx, cam) => { try { WideFov.End(cam); } catch { } })));
+                    new Action<ScriptableRenderContext, Camera>((ctx, cam) => { Frames.CameraEnd(); try { WideFov.End(cam); } catch { } })));
         }
 
         private void Hook(Config cfg)
@@ -499,6 +504,7 @@ namespace QuestShade
         private void OnBeginCamera(ScriptableRenderContext ctx, Camera cam)
         {
             char was = StartGuard.In('C'); // can happen in the middle of our own update
+            try { Frames.CameraStart(cam != null && _cam != null && cam.Pointer == _cam.Pointer, cam != null && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer); } catch { }
             try { BeginCamera(cam); } finally { StartGuard.In(was); }
         }
 
