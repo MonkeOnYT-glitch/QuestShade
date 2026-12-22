@@ -36,6 +36,7 @@ export default {
     const h = new Headers({ "X-Ask": JSON.stringify({ op: r.op, job: r.job, n: r.n, who }) });
     const ask = (k, body) => relay(k).fetch(new Request("https://relay/ask", { method: "POST", headers: h, body }));
     const k = r.n === undefined ? 0 : r.n % LANES;
+    if (r.op === "status") { const a = await ask(0, null); return new Response(a.body, { status: a.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }); }      // the website shows this
     if (!k) return ask(0, r.body ? req.body : null);
     const body = r.body ? await req.arrayBuffer() : null;
     if (body && body.byteLength > MAX_PIECE) return json({ error: "Too big" }, 413);
