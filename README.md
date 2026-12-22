@@ -23,7 +23,7 @@ Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap th
 
 BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it: QuestShade sends the clip you picked to our server, the server runs it through DLSS 5 and sends it back. The new file lands in your gallery next to the normal one, with `-DLSS5` at the end of its name.
 
-- Nothing is sent unless you turn it on and press send (or turn on "Send everything new by itself")
+- Nothing is sent unless you turn it on. While it is on, every new video and photo is sent by itself (turn off "Send new ones by itself" to choose each one)
 - Works on videos up to 30 minutes and on photos, up to three of yours at the same time
 - Per person: 20 videos, 60 minutes of video and 100 photos a day
 - Lossless by default, which makes big files. Turn that off under More DLSS 5 settings for small ones
