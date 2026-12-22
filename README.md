@@ -26,7 +26,7 @@ BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it:
 - Nothing is sent unless you turn it on. While it is on, every new video and photo is sent by itself (turn off "Send new ones by itself" to choose each one)
 - Works on videos up to 30 minutes and on photos, up to five of yours at the same time
 - If the server PC is off, the page says so and shows a **Queue for later** button. Queued clips send themselves when it's back
-- Per person: 20 videos, 60 minutes of video and 100 photos a day
+- No daily limit. Five of yours can be worked on at once, the rest wait their turn
 - Videos come back in 1080p: the server first makes them bigger with normal DLSS, then DLSS 5 works on the bigger picture
 - Looks: Normal (natural, the usual one), Faithful, Natural, Strong and Extreme
 - Strength goes from 0 to 200%, 100% is normal for the look you picked

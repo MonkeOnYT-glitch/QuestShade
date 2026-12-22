@@ -6,7 +6,7 @@ sends anything. The icon next to the clock shows how many it did, and turns it o
     server.py --file in.mp4 out.mp4 [json]    just do one video or photo (.png) on this PC (nothing is sent anywhere)
 """
 import asyncio, ctypes, json, logging, logging.handlers, msvcrt, os, secrets, shutil, struct, subprocess, sys, threading, time
-from collections import Counter as Tally, defaultdict
+from collections import Counter as Tally
 from pathlib import Path
 
 import games
@@ -18,7 +18,7 @@ URL = os.environ.get("DLSS5_RELAY", "wss://questshade-dlss5.questshade.workers.d
 KEY_FILE = Path(os.environ.get("DLSS5_KEY_FILE", r"C:\QSBuild\dlss5\pc_key.txt"))
 JOBS = Path(os.environ.get("DLSS5_JOBS", r"C:\QSBuild\dlss5\jobs"))
 HOME = Path(os.environ.get("DLSS5_HOME", r"C:\QSBuild\dlss5"))          # the log, the counter and the off switch live here
-QUEUE, PER_DAY, MINUTES_PER_DAY, PIECES_PER_DAY = 20, dict(video=20, photo=100), 60, 45_000
+QUEUE, PIECES_PER_DAY = 20, 45_000      # nobody has a daily limit. The pieces are for everybody together, the relay is free only up to about there
 MOST, EACH = 6, 5                      # videos at the same time while a game runs, if the graphics card has the memory for it (see at_once). And how many of those one person can have
 OTHERS = 3000                          # other programs use more graphics memory (MB) than this = treated like a game
 LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
@@ -149,7 +149,7 @@ class Job:
 
 class Server:
     def __init__(self):
-        self.jobs = {}; self.line = []; self.days = defaultdict(float); self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.pieces = 0; self.wake = asyncio.Event()
+        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.pieces = 0; self.wake = asyncio.Event()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
         self.linked = False; self.ws = None; self.lanes = {}; self.turn = asyncio.Lock(); self.loop = asyncio.get_running_loop()
 
@@ -174,7 +174,7 @@ class Server:
 
     def today(self):
         d = time.strftime("%Y%m%d")
-        if d != self.day: self.day = d; self.days.clear(); self.pieces = 0
+        if d != self.day: self.day = d; self.pieces = 0
 
     # ---- what headsets can ask ----
     def answer(self, q, data):
@@ -202,13 +202,11 @@ class Server:
         while len(own) >= EACH:
             if time.time() - own[0].heard < 30: return 409, dict(error=f"{EACH} of yours are being worked on already"), b""
             self.drop(own.pop(0))                                          # the headset forgot about that one
-        if self.days[who, kind] >= PER_DAY[kind]: return 429, dict(error=f"That's {PER_DAY[kind]} {kind}s today, try again tomorrow"), b""
-        if kind == "video" and self.days[who, "minutes"] >= MINUTES_PER_DAY: return 429, dict(error=f"That's {MINUTES_PER_DAY} minutes of video today, try again tomorrow"), b""
         if sum(j.state != "done" for j in self.jobs.values()) >= QUEUE: return 429, dict(error="Too many people are waiting, try again in a few minutes"), b""
         if self.pieces > PIECES_PER_DAY: return 429, dict(error="The server did enough for today, try again tomorrow"), b""
         coming = sum(j.size - j.got * limits.PIECE + (0 if j.photo else j.settings["room"]) for j in self.jobs.values() if j.state in ("sending", "waiting", "working"))
         if shutil.disk_usage(JOBS).free - coming < MIN_FREE: return 503, dict(error="The server is out of space"), b""
-        j = Job(who, want); self.jobs[j.id] = j; self.days[who, kind] += 1
+        j = Job(who, want); self.jobs[j.id] = j
         return 200, dict(id=j.id, piece=limits.PIECE, wide=LANES), b""
 
     def put(self, j, n, data):
@@ -296,7 +294,7 @@ class Server:
             if j.id not in self.jobs: show("one was cancelled"); return
             j.src.unlink(missing_ok=True); j.heard = max(j.heard, time.time() - 60)
             if info:
-                j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"], j.who); self.days[j.who, "minutes"] += info["seconds"] / 60
+                j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"], j.who)
                 show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
                      f"{'lossless' if info['lossless'] else 'compressed'}, took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
             else: j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)
