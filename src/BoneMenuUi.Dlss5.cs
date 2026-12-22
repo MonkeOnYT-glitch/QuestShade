@@ -35,13 +35,14 @@ namespace QuestShade
             p.RemoveAll(); _status = _info = null;
             Text("Sends to a server, NOT LOCAL", Warn);
             Text("Fully optional. Off unless you turn it on", Soft);
+            Text("When it's on, every new video and photo is sent by itself", Warn);
             Text("Picture and sound go to our PC, then get deleted", Soft);
             Text("Your normal clip is always kept too", Soft);
             p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _ask = 0; _redraw = true; });
             if (!cfg.Dlss) return;
+            p.CreateBool("Send new ones by itself", Green, cfg.DlssAuto, v => { Dlss5.Auto(v); _redraw = true; });
             _info = Text(Info(), Soft);
-            p.CreateFunction("Send my last video", Color.green, () => Send(false));
-            p.CreateFunction("Send my last photo", Color.green, () => Send(true));
+            if (!cfg.DlssAuto) SendButtons(p, "");
             _status = Text(Dlss5.Status, Color.white);
             p.CreateEnum("Look", Color.white, cfg.DlssLook, v =>
             {
@@ -53,8 +54,8 @@ namespace QuestShade
             p.CreateFunction("Stop sending", Color.white, () => Dlss5.Cancel());
 
             var m = _more; m.RemoveAll();
+            if (cfg.DlssAuto) SendButtons(m, " again");
             m.CreateBool("Lossless (bigger files)", Color.white, cfg.DlssLossless, v => { cfg.DlssLossless = v; cfg.SaveMenuSettings(); });
-            m.CreateBool("Send everything new by itself", Warn, cfg.DlssAuto, v => Dlss5.Auto(v));
             m.CreateFloat("Keep my colours", Color.white, cfg.DlssColours, 0.1f, 0f, 1f, v => { cfg.DlssColours = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Strength", Color.white, cfg.DlssStrength, 0.1f, 0f, 1f, v => { cfg.DlssStrength = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Light", Color.white, cfg.DlssLight, 0.1f, 0f, 3f, v => { cfg.DlssLight = v; cfg.SaveMenuSettings(); });
@@ -63,6 +64,11 @@ namespace QuestShade
             p.CreatePageLink(m);
         }
 
+        private static void SendButtons(Page p, string again)
+        {
+            p.CreateFunction("Send my last video" + again, Color.green, () => Send(false));
+            p.CreateFunction("Send my last photo" + again, Color.green, () => Send(true));
+        }
         private static void Send(bool photo) { var no = Dlss5.Send(photo); if (no != null) BoneMenuUi.Notify(no, 3f); }
         private static string Info() => string.IsNullOrEmpty(Dlss5.Info) ? "Checking the server" : Dlss5.Info;
 

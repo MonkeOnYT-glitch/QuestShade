@@ -10,6 +10,7 @@ namespace QuestShade
 {
     // DLSS 5 on finished videos and photos. A Quest can't run it, so they go to a PC with an RTX card (dlss5/ in the repository), and come
     // back as a second video or photo in the gallery. Off by default. While it's off, nothing here runs and nothing is ever sent.
+    // Turning it on also turns on sending every new one by itself, and the page says so above the switch.
     // The sending happens on its own thread with plain .NET: no Unity or game calls allowed in there.
     internal static class Dlss5
     {
@@ -19,9 +20,11 @@ namespace QuestShade
 
         private const string Server = "https://questshade-dlss5.questshade.workers.dev/v1";
         private const int MaxSeconds = 30 * 60, MaxWaiting = 10, AtOnce = 3;
+        private static readonly int[] Again = { 1, 3, 5, 10, 10 };
 
-        private sealed class Stop : Exception { public Stop(string m) : base(m) { } }
-        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong; public int Sent; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
+        private class Stop : Exception { public Stop(string m) : base(m) { } }
+        private sealed class Later : Stop { public Later(string m) : base(m) { } }     // might work in a few minutes
+        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong, Auto; public int Sent, Tries; public long NotBefore; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
 
         private static Config _cfg;
         private static volatile bool _recording, _on, _auto, _tooLong, _asking;
@@ -66,7 +69,7 @@ namespace QuestShade
         public static void Switch(bool on)
         {
             _on = on; _cfg.Dlss = on; _cfg.SaveMenuSettings(); _info = "";
-            if (on) { _status = Nothing; return; }
+            if (on) { Auto(true); _status = Nothing; return; }
             Cancel();
             lock (Gate) { _video = _photo = null; Sweep(); }
         }
@@ -113,7 +116,7 @@ namespace QuestShade
         private static void Add(Item i)
         {
             Files.Add(i); if (i.Photo) _photo = i; else _video = i;
-            if (_auto && !i.TooLong && Queue.Count < MaxWaiting) { Queue.Add(i); _queued = Queue.Count; }
+            if (_auto && !i.TooLong && Queue.Count < MaxWaiting) { i.Auto = true; Queue.Add(i); _queued = Queue.Count; }
             else if (_active == 0) _status = i.TooLong ? $"Your last video is over {MaxSeconds / 60} minutes, that's too long" : i.Photo ? "Your last photo is ready to send" : "Your last video is ready to send";
             Sweep();
         }
@@ -136,7 +139,9 @@ namespace QuestShade
             lock (Gate)
             {
                 if (Queue.Count == 0) return;
-                i = Queue[0]; Queue.RemoveAt(0); _queued = Queue.Count;
+                long now = Environment.TickCount64; int k = 0; while (k < Queue.Count && Queue[k].NotBefore > now) k++;
+                if (k == Queue.Count) return;
+                i = Queue[k]; Queue.RemoveAt(k); _queued = Queue.Count;
                 i.Cancel = false; i.Long = "Connecting to the server"; i.Short = "connecting";
                 Active.Add(i); _active = Active.Count;
             }
@@ -152,9 +157,10 @@ namespace QuestShade
                 var i = photo ? _photo : _video;
                 if (i == null || !File.Exists(i.File)) return photo ? "Take a photo first" : "Record a video first";
                 if (i.TooLong) return $"That video is too long. DLSS 5 takes up to {MaxSeconds / 60} minutes";
+                if (Queue.Contains(i) && i.NotBefore > Environment.TickCount64) { i.NotBefore = 0; return null; }     // it was waiting for the server, go now
                 if (Active.Contains(i) || Queue.Contains(i)) return "That one is already on its way";
                 if (Queue.Count >= MaxWaiting) return "Too many are waiting already";
-                Queue.Add(i); _queued = Queue.Count;
+                i.Auto = false; i.Tries = 0; i.NotBefore = 0; Queue.Add(i); _queued = Queue.Count;
                 return _active >= AtOnce ? "It goes next" : null;
             }
         }
@@ -165,7 +171,7 @@ namespace QuestShade
             string set = string.Format(ci, "{{\"look\":\"{0}\",\"passes\":{1},\"intensity\":{2:0.##},\"light\":{3:0.##},\"detail\":{4:0.##},\"skin\":{5:0.##},\"lossless\":{6},\"colours\":{7:0.##}",
                                        (Look)Mathf.Clamp((int)c.DlssLook, 0, 3), c.DlssPasses, c.DlssStrength, c.DlssLight, c.DlssDetail, c.DlssSkin, c.DlssLossless ? "true" : "false", c.DlssColours);
             // Named after the normal one, so the two sit next to each other. Sent again with other settings = a third file, nothing is ever replaced.
-            i.Sent++; string name = i.Name + "-DLSS5" + (i.Sent > 1 ? "-" + i.Sent : "") + (i.Photo ? ".png" : ".mp4"), folder = i.Photo ? PhotoSaver.TempFolder : PhotoSaver.RecordFolder;
+            if (i.Tries == 0) i.Sent++; string name = i.Name + "-DLSS5" + (i.Sent > 1 ? "-" + i.Sent : "") + (i.Photo ? ".png" : ".mp4"), folder = i.Photo ? PhotoSaver.TempFolder : PhotoSaver.RecordFolder;
             new Thread(() => Work(i, set, Path.Combine(folder, name))) { IsBackground = true, Name = "QuestShade DLSS 5", Priority = System.Threading.ThreadPriority.BelowNormal }.Start();
         }
 
@@ -206,7 +212,7 @@ namespace QuestShade
                     {
                         // The server forgets a video it hears nothing about (headset taken off, long recording): start over, but not forever.
                         if (Once(f, item.Photo, set, part)) break;
-                        if (go == 3) throw new Stop("The connection kept dropping. Try again later");
+                        if (go == 3) throw new Later("The connection kept dropping. Try again later");
                         Mod.Log.Msg("DLSS 5: the server lost track of it, sending it again");
                     }
                 Mod.Log.Msg($"DLSS 5: the finished {(item.Photo ? "photo" : "video")} is back ({new FileInfo(part).Length / 1000000f:0.0} MB)");
@@ -217,10 +223,18 @@ namespace QuestShade
             catch (Exception e)
             {
                 try { File.Delete(part); } catch { }
-                bool ours = e is Stop;
-                _status = ours ? e.Message : "Couldn't reach the server. Check your internet";
+                bool ours = e is Stop; string say = ours ? e.Message : "Couldn't reach the server. Check your internet"; bool again = false;
+                // One that went by itself also tries again by itself: after 1, 3, 5, 10 and 10 minutes.
+                if (item.Auto && (!ours || e is Later) && item.Tries < Again.Length)
+                    lock (Gate)
+                        if (_on && _auto && !item.Cancel)
+                        {
+                            again = true; int min = Again[item.Tries++]; item.NotBefore = Environment.TickCount64 + min * 60000L;
+                            Queue.Add(item); _queued = Queue.Count; say = (ours ? "The server can't take it right now" : "Couldn't reach the server") + $". Trying again in {min} min";
+                        }
+                _status = say;
                 if (ours) Mod.Log.Msg("DLSS 5: " + e.Message); else Mod.Log.Warning("DLSS 5: " + e.GetType().Name + ": " + e.Message + (e.InnerException != null ? " / " + e.InnerException.Message : ""));
-                if (!item.Cancel) PhotoSaver.Toast("DLSS 5: " + _status);
+                if (!item.Cancel && !again && !(item.Auto && item.Photo)) PhotoSaver.Toast("DLSS 5: " + say);
             }
             finally { lock (Gate) { Active.Remove(item); Sweep(); _active = Active.Count; } }
         }
@@ -231,7 +245,7 @@ namespace QuestShade
             try
             {
                 var (code, text) = Ask(HttpMethod.Post, "/jobs", Encoding.UTF8.GetBytes("{\"size\":" + size + ",\"kind\":\"" + (photo ? "photo" : "video") + "\",\"settings\":" + set + "}"), -1);
-                if (code != 200) throw new Stop(Why(text));
+                if (code != 200) throw Refused(text);
                 job = Field(text, "id"); int piece = (int)Number(text, "piece");
                 if (job == null || !Regex.IsMatch(job, "^[0-9a-f]{32}$") || piece < 1 || piece > 8000000) throw new Stop("The server gave a strange answer");
 
@@ -244,7 +258,7 @@ namespace QuestShade
                     while (got < want) { int r = f.Read(buf, got, want - got); if (r <= 0) throw new Stop("The file is gone"); got += r; }
                     Turn(() => (code, text) = Ask(HttpMethod.Put, "/jobs/" + job + "/" + n, buf, want));
                     if (code == 404) return false;
-                    if (code != 200) throw new Stop(Why(text));
+                    if (code != 200) throw Refused(text);
                     at += want; Say($"Sending {at * 100 / size}%", $"sending {at * 100 / size}%");
                 }
 
@@ -253,10 +267,10 @@ namespace QuestShade
                     if (Stopped) throw new Stop("Stopped");
                     (code, text) = Ask(HttpMethod.Get, "/jobs/" + job, null, 0);
                     if (code == 404) return false;
-                    if (code != 200) throw new Stop(Why(text));
+                    if (code != 200) throw Refused(text);
                     string state = Field(text, "state");
                     if (state == "done") break;
-                    if (state == "failed") throw new Stop(Why(text));
+                    if (state == "failed") throw Refused(text);
                     if (state == "waiting") { int ahead = (int)Number(text, "ahead"); Say(ahead > 0 ? $"Waiting, {ahead} in front of you" : "Next in line", "waiting"); }
                     else { int at = (int)(Number(text, "at") * 100); Say($"DLSS 5 is working {at}%", $"working {at}%"); }
                     asked++;     // long videos don't need an answer every few seconds
@@ -349,6 +363,7 @@ namespace QuestShade
             var m = Regex.Match(s ?? "", "\"" + k + "\":(-?[0-9.]+)");
             return m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
         }
+        private static Stop Refused(string text) { var e = Field(text, "error"); return e == null || e == "off" || e == "busy" ? new Later(Why(text)) : new Stop(Why(text)); }
         private static string Why(string text)
         {
             var e = Field(text, "error");
