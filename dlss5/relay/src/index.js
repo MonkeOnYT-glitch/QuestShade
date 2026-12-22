@@ -4,8 +4,9 @@ import { DurableObject } from "cloudflare:workers";
 // Secrets: PC_KEY (only the PC has it), SALT (turns an internet address into a number that can't be turned back).
 const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 40;
 // Pieces of video take turns over four lanes, each with its own connection to the PC: one connection alone only gets a third of the PC's internet.
-// All of them end in ONE relay object. Cloudflare counts how long each object is awake, and the free plan has room for one that never sleeps
-// (24 h = 11,059 of 13,000 GB-s). Four objects, one per lane, used that up by 14:35 on 2026-12-22 and everything stopped until midnight UTC.
+// All of them end in ONE relay object. Cloudflare counts how long objects are awake, together for the whole account: 13,000 GB-s a day, and one
+// that never sleeps takes 11,059. That was Shutter (he now sleeps while the PC listens for him), and with four relay objects on top everything
+// stopped at 14:35 on 2026-12-22. This one sleeps whenever nobody sends anything.
 const LANES = 4;
 // Pieces that may be in the relay's memory (128 MB) at the same time. The rest wait outside, nothing of them is read yet.
 const MAX_BIG = 8;
@@ -33,6 +34,7 @@ export default {
     const relay = env.RELAY.get(env.RELAY.idFromName("main"));
     const pc = url.pathname.match(/^\/pc(?:\/([1-3]))?$/);
     if (pc) return relay.fetch(req);
+    if (url.pathname === "/pc/heard" && req.method === "POST") return heard(req, env);
     const r = route(req.method, url.pathname);
     if (!r) return json({ error: "Not found" }, 404);
     if (r.body && !(+req.headers.get("Content-Length") <= r.body)) return json({ error: "Too big" }, 413);
@@ -50,6 +52,21 @@ export default {
     return ask(r.body ? req.body : null);
   },
 };
+
+const isPc = async (req, env) => {
+  const want = env.PC_KEY, got = (req.headers.get("Authorization") || "").replace(/^Bearer /, "");
+  const [a, b] = await Promise.all([sha(got), sha(want || "")]);
+  return !!want && crypto.subtle.timingSafeEqual(a, b);
+};
+
+// The PC listens to Discord for Shutter and says so every few minutes (body "null") or hands him a message.
+async function heard(req, env) {
+  if (!await isPc(req, env)) return json({ error: "No" }, 401);
+  if (!(+req.headers.get("Content-Length") <= 40_000)) return json({ error: "Too big" }, 413);
+  let m; try { m = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
+  try { await env.SHUTTER.get(env.SHUTTER.idFromName("one")).heard(m); return json({}); }
+  catch (e) { console.log("shutter: " + e.message); return json({ error: "off" }, 503); }
+}
 
 // One message = 4 bytes (length of the note), the note (JSON), then the piece of video if there is one.
 export function pack(note, bytes) {
@@ -104,9 +121,7 @@ export class Relay extends DurableObject {
   }
 
   async connect(req) {
-    const want = this.env.PC_KEY, got = (req.headers.get("Authorization") || "").replace(/^Bearer /, "");
-    const [a, b] = await Promise.all([sha(got), sha(want || "")]);
-    if (!want || !crypto.subtle.timingSafeEqual(a, b)) return json({ error: "No" }, 401);
+    if (!await isPc(req, this.env)) return json({ error: "No" }, 401);
     if (req.headers.get("Upgrade") !== "websocket") return json({ error: "Bad request" }, 400);
     const tag = "pc" + (+new URL(req.url).pathname.split("/")[2] || 0);
     for (const old of this.ctx.getWebSockets(tag)) { try { old.close(4001, "another server took over"); } catch {} }

@@ -10,6 +10,7 @@ const INTENTS = 1 | 512 | 4096 | 32768; // servers, server messages, DMs, messag
 
 const SETTLE = 2500;          // wait this long for a second message before answering
 const NEURONS_A_DAY = 9000;   // Cloudflare gives 10,000 free: stop before that, so this can never cost anything
+const PC_LISTENS = 10 * 60_000; // the PC says every 4 minutes that it listens to Discord for him. Longer silence: he connects by himself
 const PER_HOUR = 15, IDENTIFIES_A_DAY = 200;
 
 export default {
@@ -32,10 +33,22 @@ export class Shutter extends DurableObject {
       this.sess = await ctx.storage.get("session") || null; this.seq = this.sess?.seq ?? null;
       this.queue = await ctx.storage.get("queue") || [];
       this.seen = await ctx.storage.get("seen") || [];
+      this.heardAt = await ctx.storage.get("heardAt") || 0;
     });
   }
 
+  // An open connection to Discord keeps this object awake, 24 h of that is 11,059 of the 13,000 free GB-s a day, shared with the DLSS 5 relay.
+  // So while the PC is on it holds the connection (dlss5/server/ear.py) and calls this: with a message, or with null just to say it's there.
+  pcListens() { return Date.now() - this.heardAt < PC_LISTENS; }
+  async heard(m) {
+    if (Date.now() - this.heardAt > 60_000) { this.heardAt = Date.now(); await this.ctx.storage.put("heardAt", this.heardAt); }
+    this.quiet();
+    if (m) await this.onMessage(m);
+  }
+  quiet() { const ws = this.ws; clearInterval(this.beat); this.ws = null; this.ready = false; if (ws) try { ws.close(4000, "the PC listens"); } catch {} }
+
   async wake() {
+    if (this.pcListens() && !this.queue.length) return this.status();
     if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now());
     return this.status();
   }
@@ -43,7 +56,7 @@ export class Shutter extends DurableObject {
 
   // Everything slow happens here: each alarm is its own run with its own limits.
   async alarm() {
-    try { await this.connection(); } catch (e) { console.log("connection: " + e); }
+    if (this.pcListens()) this.quiet(); else try { await this.connection(); } catch (e) { console.log("connection: " + e); }
     const now = Date.now(), due = this.queue.filter(q => q.at <= now).slice(0, 4);
     for (const q of due) {
       this.queue = this.queue.filter(x => x !== q); await this.ctx.storage.put("queue", this.queue); // off the list first: never answer twice
@@ -54,6 +67,7 @@ export class Shutter extends DurableObject {
   }
   async next() {
     const soon = this.queue.length ? Math.min(...this.queue.map(q => q.at)) : Infinity;
+    if (this.pcListens() && soon === Infinity) return this.ctx.storage.deleteAlarm(); // nothing to do: sleep until the PC or the cron calls
     await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(Date.now() + 30_000, soon)));
   }
 

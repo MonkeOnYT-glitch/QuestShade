@@ -7,6 +7,12 @@ compatibility_date = "2026-01-01"
 name = "RELAY"
 class_name = "Relay"
 
+# Shutter: the PC hands him his Discord messages through here (server/ear.py)
+[[durable_objects.bindings]]
+name = "SHUTTER"
+class_name = "Shutter"
+script_name = "questshade-shutter"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Relay"]

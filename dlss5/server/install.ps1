@@ -7,11 +7,15 @@ if ($old) { Stop-ScheduledTask -TaskName $name; Unregister-ScheduledTask -TaskNa
 if ($Remove) { 'The DLSS 5 server is off and no longer starts with Windows.'; return }
 
 New-Item -ItemType Directory -Force "$To\server" | Out-Null
-foreach ($f in 'server.py', 'render.py', 'faces.py', 'games.py', 'light.py', 'limits.py', 'lowrights.py') { Copy-Item "$PSScriptRoot\$f" "$To\server\$f" -Force }
+foreach ($f in 'server.py', 'ear.py', 'render.py', 'faces.py', 'games.py', 'light.py', 'limits.py', 'lowrights.py') { Copy-Item "$PSScriptRoot\$f" "$To\server\$f" -Force }
 & "$PSScriptRoot\build_faces.bat" "$To\run"
 foreach ($f in "$To\py\Scripts\pythonw.exe", "$To\run\faces.exe", "$To\run\nvngx.dll", "$To\run\nvngx_dlssnr.dll", "$To\pc_key.txt") { if (-not (Test-Path $f)) { throw "Missing: $f" } }
 
 if (-not (Test-Path "$To\run\sr\nvngx_dlss.dll")) { 'No run\sr\nvngx_dlss.dll: 720p videos stay 720p.' }
+
+# Where Shutter's token is, so this PC can listen to Discord for him (ear.py). Only the path, never the token itself.
+$token = Join-Path $PSScriptRoot '..\..\discord\token.txt'
+if (Test-Path $token) { [IO.File]::WriteAllText("$To\shutter_token_path.txt", (Resolve-Path $token).Path) }
 
 $me = "$env:USERDOMAIN\$env:USERNAME"
 $run = New-ScheduledTaskAction -Execute "$To\py\Scripts\pythonw.exe" -Argument '-W ignore server.py' -WorkingDirectory "$To\server"

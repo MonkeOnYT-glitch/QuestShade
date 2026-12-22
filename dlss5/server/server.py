@@ -9,6 +9,7 @@ import asyncio, ctypes, json, logging, logging.handlers, msvcrt, os, secrets, sh
 from collections import Counter as Tally
 from pathlib import Path
 
+import ear
 import games
 import limits
 import lowrights
@@ -382,7 +383,7 @@ class Server:
     async def main(self):
         if JOBS.exists(): shutil.rmtree(JOBS, ignore_errors=True)          # nothing survives a restart
         JOBS.mkdir(parents=True, exist_ok=True)
-        side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.guard()), asyncio.create_task(self.watch()), *(asyncio.create_task(self.lane(k)) for k in range(1, LANES))]
+        side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.guard()), asyncio.create_task(self.watch()), asyncio.create_task(ear.listen(URL, KEY_FILE.read_text().strip(), HOME, show)), *(asyncio.create_task(self.lane(k)) for k in range(1, LANES))]
         try: await self.talk()
         finally:
             for t in side: t.cancel()
