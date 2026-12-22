@@ -24,13 +24,35 @@ namespace QuestShade
         private const int LaterMinutes = 3;
 
         private class Stop : Exception { public Stop(string m) : base(m) { } }
-        private sealed class Later : Stop { public Later(string m) : base(m) { } }     // might work in a few minutes
+        private class Later : Stop { public Later(string m) : base(m) { } }     // might work in a few minutes
+        private sealed class Used : Later { public Used() : base(UsedText(false)) { } }     // all of today's free Cloudflare usage is gone
         private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong, Auto, Later, Done; public int Sent, Tries; public long NotBefore; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
 
         private static Config _cfg;
         public const string PcDown = "MonkeOnYT's PC is down right now. Check back later.";
         // The PC that does the work is off, or doesn't answer. Asked again while the menu page is open, and noticed when sending.
         public static bool Down { get; private set; }
+        // The relay is free up to a number of requests a day, for everybody together. Until when it's used up (UTC), 0 = it isn't.
+        private static long _usedUntil, _usedAsk, _usedTold;
+        public static bool UsedUp => DateTime.UtcNow.Ticks < Interlocked.Read(ref _usedUntil);
+        // Down or used up: what is sent now has to wait.
+        public static bool Waits => Down || UsedUp;
+        private static string UsedText(bool left)
+        {
+            var at = new DateTime(Interlocked.Read(ref _usedUntil), DateTimeKind.Utc); var t = at - DateTime.UtcNow; if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+            string s = "Cloudflare usage hit. It will reset at " + at.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+            return left ? s + (t.TotalHours >= 1 ? $" (in {(int)t.TotalHours} h {t.Minutes} min)" : $" (in {t.Minutes + 1} min)") : s;
+        }
+        // True if this answer means "used up". Cloudflare's own page has no JSON in it: then it's until midnight UTC.
+        private static bool IsUsed(int code, string text)
+        {
+            double left = Number(text, "full"); if (!(left > 0) && !(code == 429 && Field(text, "error") == null)) return false;
+            var at = left > 0 ? DateTime.UtcNow.AddSeconds(Math.Min(left, 86400)) : DateTime.UtcNow.Date.AddDays(1);
+            Interlocked.Exchange(ref _usedUntil, at.AddSeconds(30).Ticks / 600000000 * 600000000); Interlocked.Exchange(ref _usedAsk, Environment.TickCount64 + 5 * 60000L); Down = false;
+            return true;
+        }
+        // Not everybody in the same second.
+        private static long NextTry() => Environment.TickCount64 + (UsedUp ? (long)(new DateTime(Interlocked.Read(ref _usedUntil), DateTimeKind.Utc) - DateTime.UtcNow).TotalMilliseconds + new System.Random().Next(20000, 240000) : LaterMinutes * 60000L);
         private static volatile bool _recording, _on, _auto, _tooLong, _asking;
         private static volatile string _status = Nothing, _info = "";
         private const string Nothing = "Record a video or take a photo first";
@@ -62,7 +84,7 @@ namespace QuestShade
         }
         private static bool Stopped => _me != null && _me.Cancel;
         private static void Say(string full, string brief) { if (_me != null && !_me.Cancel) { _me.Long = full; _me.Short = brief; } }
-        public static string Info => _info;     // what the server says about itself: on or off, and how much it has done
+        public static string Info => UsedUp ? UsedText(true) : _info;     // what the server says about itself: on or off, and how much it has done
 
         public static void Init(Config cfg) { _cfg = cfg; _on = cfg.Dlss; _auto = cfg.DlssAuto; if (_on) LoadLater(); else try { File.Delete(LaterList); } catch { } }
 
@@ -107,7 +129,7 @@ namespace QuestShade
             }
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't read the queue: " + e.Message); }
         }
-        private static string Waiting(int n) => n == 1 ? "1 is queued. It sends itself when the PC is back" : n + " are queued. They send themselves when the PC is back";
+        private static string Waiting(int n) => (n == 1 ? "1 is queued. It sends itself " : n + " are queued. They send themselves ") + (UsedUp ? "after the reset" : "when the PC is back");
 
         // Main thread, the "Queue for later" button. Returns what to tell the player.
         public static string QueueLater()
@@ -117,7 +139,7 @@ namespace QuestShade
             {
                 foreach (var i in new[] { _video, _photo })
                     if (i != null && !i.Done && !i.TooLong && !Active.Contains(i) && !Queue.Contains(i) && Queue.Count < MaxWaiting && File.Exists(i.File)) Queue.Add(i);
-                int n = 0; long at = Environment.TickCount64 + LaterMinutes * 60000L;
+                int n = 0; long at = NextTry();
                 foreach (var i in Queue)
                 {
                     n++; if (i.Later) continue;
@@ -253,7 +275,7 @@ namespace QuestShade
         // Menu, while its page is open and DLSS 5 is on: is the server there, and how much has it done?
         public static void AskInfo()
         {
-            if (!_on || _asking) return;
+            if (!_on || _asking || (UsedUp && Environment.TickCount64 < Interlocked.Read(ref _usedAsk))) return;
             _asking = true;
             new Thread(() =>
             {
@@ -262,6 +284,8 @@ namespace QuestShade
                     using var late = new CancellationTokenSource(15000);
                     using var a = Http.GetAsync(Server + "/status", late.Token).GetAwaiter().GetResult();
                     string t = a.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    if (IsUsed((int)a.StatusCode, t)) return;
+                    Interlocked.Exchange(ref _usedUntil, 0);
                     if ((int)a.StatusCode == 200 && t.Contains("\"on\":true")) { _info = $"Server is on. {Count(t, "video")} and {Count(t, "photo")} done so far"; Back(); }
                     else { _info = PcDown; Down = true; }
                 }
@@ -308,9 +332,14 @@ namespace QuestShade
                     {
                         if (_on && !item.Cancel)
                         {
-                            again = true; item.Tries++; item.NotBefore = Environment.TickCount64 + LaterMinutes * 60000L;
-                            Queue.Add(item); _queued = Queue.Count; say = Waiting(_queued); SaveLater();
+                            again = true; item.Tries++; item.NotBefore = NextTry();
+                            Queue.Add(item); _queued = Queue.Count; say = e is Used ? e.Message + ". Yours sends itself after that" : Waiting(_queued); SaveLater();
                         }
+                    }
+                else if (item.Auto && e is Used)
+                    lock (Gate)
+                    {
+                        if (_on && _auto && !item.Cancel) { again = true; item.Tries = Math.Max(1, item.Tries); item.NotBefore = NextTry(); Queue.Add(item); _queued = Queue.Count; say += ". Yours sends itself after that"; }
                     }
                 else if (item.Auto && (!ours || e is Later) && item.Tries < Again.Length)
                     lock (Gate)
@@ -322,7 +351,8 @@ namespace QuestShade
                 if (!again && item.Later) lock (Gate) { item.Later = false; SaveLater(); }
                 _status = say;
                 if (ours) Mod.Log.Msg("DLSS 5: " + e.Message); else Mod.Log.Warning("DLSS 5: " + e.GetType().Name + ": " + e.Message + (e.InnerException != null ? " / " + e.InnerException.Message : ""));
-                if (!item.Cancel && !again && !(item.Auto && item.Photo)) PhotoSaver.Toast("DLSS 5: " + say);
+                if (e is Used) { long u = Interlocked.Read(ref _usedUntil); if (Interlocked.Exchange(ref _usedTold, u) != u || !again) PhotoSaver.Toast("DLSS 5: " + say); }
+                else if (!item.Cancel && !again && !(item.Auto && item.Photo)) PhotoSaver.Toast("DLSS 5: " + say);
             }
             finally { lock (Gate) { Active.Remove(item); Sweep(); _active = Active.Count; if (_active == 0) Bufs.Clear(); } }
         }
@@ -333,7 +363,7 @@ namespace QuestShade
             try
             {
                 var (code, text) = Ask(HttpMethod.Post, "/jobs", Encoding.UTF8.GetBytes("{\"size\":" + size + ",\"kind\":\"" + (photo ? "photo" : "video") + "\",\"settings\":" + set + "}"), -1);
-                if (code != 200) throw Refused(text);
+                if (code != 200) throw Refused(code, text);
                 job = Field(text, "id"); int piece = (int)Number(text, "piece"), wide = Math.Max(1, Math.Min(Lanes, (int)Number(text, "wide"))); var clock = System.Diagnostics.Stopwatch.StartNew();
                 if (job == null || !Regex.IsMatch(job, "^[0-9a-f]{32}$") || piece < 1 || piece > 8000000) throw new Stop("The server gave a strange answer");
 
@@ -343,7 +373,7 @@ namespace QuestShade
                     int want = (int)Math.Min(piece, size - n * piece), got = 0;
                     lock (f) { f.Position = n * piece; while (got < want) { int r = f.Read(buf, got, want - got); if (r <= 0) throw new Stop("The file is gone"); got += r; } }
                     var (c, t) = Ask(HttpMethod.Put, "/jobs/" + job + "/" + n, buf, want);
-                    if (c != 200 && c != 404) throw Refused(t);
+                    if (c != 200 && c != 404) throw Refused(c, t);
                     if (c == 200) { long at = Interlocked.Add(ref sent, want) * 100 / size; Say($"Sending {at}%", $"sending {at}%"); }
                     return c;
                 });
@@ -356,10 +386,10 @@ namespace QuestShade
                     if (Stopped) throw new Stop("Stopped");
                     (code, text) = Ask(HttpMethod.Get, "/jobs/" + job, null, 0);
                     if (code == 404) return false;
-                    if (code != 200) throw Refused(text);
+                    if (code != 200) throw Refused(code, text);
                     string state = Field(text, "state");
                     if (state == "done") break;
-                    if (state == "failed") throw Refused(text);
+                    if (state == "failed") throw Refused(200, text);
                     if (state == "waiting") { int ahead = (int)Number(text, "ahead"); Say(ahead > 0 ? $"Waiting, {ahead} in front of you" : "Next in line", "waiting"); }
                     else { int at = (int)(Number(text, "at") * 100); Say($"DLSS 5 is working {at}%", $"working {at}%"); }
                     // What is finished already comes back while the rest is still being made. Only the first piece changes until the end.
@@ -486,6 +516,7 @@ namespace QuestShade
             using var a = Http.SendAsync(r, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
             int code = (int)a.StatusCode;
             if (code == 404) return code;
+            if (code == 429 && IsUsed(code, a.Content.ReadAsStringAsync().GetAwaiter().GetResult())) throw new Used();
             if (code != 200) throw new Exception("server answered " + code);
             int got = 0;
             using (var s = a.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
@@ -504,7 +535,7 @@ namespace QuestShade
             var m = Regex.Match(s ?? "", "\"" + k + "\":(-?[0-9.]+)");
             return m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
         }
-        private static Stop Refused(string text) { var e = Field(text, "error"); if (e == "off") { Down = true; _info = PcDown; } return e == null || e == "off" || e == "busy" ? new Later(Why(text)) : new Stop(Why(text)); }
+        private static Stop Refused(int code, string text) { if (IsUsed(code, text)) return new Used(); var e = Field(text, "error"); if (e == "off") { Down = true; _info = PcDown; } return e == null || e == "off" || e == "busy" ? new Later(Why(text)) : new Stop(Why(text)); }
         private static string Why(string text)
         {
             var e = Field(text, "error");

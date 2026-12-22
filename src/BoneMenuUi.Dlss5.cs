@@ -41,7 +41,7 @@ namespace QuestShade
             p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _ask = 0; _redraw = true; });
             if (!cfg.Dlss) return;
             p.CreateBool("Send new ones by itself", Green, cfg.DlssAuto, v => { Dlss5.Auto(v); _redraw = true; });
-            _down = Dlss5.Down;
+            _down = Dlss5.Waits;
             _info = Text(Info(), _down ? Warn : Soft);
             if (_down) p.CreateFunction("Queue for later", Color.green, () => BoneMenuUi.Notify(Dlss5.QueueLater() ?? "Nothing to queue", 4f));
             if (!cfg.DlssAuto) SendButtons(p, "");
@@ -83,7 +83,7 @@ namespace QuestShade
             _next = Time.unscaledTime + 0.5f;
             if (Menu.CurrentPage != _page) return;
             if (Time.unscaledTime > _ask) { _ask = Time.unscaledTime + 20f; Dlss5.AskInfo(); }
-            if (Dlss5.Down != _down) { Draw(); return; }
+            if (Dlss5.Waits != _down) { Draw(); return; }
             if (_info != null && _info.ElementName != Info()) _info.ElementName = Info();
             var s = Dlss5.Status;
             if (_status.ElementName != s) _status.ElementName = s;

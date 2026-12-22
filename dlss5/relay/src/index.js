@@ -34,7 +34,13 @@ export default {
     if (r.body && !(+req.headers.get("Content-Length") <= r.body)) return json({ error: "Too big" }, 413);
     const who = hex(await sha(env.SALT + "|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20);
     const h = new Headers({ "X-Ask": JSON.stringify({ op: r.op, job: r.job, n: r.n, who }) });
-    const ask = (k, body) => relay(k).fetch(new Request("https://relay/ask", { method: "POST", headers: h, body }));
+    const ask = async (k, body) => {
+      try { return await relay(k).fetch(new Request("https://relay/ask", { method: "POST", headers: h, body })); }
+      catch (e) {      // Cloudflare's own free limit for today. It starts over at midnight UTC
+        if (/free tier|exceeded/i.test(e.message)) return json({ error: "Cloudflare usage hit. It resets at midnight UTC", full: 86400 - Math.floor(Date.now() / 1000) % 86400 }, 429);
+        throw e;
+      }
+    };
     const k = r.n === undefined ? 0 : r.n % LANES;
     if (r.op === "status") { const a = await ask(0, null); return new Response(a.body, { status: a.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }); }      // the website shows this
     if (!k) return ask(0, r.body ? req.body : null);
