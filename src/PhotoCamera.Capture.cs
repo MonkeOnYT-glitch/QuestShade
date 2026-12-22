@@ -98,6 +98,7 @@ namespace QuestShade
         public string StopRecording()
         {
             if (!Recording) return null;
+            Dlss5.Recorded(_rec.Seconds);
             var file = _rec.Stop();
             PhotoSaver.PublishVideo(file);
             AfterRecording();

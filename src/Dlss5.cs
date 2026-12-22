@@ -1,0 +1,362 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using UnityEngine;
+
+namespace QuestShade
+{
+    // DLSS 5 on finished videos and photos. A Quest can't run it, so they go to a PC with an RTX card (dlss5/ in the repository), and come
+    // back as a second video or photo in the gallery. Off by default. While it's off, nothing here runs and nothing is ever sent.
+    // The sending happens on its own thread with plain .NET: no Unity or game calls allowed in there.
+    internal static class Dlss5
+    {
+        public enum Look { Faithful, Natural, Strong, Extreme }
+        // strength, light, detail, skin (the same numbers the server uses for each look)
+        public static readonly float[][] Looks = { new[] { 0.7f, 0.75f, 0.75f, 1f }, new[] { 1f, 1f, 1f, 1f }, new[] { 1f, 1.4f, 1.5f, 1f }, new[] { 1f, 2f, 2f, 1.5f } };
+
+        private const string Server = "https://questshade-dlss5.questshade.workers.dev/v1";
+        private const int MaxSeconds = 30 * 60, MaxWaiting = 10, AtOnce = 3;
+
+        private sealed class Stop : Exception { public Stop(string m) : base(m) { } }
+        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong; public int Sent; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
+
+        private static Config _cfg;
+        private static volatile bool _recording, _on, _auto, _tooLong, _asking;
+        private static volatile string _status = Nothing, _info = "";
+        private const string Nothing = "Record a video or take a photo first";
+        private static readonly object Gate = new object();
+        private static readonly System.Collections.Generic.List<Item> Files = new System.Collections.Generic.List<Item>(), Queue = new System.Collections.Generic.List<Item>();
+        private static readonly System.Collections.Generic.List<Item> Active = new System.Collections.Generic.List<Item>(); // on their way right now, each on its own thread
+        private static Item _video, _photo; private static int _copies; private static volatile int _queued, _active;
+        [ThreadStatic] private static Item _me;     // on a sending thread: the one it is busy with
+        private static readonly SemaphoreSlim Wire = new SemaphoreSlim(1, 1); // they take turns with the internet, so three at once are no more work for the headset than one
+        private static HttpClient _http;
+
+        public static bool Busy => _active > 0;
+        public static string Status
+        {
+            get
+            {
+                if (_active == 0) return _status;
+                lock (Gate)
+                {
+                    if (Active.Count == 0) return _status;
+                    if (Active.Count == 1) return Active[0].Long;
+                    var s = new StringBuilder();
+                    for (int k = 0; k < Active.Count; k++) s.Append(k > 0 ? ", " : "").Append(k + 1).Append(": ").Append(Active[k].Short);
+                    return s.ToString();
+                }
+            }
+        }
+        private static bool Stopped => _me != null && _me.Cancel;
+        private static void Say(string full, string brief) { if (_me != null && !_me.Cancel) { _me.Long = full; _me.Short = brief; } }
+        public static string Info => _info;     // what the server says about itself: on or off, and how much it has done
+
+        public static void Init(Config cfg) { _cfg = cfg; _on = cfg.Dlss; _auto = cfg.DlssAuto; }
+
+        // Left over from a game that closed half way.
+        public static void Clean(string folder)
+        {
+            try { foreach (var p in new[] { "*.dlss5", "*.dlss5part" }) foreach (var f in Directory.GetFiles(folder, p)) File.Delete(f); } catch { }
+        }
+
+        public static void Switch(bool on)
+        {
+            _on = on; _cfg.Dlss = on; _cfg.SaveMenuSettings(); _info = "";
+            if (on) { _status = Nothing; return; }
+            Cancel();
+            lock (Gate) { _video = _photo = null; Sweep(); }
+        }
+        public static void Auto(bool on) { _auto = on; _cfg.DlssAuto = on; _cfg.SaveMenuSettings(); }
+        public static void Cancel()
+        {
+            lock (Gate)
+            {
+                Queue.Clear(); _queued = 0;
+                foreach (var i in Active) { i.Cancel = true; i.Long = "Stopping"; i.Short = "stopping"; }
+                Sweep();
+            }
+        }
+
+        // Main thread, when a recording ends.
+        public static void Recorded(float seconds) => _tooLong = seconds > MaxSeconds;
+
+        // Photo saver's thread: the normal video is in the gallery already and stays there. This is about the file it was copied from. True = kept here, don't delete it.
+        public static bool Keep(string file, bool copy)
+        {
+            if (!_on) return false;
+            try
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                lock (Gate)
+                {
+                    if (copy) { var to = Copy(); File.Move(file, to, true); file = to; }
+                    Add(new Item { File = file, Name = name, Copy = copy, TooLong = _tooLong });
+                }
+                return copy;
+            }
+            catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't keep the video for sending: " + e.Message); return false; }
+        }
+
+        // Photo saver's thread too.
+        public static void KeepPhoto(string name, byte[] png)
+        {
+            if (!_on) return;
+            try { lock (Gate) { var to = Copy(); File.WriteAllBytes(to, png); Add(new Item { File = to, Name = Path.GetFileNameWithoutExtension(name), Copy = true, Photo = true }); } }
+            catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't keep the photo for sending: " + e.Message); }
+        }
+
+        private static string Copy() => Path.Combine(PhotoSaver.TempFolder, ++_copies + ".dlss5");
+        private static void Add(Item i)
+        {
+            Files.Add(i); if (i.Photo) _photo = i; else _video = i;
+            if (_auto && !i.TooLong && Queue.Count < MaxWaiting) { Queue.Add(i); _queued = Queue.Count; }
+            else if (_active == 0) _status = i.TooLong ? $"Your last video is over {MaxSeconds / 60} minutes, that's too long" : i.Photo ? "Your last photo is ready to send" : "Your last video is ready to send";
+            Sweep();
+        }
+        // Only the last video, the last photo and what is still on its way are kept.
+        private static void Sweep()
+        {
+            for (int k = Files.Count - 1; k >= 0; k--)
+            {
+                var i = Files[k]; if (i == _video || i == _photo || Active.Contains(i) || Queue.Contains(i)) continue;
+                Files.RemoveAt(k); if (i.Copy) try { File.Delete(i.File); } catch { }
+            }
+        }
+
+        // Main thread, every frame: just three checks.
+        public static void Tick(bool recording)
+        {
+            _recording = recording;
+            if (_queued == 0 || _active >= AtOnce || recording) return;
+            Item i;
+            lock (Gate)
+            {
+                if (Queue.Count == 0) return;
+                i = Queue[0]; Queue.RemoveAt(0); _queued = Queue.Count;
+                i.Cancel = false; i.Long = "Connecting to the server"; i.Short = "connecting";
+                Active.Add(i); _active = Active.Count;
+            }
+            Start(i);
+        }
+
+        // Main thread. Returns what to tell the player, or null.
+        public static string Send(bool photo)
+        {
+            if (!_on) return null;
+            lock (Gate)
+            {
+                var i = photo ? _photo : _video;
+                if (i == null || !File.Exists(i.File)) return photo ? "Take a photo first" : "Record a video first";
+                if (i.TooLong) return $"That video is too long. DLSS 5 takes up to {MaxSeconds / 60} minutes";
+                if (Active.Contains(i) || Queue.Contains(i)) return "That one is already on its way";
+                if (Queue.Count >= MaxWaiting) return "Too many are waiting already";
+                Queue.Add(i); _queued = Queue.Count;
+                return _active >= AtOnce ? "It goes next" : null;
+            }
+        }
+
+        private static void Start(Item i)
+        {
+            var c = _cfg; var ci = System.Globalization.CultureInfo.InvariantCulture;
+            string set = string.Format(ci, "{{\"look\":\"{0}\",\"passes\":{1},\"intensity\":{2:0.##},\"light\":{3:0.##},\"detail\":{4:0.##},\"skin\":{5:0.##},\"lossless\":{6},\"colours\":{7:0.##}",
+                                       (Look)Mathf.Clamp((int)c.DlssLook, 0, 3), c.DlssPasses, c.DlssStrength, c.DlssLight, c.DlssDetail, c.DlssSkin, c.DlssLossless ? "true" : "false", c.DlssColours);
+            // Named after the normal one, so the two sit next to each other. Sent again with other settings = a third file, nothing is ever replaced.
+            i.Sent++; string name = i.Name + "-DLSS5" + (i.Sent > 1 ? "-" + i.Sent : "") + (i.Photo ? ".png" : ".mp4"), folder = i.Photo ? PhotoSaver.TempFolder : PhotoSaver.RecordFolder;
+            new Thread(() => Work(i, set, Path.Combine(folder, name))) { IsBackground = true, Name = "QuestShade DLSS 5", Priority = System.Threading.ThreadPriority.BelowNormal }.Start();
+        }
+
+        // Menu, while its page is open and DLSS 5 is on: is the server there, and how much has it done?
+        public static void AskInfo()
+        {
+            if (!_on || _asking) return;
+            _asking = true;
+            new Thread(() =>
+            {
+                try
+                {
+                    using var late = new CancellationTokenSource(15000);
+                    using var a = Http.GetAsync(Server + "/status", late.Token).GetAwaiter().GetResult();
+                    string t = a.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    _info = (int)a.StatusCode == 200 && t.Contains("\"on\":true") ? $"Server is on. {Count(t, "video")} and {Count(t, "photo")} done so far" : "The server is off right now";
+                }
+                catch { _info = "Can't reach the server"; }
+                finally { _asking = false; }
+            }) { IsBackground = true, Name = "QuestShade DLSS 5 status" }.Start();
+        }
+        private static string Count(string t, string what) { var n = (long)Number(t, what + "s"); return n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " " + what + (n == 1 ? "" : "s"); }
+
+        // ---------- the sending thread ----------
+
+        private static void Work(Item item, string set, string result)
+        {
+            string part = result + ".dlss5part"; _me = item;
+            try
+            {
+                // The finished file is in two places for a moment while the gallery takes it over.
+                long room = long.MaxValue; try { room = new DriveInfo(Path.GetDirectoryName(part)).AvailableFreeSpace / 2 - 300000000; } catch { }
+                if (room < 50000000) throw new Stop("Not enough space left on your headset");
+                set += ",\"room\":" + Math.Min(room, 3600000000) + "}";
+                Mod.Log.Msg($"DLSS 5: sending a {(item.Photo ? "photo" : "video")} to the server, settings {set}");
+                using (var f = new FileStream(item.File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    for (int go = 1; ; go++)
+                    {
+                        // The server forgets a video it hears nothing about (headset taken off, long recording): start over, but not forever.
+                        if (Once(f, item.Photo, set, part)) break;
+                        if (go == 3) throw new Stop("The connection kept dropping. Try again later");
+                        Mod.Log.Msg("DLSS 5: the server lost track of it, sending it again");
+                    }
+                Mod.Log.Msg($"DLSS 5: the finished {(item.Photo ? "photo" : "video")} is back ({new FileInfo(part).Length / 1000000f:0.0} MB)");
+                if (item.Photo) { PhotoSaver.PublishPhoto(Path.GetFileName(result), File.ReadAllBytes(part)); File.Delete(part); }
+                else { File.Move(part, result, true); PhotoSaver.PublishVideo(result, false); }
+                _status = "Done, it's in your gallery next to the normal one"; Mod.Log.Msg("DLSS 5: saved as " + Path.GetFileName(result));
+            }
+            catch (Exception e)
+            {
+                try { File.Delete(part); } catch { }
+                bool ours = e is Stop;
+                _status = ours ? e.Message : "Couldn't reach the server. Check your internet";
+                if (ours) Mod.Log.Msg("DLSS 5: " + e.Message); else Mod.Log.Warning("DLSS 5: " + e.GetType().Name + ": " + e.Message + (e.InnerException != null ? " / " + e.InnerException.Message : ""));
+                if (!item.Cancel) PhotoSaver.Toast("DLSS 5: " + _status);
+            }
+            finally { lock (Gate) { Active.Remove(item); Sweep(); _active = Active.Count; } }
+        }
+
+        private static bool Once(FileStream f, bool photo, string set, string part)
+        {
+            long size = f.Length; string job = null; bool over = false; int asked = 0;
+            try
+            {
+                var (code, text) = Ask(HttpMethod.Post, "/jobs", Encoding.UTF8.GetBytes("{\"size\":" + size + ",\"kind\":\"" + (photo ? "photo" : "video") + "\",\"settings\":" + set + "}"), -1);
+                if (code != 200) throw new Stop(Why(text));
+                job = Field(text, "id"); int piece = (int)Number(text, "piece");
+                if (job == null || !Regex.IsMatch(job, "^[0-9a-f]{32}$") || piece < 1 || piece > 8000000) throw new Stop("The server gave a strange answer");
+
+                var buf = new byte[(int)Math.Min(piece, size)];
+                for (long at = 0, n = 0; at < size; n++)
+                {
+                    Wait(job);
+                    int want = (int)Math.Min(piece, size - at), got = 0;
+                    f.Position = at;
+                    while (got < want) { int r = f.Read(buf, got, want - got); if (r <= 0) throw new Stop("The file is gone"); got += r; }
+                    Turn(() => (code, text) = Ask(HttpMethod.Put, "/jobs/" + job + "/" + n, buf, want));
+                    if (code == 404) return false;
+                    if (code != 200) throw new Stop(Why(text));
+                    at += want; Say($"Sending {at * 100 / size}%", $"sending {at * 100 / size}%");
+                }
+
+                while (true)
+                {
+                    if (Stopped) throw new Stop("Stopped");
+                    (code, text) = Ask(HttpMethod.Get, "/jobs/" + job, null, 0);
+                    if (code == 404) return false;
+                    if (code != 200) throw new Stop(Why(text));
+                    string state = Field(text, "state");
+                    if (state == "done") break;
+                    if (state == "failed") throw new Stop(Why(text));
+                    if (state == "waiting") { int ahead = (int)Number(text, "ahead"); Say(ahead > 0 ? $"Waiting, {ahead} in front of you" : "Next in line", "waiting"); }
+                    else { int at = (int)(Number(text, "at") * 100); Say($"DLSS 5 is working {at}%", $"working {at}%"); }
+                    asked++;     // long videos don't need an answer every few seconds
+                    for (int k = 0; k < (photo ? 4 : asked < 60 ? 10 : 24) && !Stopped; k++) Thread.Sleep(250);
+                }
+
+                long total = (long)Number(text, "size"); int back = (int)Number(text, "piece");
+                if (total < 1000 || total > 4000000000 || back < 1) throw new Stop("The server gave a strange answer");
+                long free = long.MaxValue; try { free = new DriveInfo(Path.GetDirectoryName(part)).AvailableFreeSpace; } catch { }
+                if (free < total * 2 + 300000000) throw new Stop("Not enough space left on your headset");
+                using (var o = new FileStream(part, FileMode.Create, FileAccess.Write))
+                    for (long at = 0, n = 0; at < total; n++)
+                    {
+                        Wait(job);
+                        Turn(() => code = Fetch("/jobs/" + job + "/" + n, o, at, (int)Math.Min(back, total - at)));
+                        if (code == 404) return false;
+                        if (code != 200) throw new Stop("It didn't come back whole");
+                        at = o.Length; Say($"Getting it back {at * 100 / total}%", $"getting {at * 100 / total}%");
+                    }
+                over = true; return true;
+            }
+            finally
+            {
+                // Tell the server to delete it now. If this doesn't get through, it deletes it by itself after a few minutes.
+                if (job != null) try { using var r = new HttpRequestMessage(HttpMethod.Delete, Server + "/jobs/" + job); Http.SendAsync(r).GetAwaiter().GetResult().Dispose(); }
+                    catch (Exception e) { if (over) Mod.Log.Msg("DLSS 5: the server will clean up by itself (" + e.Message + ")"); }
+            }
+        }
+
+        // Never while you record: that is when every bit of the headset counts.
+        private static void Wait(string job)
+        {
+            int n = 0; string full = _me?.Long, brief = _me?.Short;
+            while (_recording && !Stopped)
+            {
+                Say("Paused while you record", "paused");
+                Thread.Sleep(500);
+                if (++n % 30 == 0) try { Ask(HttpMethod.Get, "/jobs/" + job, null, 0); } catch { }
+            }
+            if (Stopped) throw new Stop("Stopped");
+            if (n > 0) Say(full, brief);
+        }
+
+        private static void Turn(Action a)
+        {
+            while (!Wire.Wait(500)) if (Stopped) throw new Stop("Stopped");
+            try { a(); } finally { Wire.Release(); }
+        }
+
+        private static HttpClient Http => _http ??= new HttpClient(new SocketsHttpHandler { SslOptions = Certs.Options(), PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30) }) { Timeout = TimeSpan.FromSeconds(120) };
+
+        private static T Try<T>(Func<T> f)
+        {
+            for (int i = 0; ; i++)
+            {
+                if (Stopped) throw new Stop("Stopped");
+                try { return f(); }
+                catch (Exception e) when (!(e is Stop) && i < 4) { Mod.Log.Msg($"DLSS 5: connection hiccup, trying again ({e.Message})"); Thread.Sleep(1500 << i); }
+            }
+        }
+
+        private static (int code, string text) Ask(HttpMethod m, string path, byte[] body, int len) => Try(() =>
+        {
+            using var r = new HttpRequestMessage(m, Server + path);
+            if (body != null) r.Content = new ByteArrayContent(body, 0, len < 0 ? body.Length : len);
+            using var a = Http.SendAsync(r).GetAwaiter().GetResult();
+            int code = (int)a.StatusCode; string text = a.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (code >= 500 && !(code == 503 && m == HttpMethod.Post)) throw new Exception("server answered " + code);
+            return (code, text);
+        });
+
+        private static int Fetch(string path, FileStream o, long at, int want) => Try(() =>
+        {
+            o.SetLength(at); o.Position = at; // a try that broke off half way starts clean
+            using var r = new HttpRequestMessage(HttpMethod.Get, Server + path);
+            using var a = Http.SendAsync(r, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
+            int code = (int)a.StatusCode;
+            if (code == 404) return code;
+            if (code != 200) throw new Exception("server answered " + code);
+            using (var s = a.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
+            using (var late = new CancellationTokenSource(120000)) s.CopyToAsync(o, 1 << 16, late.Token).GetAwaiter().GetResult();
+            if (o.Length != at + want) throw new Exception("a piece came back short");
+            return 200;
+        });
+
+        // The server's answers are one small flat JSON object.
+        private static string Field(string s, string k) { var m = Regex.Match(s ?? "", "\"" + k + "\":\"((?:[^\"\\\\]|\\\\.)*)\""); return m.Success ? Regex.Unescape(m.Groups[1].Value) : null; }
+        private static double Number(string s, string k)
+        {
+            var m = Regex.Match(s ?? "", "\"" + k + "\":(-?[0-9.]+)");
+            return m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+        }
+        private static string Why(string text)
+        {
+            var e = Field(text, "error");
+            if (e == null) return "The server had a problem. Try again later";
+            if (e == "off") return "The DLSS 5 server is off right now. Try again later";
+            if (e == "busy") return "The server is very busy. Try again in a minute";
+            e = e.Replace("<", "").Replace(">", "").Replace("\n", " ");
+            return e.Length > 90 ? e.Substring(0, 90) : e;
+        }
+    }
+}

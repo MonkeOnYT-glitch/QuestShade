@@ -146,6 +146,20 @@ namespace QuestShade
                 fixed (long* a = args) { var r = ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, long*, int>)_f[CallStaticIntMethodAI])(_e, cls, mid, a); Check(what); return r; }
             }
 
+            private const int CallStaticVoidMethodAI = 143, NewObjectArrayI = 172;
+
+            public void CallStaticVoid(IntPtr cls, IntPtr mid, string what, params long[] args)
+            {
+                fixed (long* a = args) { ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, long*, void>)_f[CallStaticVoidMethodAI])(_e, cls, mid, a); Check(what); }
+            }
+
+            // A Java String[] with one text in it.
+            public IntPtr OneString(IntPtr str)
+            {
+                var r = ((delegate* unmanaged<IntPtr, int, IntPtr, IntPtr, IntPtr>)_f[NewObjectArrayI])(_e, 1, Class("java/lang/String"), str);
+                Check("String[]"); return NotNull(r, "String[]");
+            }
+
             public IntPtr Global(IntPtr o) => o == IntPtr.Zero ? IntPtr.Zero : ((delegate* unmanaged<IntPtr, IntPtr, IntPtr>)_f[NewGlobalRefI])(_e, o);
             public void DeleteGlobal(IntPtr o) { if (o != IntPtr.Zero) ((delegate* unmanaged<IntPtr, IntPtr, void>)_f[DeleteGlobalRefI])(_e, o); }
 

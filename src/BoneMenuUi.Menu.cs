@@ -35,6 +35,7 @@ namespace QuestShade
             void Try(string what, Action build) { try { build(); } catch (Exception e) { Mod.Log.Warning($"Menu page '{what}' failed: {e}"); } }
             Try("Camera", () => CameraPage(root, mod, cfg));
             Try("Livestream", () => { _live = root.CreatePage("Livestream", LiveRed, 0, true); DrawLive(); });
+            Try("DLSS 5", () => DlssMenu.Build(root, cfg));
             Try("Presets", () => PresetsPage(root, mod, cfg));
             Try("Your view", () => HeadsetPage(root, mod, cfg));
             Try("World", () => WorldPage(root, mod, cfg));

@@ -1,39 +1,30 @@
 using System;
-using System.Diagnostics;
-using System.Threading;
 
 namespace QuestShade
 {
-    // After a launch that ended early: puts Android's own account of it in the log (why the game was closed, and for a crash which library and
-    // function it was in). An app may read these about itself. Nothing is sent anywhere.
+    // After a launch that ended early: puts Android's own account of the last launches in the log (closed by hand, or which kind of crash).
+    // An app may read this about itself. Nothing is sent anywhere.
+    //
+    // Never start another program from inside the game (Process.Start), not even to read a crash report. On Android, .NET 8 wipes the game's
+    // own crash handling when it does that (dotnet/runtime #97209): from then on the first harmless "null" error in any mod closes the game.
+    // 2.0.26 to 2.0.29 ran logcat here after a crash, so one crash was followed by another on every launch.
     internal static class CrashReport
     {
-        public static void LogLast()
+        // Killed by hand from the headset's menu (or by the headset for memory), not by a crash.
+        public static bool ClosedByHand(string exits)
         {
-            new Thread(() =>
-            {
-                try { Mod.Log.Msg("Last launches, says Android:\n" + Exits()); }
-                catch (Exception e) { Mod.Log.Msg("Last launches: Android won't say (" + e.Message + ")"); }
-                try
-                {
-                    var l = CrashText.Newest(Crashes());
-                    Mod.Log.Msg(l.Count == 0 ? "Last crash: Android kept no report" : "Last crash report:\n   " + string.Join("\n   ", l));
-                }
-                catch (Exception e) { Mod.Log.Msg("Last crash: couldn't read the report (" + e.Message + ")"); }
-            }) { IsBackground = true, Name = "QS crash report" }.Start();
+            if (string.IsNullOrEmpty(exits)) return false;
+            var first = exits.Split('\n')[0];
+            return first.Contains("status=9 ") || first.Contains("reason=10 "); // SIGKILL, USER_REQUESTED
         }
 
-        private static string Crashes()
+        public static string Exits()
         {
-            var psi = new ProcessStartInfo("/system/bin/logcat", "-b crash -d -v raw -t 1500") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
-            using var p = Process.Start(psi);
-            if (p == null) throw new Exception("logcat didn't start");
-            var s = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(5000);
-            return s;
+            try { return Read(); }
+            catch (Exception e) { return "   Android won't say (" + e.Message + ")"; }
         }
 
-        private static string Exits()
+        private static string Read()
         {
             if (!Jni.Init()) throw new Exception("no Java");
             var e = Jni.Attach(out bool attached);

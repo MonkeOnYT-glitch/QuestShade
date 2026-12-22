@@ -1,0 +1,31 @@
+"""What the server accepts. Every number a headset sends goes through here."""
+MAX_SECONDS = 30 * 60
+MAX_FRAMES = MAX_SECONDS * 61
+MAX_PIXELS = 1920 * 1088
+MAX_BYTES = 4_000_000_000
+PIECE = 4_000_000
+MAX_PHOTO_SIDE, MAX_PHOTO_PIXELS, MAX_PHOTO_BYTES = 4096, 4096 * 2304, 60_000_000
+PHOTO_STEPS = 40                 # a photo goes in this many times, DLSS 5 builds its picture up over a few frames
+LOSSLESS_BYTES = 0.55            # what a lossless video costs per dot, about
+BIGGEST = 3_600_000_000          # a finished video never gets bigger than this. Lossless ones that would are saved at the best quality that fits instead
+
+LOOKS = {  # style, strength (does nothing above 1), light, detail, skin (only the last two looks have it)
+    "Faithful": (0, 0.70, 0.75, 0.75, 1.0), "Natural": (1, 1.00, 1.00, 1.00, 1.0),
+    "Strong": (2, 1.00, 1.40, 1.50, 1.0), "Extreme": (2, 1.00, 2.00, 2.00, 1.5),
+}
+USUAL, PASSES, COLOURS = "Strong", 2, 0.7    # colours: how much of the clip's own colours stay, DLSS 5 likes to wash them out
+
+
+def _num(d, key, usual, low, high):
+    v = d.get(key, usual)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v: return usual
+    return min(high, max(low, v))
+
+
+def settings(d):
+    d = d if isinstance(d, dict) else {}
+    look = d.get("look"); look = look if look in LOOKS else USUAL
+    style, i, l, e, k = LOOKS[look]
+    return dict(look=look, style=style, lossless=d.get("lossless") is not False, passes=int(_num(d, "passes", PASSES, 1, 3)), intensity=float(_num(d, "intensity", i, 0, 1)),
+                light=float(_num(d, "light", l, 0, 3)), detail=float(_num(d, "detail", e, 0, 3)), skin=float(_num(d, "skin", k, 0, 3)), colours=float(_num(d, "colours", COLOURS, 0, 1)),
+                room=int(_num(d, "room", BIGGEST, 50_000_000, BIGGEST)))     # how big a file the headset has space for

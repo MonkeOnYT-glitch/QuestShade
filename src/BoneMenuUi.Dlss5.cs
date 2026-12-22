@@ -1,0 +1,83 @@
+using System.Runtime.CompilerServices;
+using BoneLib.BoneMenu;
+using UnityEngine;
+
+namespace QuestShade
+{
+    // The DLSS 5 page. Everything about it is optional, and it says in plain text that videos and photos leave the headset.
+    internal static class DlssMenu
+    {
+        private static readonly Color Green = new Color(0.46f, 0.88f, 0.16f), Warn = new Color(1f, 0.55f, 0.2f), Soft = new Color(0.75f, 0.8f, 0.86f);
+        private static Page _page, _more; private static Config _cfg;
+        private static FunctionElement _status, _info; private static bool _redraw; private static float _next, _ask;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void Build(Page root, Config cfg)
+        {
+            _cfg = cfg;
+            _page = root.CreatePage("DLSS 5 (new)", Green, 0, false);
+            root.CreatePageLink(_page);
+            _more = _page.CreatePage("More DLSS 5 settings", Color.gray, 0, false);
+            Draw();
+        }
+
+        // Plain text, not a button.
+        private static FunctionElement Text(string s, Color c)
+        {
+            var e = _page.CreateFunction(s, c, () => { });
+            e.SetProperty(ElementProperties.NoBorder);
+            return e;
+        }
+
+        private static void Draw()
+        {
+            var cfg = _cfg; var p = _page;
+            p.RemoveAll(); _status = _info = null;
+            Text("Sends to a server, NOT LOCAL", Warn);
+            Text("Fully optional. Off unless you turn it on", Soft);
+            Text("Picture and sound go to our PC, then get deleted", Soft);
+            Text("Your normal clip is always kept too", Soft);
+            p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _ask = 0; _redraw = true; });
+            if (!cfg.Dlss) return;
+            _info = Text(Info(), Soft);
+            p.CreateFunction("Send my last video", Color.green, () => Send(false));
+            p.CreateFunction("Send my last photo", Color.green, () => Send(true));
+            _status = Text(Dlss5.Status, Color.white);
+            p.CreateEnum("Look", Color.white, cfg.DlssLook, v =>
+            {
+                cfg.DlssLook = (Dlss5.Look)v; var n = Dlss5.Looks[(int)cfg.DlssLook];
+                cfg.DlssStrength = n[0]; cfg.DlssLight = n[1]; cfg.DlssDetail = n[2]; cfg.DlssSkin = n[3];
+                cfg.SaveMenuSettings(); _redraw = true;
+            });
+            p.CreateInt("Passes (more = stronger)", Color.white, cfg.DlssPasses, 1, 1, 3, v => { cfg.DlssPasses = v; cfg.SaveMenuSettings(); });
+            p.CreateFunction("Stop sending", Color.white, () => Dlss5.Cancel());
+
+            var m = _more; m.RemoveAll();
+            m.CreateBool("Lossless (bigger files)", Color.white, cfg.DlssLossless, v => { cfg.DlssLossless = v; cfg.SaveMenuSettings(); });
+            m.CreateBool("Send everything new by itself", Warn, cfg.DlssAuto, v => Dlss5.Auto(v));
+            m.CreateFloat("Keep my colours", Color.white, cfg.DlssColours, 0.1f, 0f, 1f, v => { cfg.DlssColours = v; cfg.SaveMenuSettings(); });
+            m.CreateFloat("Strength", Color.white, cfg.DlssStrength, 0.1f, 0f, 1f, v => { cfg.DlssStrength = v; cfg.SaveMenuSettings(); });
+            m.CreateFloat("Light", Color.white, cfg.DlssLight, 0.1f, 0f, 3f, v => { cfg.DlssLight = v; cfg.SaveMenuSettings(); });
+            m.CreateFloat("Detail", Color.white, cfg.DlssDetail, 0.1f, 0f, 3f, v => { cfg.DlssDetail = v; cfg.SaveMenuSettings(); });
+            m.CreateFloat("Skin (Strong and Extreme)", Color.white, cfg.DlssSkin, 0.1f, 0f, 3f, v => { cfg.DlssSkin = v; cfg.SaveMenuSettings(); });
+            p.CreatePageLink(m);
+        }
+
+        private static void Send(bool photo) { var no = Dlss5.Send(photo); if (no != null) BoneMenuUi.Notify(no, 3f); }
+        private static string Info() => string.IsNullOrEmpty(Dlss5.Info) ? "Checking the server" : Dlss5.Info;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void Tick()
+        {
+            if (_page == null) return;
+            if (_redraw) { _redraw = false; Draw(); return; }
+            if (_status == null || Time.unscaledTime < _next) return;
+            _next = Time.unscaledTime + 0.5f;
+            if (Menu.CurrentPage != _page) return;
+            if (Time.unscaledTime > _ask) { _ask = Time.unscaledTime + 20f; Dlss5.AskInfo(); }
+            if (_info != null && _info.ElementName != Info()) _info.ElementName = Info();
+            var s = Dlss5.Status;
+            if (_status.ElementName != s) _status.ElementName = s;
+        }
+    }
+}

@@ -70,6 +70,9 @@ export function logFacts(txt) {
   const add = (head, a) => { if (a.length) out.push(head, ...a.map(x => "  " + x.slice(0, 220))); };
   add("Versions:", l.filter(x => /Game Version|Game: BONELAB|\] QuestShade v|MelonLoader v|LemonLoader|Headset:|Device:/i.test(x)).slice(0, 8));
   add("QuestShade about the last launch:", l.filter(x => /last launch ended|QuestShade is OFF/i.test(x)).slice(0, 3));
+  const v = (txt.match(/QuestShade v(\d+\.\d+\.\d+)/) || [])[1];
+  if (/^2\.0\.2[6-9]$/.test(v || "") && /The last launch ended before/.test(txt)) out.push("Known bug in this log:", `  QuestShade ${v} itself makes the game crash again on the launch after a crash (it read the crash report in a way that breaks the game). Fixed in 2.0.30: update first. The mods named last in this log are probably innocent.`);
+  if (/Melon Assembly loaded: .*QuestShade \(\d+\)\.dll/i.test(txt)) out.push("File name:", "  the file is called QuestShade (number).dll, so it never updates itself: rename it to QuestShade.dll and keep only one.");
   const c = l.findIndex(x => /Last crash report/.test(x)); if (c >= 0) add("Android crash report:", l.slice(c, c + 28));
   const seen = new Set();
   add("First errors:", l.filter(x => { if (!/\[ERROR\]|exception/i.test(x)) return false; const k = x.replace(/^\[[^\]]*\]\s*/, "").slice(0, 70); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8));

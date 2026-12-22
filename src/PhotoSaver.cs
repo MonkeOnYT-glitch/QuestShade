@@ -45,6 +45,7 @@ namespace QuestShade
             if (android && Writable("/sdcard/Android/data/com.StressLevelZero.BONELAB/files/QuestShade", ".tmp")) TempFolder = "/sdcard/Android/data/com.StressLevelZero.BONELAB/files/QuestShade";
             TempFolder ??= Path.Combine(Config.Root, "Temp");
             try { Directory.CreateDirectory(VideoFolder); Directory.CreateDirectory(Folder); Directory.CreateDirectory(TempFolder); } catch { }
+            Dlss5.Clean(TempFolder); Dlss5.Clean(VideoFolder);
             CleanTemp();
             try { foreach (var f in Directory.GetFiles(VideoFolder, "*" + ".upscaling")) File.Delete(f); } catch { }
             Mod.Log.Msg(_store ? $"Gallery: MediaStore ready (photos -> {PhotoDirs[0]} or {PhotoDirs[1]}, videos -> {VideoDirs[0]} or {VideoDirs[1]})"
@@ -71,7 +72,7 @@ namespace QuestShade
             {
                 foreach (var f in Directory.GetFiles(TempFolder, "*" + ".upscaling")) File.Delete(f); // an upscale the game closed during
                 foreach (var f in Directory.GetFiles(TempFolder, "*.mp4"))
-                    if (new FileInfo(f).Length > 4096) PublishVideo(f); else File.Delete(f);
+                    if (new FileInfo(f).Length > 4096) PublishVideo(f, false); else File.Delete(f);
             }
             catch { }
         }
@@ -86,15 +87,8 @@ namespace QuestShade
                 try
                 {
                     var png = Png.EncodeBottomUp(rgba, w, h, 4);
-                    if (_store)
-                    {
-                        try { var where = Store(false, name, "image/png", png, null); Mod.Log.Msg("Saved photo to gallery: " + where); _done.Enqueue(("Photo saved", null)); return; }
-                        catch (Exception e) { Mod.Log.Warning("Gallery: MediaStore photo save failed, using a folder (" + e.Message + ")"); }
-                    }
-                    var file = Path.Combine(Folder, name);
-                    File.WriteAllBytes(file, png);
-                    Mod.Log.Msg("Saved photo " + file);
-                    _done.Enqueue(("Photo saved", file));
+                    PublishPhoto(name, png);
+                    Dlss5.KeepPhoto(name, png);
                 }
                 catch (Exception e) { Mod.Log.Error("Photo save failed: " + e.Message); _done.Enqueue(("Photo save failed (see log)", null)); }
                 finally { Interlocked.Decrement(ref _pending); }
@@ -102,19 +96,36 @@ namespace QuestShade
         }
 
 
-        public static void PublishVideo(string file)
+        // Not on the main thread: puts a finished PNG in the gallery.
+        public static void PublishPhoto(string name, byte[] png)
+        {
+            string what = name.Contains("-DLSS5") ? "DLSS 5 photo saved" : "Photo saved";
+            if (_store)
+            {
+                try { var where = Store(false, name, "image/png", png, null); Mod.Log.Msg("Saved photo to gallery: " + where); _done.Enqueue((what, null)); return; }
+                catch (Exception e) { Mod.Log.Warning("Gallery: MediaStore photo save failed, using a folder (" + e.Message + ")"); }
+            }
+            var file = Path.Combine(Folder, name);
+            File.WriteAllBytes(file, png);
+            Mod.Log.Msg("Saved photo " + file);
+            _done.Enqueue((what, file));
+        }
+
+        // fresh = just recorded (DLSS 5 may want it next, if that is on)
+        public static void PublishVideo(string file, bool fresh = true)
         {
             if (string.IsNullOrEmpty(file)) return;
-            if (!_store) { _done.Enqueue(("Video saved to the Quest gallery", file)); return; }
+            string what = file.Contains("-DLSS5") ? "DLSS 5 video" : "Video";
+            if (!_store) { if (fresh) Dlss5.Keep(file, false); _done.Enqueue((what + " saved to the Quest gallery", file)); return; }
             Interlocked.Increment(ref _pending);
             Run("QuestShade video", () =>
             {
                 try
                 {
                     var where = Store(true, Path.GetFileName(file), "video/mp4", null, file);
-                    File.Delete(file);
+                    if (!(fresh && Dlss5.Keep(file, true))) File.Delete(file);
                     Mod.Log.Msg("Saved video to gallery: " + where);
-                    _done.Enqueue(("Video saved to the Quest gallery", null));
+                    _done.Enqueue((what + " saved to the Quest gallery", null));
                 }
                 catch (Exception e)
                 {
@@ -123,7 +134,8 @@ namespace QuestShade
                     {
                         var dst = Path.Combine(VideoFolder, Path.GetFileName(file));
                         File.Move(file, dst, true);
-                        _done.Enqueue(("Video saved", dst));
+                        if (fresh) Dlss5.Keep(dst, false);
+                        _done.Enqueue((what + " saved", dst));
                     }
                     catch (Exception e2) { Mod.Log.Error("Video kept at " + file + " (" + e2.Message + ")"); _done.Enqueue(("Video save failed (see log)", null)); }
                 }

@@ -54,6 +54,7 @@ namespace QuestShade
                 {
                     var go = view.GetChild(i).gameObject;
                     if (!go.activeSelf || !Find(go, out var e, out var kind)) continue;
+                    if (kind == RowSkin.Kind.Button && (e.Properties & ElementProperties.NoBorder) != 0) continue; // plain text, not a button
                     int id = go.GetInstanceID();
                     if (!_rows.TryGetValue(id, out var s)) _rows[id] = s = new RowSkin(go, kind);
                     s.Show(true);

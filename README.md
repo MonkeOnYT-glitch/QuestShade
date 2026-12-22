@@ -10,6 +10,7 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 - Eye adaptation, brighter dark maps, stronger flashlights and sun shadows
 - A physical camera with hand, selfie, first person, helmet, chest, police bodycam and third person modes
 - Photos and videos (with game audio and mic) go straight to your Quest gallery
+- Optional: DLSS 5 on finished videos and photos. **This one sends them to a server, it is not local.** It is off until you turn it on, and your normal clip is always kept
 
 ## Install
 
@@ -18,8 +19,24 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 
 Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap the trigger for a photo and hold it to record.
 
+## DLSS 5 (optional, off by default)
+
+BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it: QuestShade sends the clip you picked to our server, the server runs it through DLSS 5 and sends it back. The new file lands in your gallery next to the normal one, with `-DLSS5` at the end of its name.
+
+- Nothing is sent unless you turn it on and press send (or turn on "Send everything new by itself")
+- Works on videos up to 30 minutes and on photos, up to three of yours at the same time
+- Per person: 20 videos, 60 minutes of video and 100 photos a day
+- Lossless by default, which makes big files. Turn that off under More DLSS 5 settings for small ones
+- The clip goes through a relay that stores nothing. The server deletes it after you got it back
+- It changes finished clips only, not what you see in the headset, and it gives no fps
+- It can make things up: faces, light and small details may not look exactly like the game
+- The server is one PC. If it is off, the page says so and everything else keeps working
+
+This isn't made or supported by NVIDIA. NVIDIA's own file (`nvngx_dlssnr.dll`) isn't in this repository. The server is in `dlss5/server`, the relay in `dlss5/relay`.
+
 ## Thanks
 
+- perseval-BLR's DLSS5-Video-Converter and DLSS5-Feeder, which showed how to run DLSS 5 on a video
 - GravWarden's BONELAB Cinematic Camera, for the idea of using a real item as the camera body
 - The reshade-shaders and SweetFX authors, whose colour shaders are ported here
 - BoneLib

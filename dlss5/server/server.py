@@ -1,0 +1,347 @@
+"""The DLSS 5 server. Runs in the background on your PC (install.ps1 starts it with Windows): takes videos and photos from QuestShade
+through the relay, runs them through DLSS 5 a few at a time, gives them back, deletes them. Uses nothing on the graphics card while nobody
+sends anything. The icon next to the clock shows how many it did, and turns it off and on.
+
+    server.py                                 be the server
+    server.py --file in.mp4 out.mp4 [json]    just do one video or photo (.png) on this PC (nothing is sent anywhere)
+"""
+import asyncio, ctypes, json, logging, logging.handlers, msvcrt, os, secrets, shutil, struct, subprocess, sys, threading, time
+from collections import Counter as Tally, defaultdict
+from pathlib import Path
+
+import limits
+import lowrights
+
+HERE = Path(__file__).resolve().parent
+URL = os.environ.get("DLSS5_RELAY", "wss://questshade-dlss5.questshade.workers.dev/pc")
+KEY_FILE = Path(os.environ.get("DLSS5_KEY_FILE", r"C:\QSBuild\dlss5\pc_key.txt"))
+JOBS = Path(os.environ.get("DLSS5_JOBS", r"C:\QSBuild\dlss5\jobs"))
+HOME = Path(os.environ.get("DLSS5_HOME", r"C:\QSBuild\dlss5"))          # the log, the counter and the off switch live here
+QUEUE, PER_DAY, MINUTES_PER_DAY, PIECES_PER_DAY = 20, dict(video=20, photo=100), 60, 45_000
+MOST, EACH = 6, 3                      # videos at the same time, if the graphics card has the memory for it (see at_once). And how many of those one person can have
+LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
+NEED, SPARE = dict(video=1500, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
+SILENT = 150                           # seconds without any progress = it hangs
+GONE = dict(sending=180, waiting=180, working=900, done=1800, failed=900)     # seconds without a word from the headset before its video is thrown away
+MIN_FREE = 25_000_000_000
+
+
+LOG = logging.getLogger("dlss5")
+
+
+def show(*a):
+    LOG.info(" ".join(map(str, a)))
+
+
+def write(path, text):
+    """Never leaves half a file, even if the power goes."""
+    t = path.with_suffix(".new"); t.write_text(text, encoding="utf8"); os.replace(t, path)
+
+
+def card(what="free"):
+    """Free (or total) graphics memory in MB, 0 if nobody knows."""
+    try: return int(subprocess.run(["nvidia-smi", "--query-gpu=memory." + what, "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError): return 0
+
+
+def at_once(total):
+    """8 GB = 3 videos at the same time (a fourth made nothing faster there), 12 GB = 6. Worked out at every start, so a new graphics card needs no setting."""
+    return max(1, min(MOST, (total - 2 * SPARE) // NEED["video"]))
+
+
+class Counter:
+    """How many videos and photos this server has finished, ever. Only numbers, nothing about whose they were."""
+    def __init__(self, path):
+        self.path = path; self.n = dict(videos=0, photos=0, seconds=0.0)
+        try: self.n.update({k: v for k, v in json.loads(path.read_text(encoding="utf8")).items() if k in self.n and isinstance(v, (int, float))})
+        except (OSError, ValueError, AttributeError): pass
+
+    def add(self, photo, seconds):
+        self.n["photos" if photo else "videos"] += 1; self.n["seconds"] = round(self.n["seconds"] + seconds, 1)
+        try: write(self.path, json.dumps(self.n))
+        except OSError as e: show("couldn't save the counter:", e)
+
+    def text(self):
+        v, p = self.n["videos"], self.n["photos"]
+        return f"{v:,} video{'s' * (v != 1)}, {p:,} photo{'s' * (p != 1)} done"
+
+
+class Render:
+    """One video or photo in its own low-rights process, see render.py."""
+    def __init__(self, src, dst, settings):
+        self.at = 0.0; self.error = None; self.info = None; self.why = ""
+        self.f = open(dst, "w+b"); h = msvcrt.get_osfhandle(self.f.fileno()); os.set_handle_inheritable(h, True)
+        si = subprocess.STARTUPINFO(); si.lpAttributeList = {"handle_list": [h]}
+        env = {k: v for k, v in os.environ.items() if k.upper() not in ("DLSS5_KEY_FILE",)}
+        self.job = lowrights.job(8_000_000_000, 8)
+        self.p = subprocess.Popen([sys.executable, "-W", "ignore", str(HERE / "render.py"), str(src), str(h), json.dumps(settings)], cwd=HERE, env=env,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, startupinfo=si, close_fds=True, creationflags=0x08000000 | 0x00004000)
+        lowrights.put_in(self.job, self.p)
+
+    def run(self, silent=SILENT):
+        err = []
+        threading.Thread(target=lambda: err.extend(l.decode("utf-8", "replace").strip() for l in self.p.stderr), daemon=True).start()
+        heard = [time.time()]; over = threading.Event()
+        def look():
+            while not over.wait(5):
+                if time.time() - heard[0] > silent: self.error = "DLSS 5 got stuck on that one"; self.kill(); return
+        threading.Thread(target=look, daemon=True).start()
+        for line in self.p.stdout:
+            heard[0] = time.time()
+            try: m = json.loads(line)
+            except ValueError: continue
+            if "at" in m: self.at = float(m["at"])
+            if "error" in m: self.error = str(m["error"])[:120]
+            if m.get("done"): self.info = m
+        self.p.wait(); over.set(); self.f.close(); lowrights.end(self.job)
+        self.why = " / ".join(err[-3:])
+        if not self.info and not self.error: self.error = "DLSS 5 couldn't do that one"
+        return self.info
+
+    def kill(self):
+        try: self.p.kill()
+        except OSError: pass
+
+
+class Job:
+    def __init__(self, who, want):
+        self.photo = want.get("kind") == "photo"; end = "png" if self.photo else "mp4"
+        self.id = secrets.token_hex(16); self.who = who; self.size = want["size"]; self.settings = limits.settings(want.get("settings"))
+        self.dir = JOBS / self.id; self.dir.mkdir(parents=True); self.src, self.dst = self.dir / f"in.{end}", self.dir / f"out.{end}"
+        self.got = 0; self.state = "sending"; self.error = None; self.r = None; self.heard = time.time(); self.began = 0
+        self.pieces = -(-self.size // limits.PIECE)
+
+    kind = property(lambda j: "photo" if j.photo else "video")
+    long = property(lambda j: not j.photo and j.size > LONG)
+
+
+class Server:
+    def __init__(self):
+        self.jobs = {}; self.line = []; self.days = defaultdict(float); self.tasks = set(); self.places = at_once(card("total")); self.day = None; self.pieces = 0; self.wake = asyncio.Event()
+        self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
+        self.linked = False; self.ws = None; self.loop = asyncio.get_running_loop()
+
+    def switch(self, on):
+        """From the icon's menu (its own thread). Stays that way after a restart."""
+        try: self.off_file.unlink(missing_ok=True) if on else self.off_file.write_text("The DLSS 5 server stays off while this file exists.")
+        except OSError as e: show("couldn't save the switch:", e)
+        def go():
+            self.on = on; self.switched.set(); show("switched on" if on else "switched off")
+            if not on:
+                for j in list(self.jobs.values()): self.drop(j)
+                if self.ws: asyncio.ensure_future(self.ws.close())
+        self.loop.call_soon_threadsafe(go)
+
+    def state(self):
+        if not self.on: return "Off"
+        if not self.linked: return "Connecting"
+        n = len(self.working()); return f"Working on {n}" if n else "On"
+
+    def working(self): return [j for j in list(self.jobs.values()) if j.state == "working"]
+
+    def today(self):
+        d = time.strftime("%Y%m%d")
+        if d != self.day: self.day = d; self.days.clear(); self.pieces = 0
+
+    # ---- what headsets can ask ----
+    def answer(self, q, data):
+        """-> (status, note, bytes)"""
+        self.today(); self.pieces += 1
+        op = q.get("op")
+        if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES), b""
+        if op == "new": return self.new(q)
+        j = self.jobs.get(q.get("job"))
+        if j is None: return 404, dict(error="gone"), b""
+        j.heard = time.time()
+        if op == "put": return self.put(j, q["n"], data)
+        if op == "state": return 200, self.describe(j), b""
+        if op == "get": return self.get(j, q["n"])
+        if op == "drop": self.drop(j); return 200, dict(ok=True), b""
+        return 400, dict(error="Bad request"), b""
+
+    def new(self, q):
+        want = q.get("want"); who = q.get("who")
+        if not isinstance(want, dict) or not isinstance(want.get("size"), int) or isinstance(want.get("size"), bool) or want["size"] < 4096: return 400, dict(error="Bad request"), b""
+        kind = "photo" if want.get("kind") == "photo" else "video"
+        if want["size"] > (limits.MAX_PHOTO_BYTES if kind == "photo" else limits.MAX_BYTES): return 413, dict(error="That photo is too big" if kind == "photo" else f"That video is too big (up to {limits.MAX_SECONDS // 60} minutes)"), b""
+        if not self.on: return 503, dict(error="off"), b""
+        own = sorted((j for j in self.jobs.values() if j.who == who), key=lambda j: j.heard)
+        while len(own) >= EACH:
+            if time.time() - own[0].heard < 30: return 409, dict(error=f"{EACH} of yours are being worked on already"), b""
+            self.drop(own.pop(0))                                          # the headset forgot about that one
+        if self.days[who, kind] >= PER_DAY[kind]: return 429, dict(error=f"That's {PER_DAY[kind]} {kind}s today, try again tomorrow"), b""
+        if kind == "video" and self.days[who, "minutes"] >= MINUTES_PER_DAY: return 429, dict(error=f"That's {MINUTES_PER_DAY} minutes of video today, try again tomorrow"), b""
+        if sum(j.state != "done" for j in self.jobs.values()) >= QUEUE: return 429, dict(error="Too many people are waiting, try again in a few minutes"), b""
+        if self.pieces > PIECES_PER_DAY: return 429, dict(error="The server did enough for today, try again tomorrow"), b""
+        coming = sum(j.size - j.got * limits.PIECE + (0 if j.photo else j.settings["room"]) for j in self.jobs.values() if j.state in ("sending", "waiting", "working"))
+        if shutil.disk_usage(JOBS).free - coming < MIN_FREE: return 503, dict(error="The server is out of space"), b""
+        j = Job(who, want); self.jobs[j.id] = j; self.days[who, kind] += 1
+        return 200, dict(id=j.id, piece=limits.PIECE), b""
+
+    def put(self, j, n, data):
+        if j.state != "sending": return 409, dict(error="Bad request"), b""
+        if n < j.got: return 200, dict(ok=True), b""                       # sent twice because an answer got lost
+        if n != j.got or len(data) != min(limits.PIECE, j.size - n * limits.PIECE): return 409, dict(error="Bad request", next=j.got), b""
+        with open(j.src, "ab") as f:
+            if f.tell() != n * limits.PIECE: f.truncate(n * limits.PIECE)
+            f.write(data)
+        j.got += 1
+        if j.got == j.pieces:
+            j.state = "waiting"; j.since = time.time()
+            self.line.append(j)
+            self.loop.call_soon_threadsafe(self.wake.set)
+        return 200, dict(ok=True), b""
+
+    def describe(self, j):
+        d = dict(state=j.state)
+        if j.state == "waiting": d["ahead"] = max(0, len([x for x in self.line if x.photo >= j.photo and x.id != j.id and x.since < j.since]))
+        if j.state == "working": d["at"] = j.r.at if j.r else 0
+        if j.state == "done": d["size"] = j.dst.stat().st_size; d["piece"] = limits.PIECE
+        if j.error: d["error"] = j.error
+        return d
+
+    def get(self, j, n):
+        if j.state != "done": return 409, dict(error="Bad request"), b""
+        with open(j.dst, "rb") as f: f.seek(n * limits.PIECE); b = f.read(limits.PIECE)
+        return (200, {}, b) if b else (404, dict(error="gone"), b"")
+
+    def drop(self, j):
+        self.jobs.pop(j.id, None)
+        if j in self.line: self.line.remove(j)
+        if j.r and j.state == "working": j.r.kill()                        # its folder goes when the process has let go of it
+        else: shutil.rmtree(j.dir, ignore_errors=True)
+
+    # ---- work ----
+    def pick(self):
+        """Who goes next. Photos first (they take seconds), then whoever has the least going on right now, then whoever waited longest."""
+        now = self.working(); busy = Tally(j.who for j in now); videos = sum(not j.photo for j in now); longs = sum(j.long for j in now)
+        can = [j for j in list(self.line) if (len(now) - videos < 1 if j.photo else videos < self.places and not (j.long and longs >= max(1, self.places - 1)))]
+        return min(can, key=lambda j: (not j.photo, busy[j.who], j.since), default=None)
+
+    async def room(self, j):
+        """The first one always goes. More at the same time only if the graphics card has memory to spare, so a game on this PC isn't pushed out of it."""
+        now = self.working()
+        if not now: return True
+        soon = sum(NEED[x.kind] for x in now if time.time() - x.began < 6)      # these have only just started and don't have theirs yet
+        return await asyncio.to_thread(card) - soon >= NEED[j.kind] + SPARE
+
+    async def work(self):
+        while True:
+            self.wake.clear(); j = self.pick()
+            if j is None or not await self.room(j):
+                try: await asyncio.wait_for(self.wake.wait(), 3 if self.line else None)
+                except asyncio.TimeoutError: pass
+                continue
+            if j.id not in self.jobs or j not in self.line: continue             # cancelled just now
+            j.began = time.time(); j.state = "working"; self.line.remove(j)
+            t = asyncio.create_task(self.one(j)); self.tasks.add(t); t.add_done_callback(self.tasks.discard)
+
+    async def one(self, j):
+        try:
+            j.r = await asyncio.to_thread(Render, j.src, j.dst, j.settings)
+            if j.id not in self.jobs: j.r.kill()
+            info = await asyncio.to_thread(j.r.run)
+            if j.id not in self.jobs: show("one was cancelled"); return
+            j.src.unlink(missing_ok=True); j.heard = max(j.heard, time.time() - 60)
+            if info:
+                j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"]); self.days[j.who, "minutes"] += info["seconds"] / 60
+                show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
+                     f"{'lossless' if info['lossless'] else 'compressed'}, took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far")
+            else: j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)
+        except Exception as e:
+            j.state = "failed"; j.error = "DLSS 5 couldn't do that one"; show("one failed:", repr(e))
+        finally:
+            if j.id not in self.jobs: shutil.rmtree(j.dir, ignore_errors=True)
+            self.wake.set()
+
+    async def tidy(self):
+        while True:
+            now = time.time()
+            for j in list(self.jobs.values()):
+                if now - j.heard > GONE[j.state]: self.drop(j)
+            await asyncio.sleep(5)
+
+    async def talk(self):
+        import websockets
+        key = KEY_FILE.read_text().strip(); wait = 2; was = None
+        while True:
+            self.switched.clear()
+            if not self.on: await self.switched.wait(); wait = 2; continue
+            try:
+                async with websockets.connect(URL, additional_headers={"Authorization": "Bearer " + key}, max_size=8_000_000, ping_interval=20, ping_timeout=30, compression=None) as ws:
+                    show(f"connected, the DLSS 5 server is on, up to {self.places} videos at once"); wait = 2; was = "on"; self.ws = ws; self.linked = True; sends = set()
+                    # Answers are made one at a time, sending them isn't: a slow download doesn't hold up everybody else.
+                    async for m in ws:
+                        n = struct.unpack_from("<I", m)[0]; q = json.loads(m[4:4 + n])
+                        try: status, note, data = await asyncio.to_thread(self.answer, q, m[4 + n:])
+                        except Exception as e: show("problem:", repr(e)); status, note, data = 500, dict(error="Server problem"), b""
+                        head = json.dumps(dict(id=q["id"], status=status, say=note)).encode()
+                        t = asyncio.create_task(self.send(ws, struct.pack("<I", len(head)) + head + data)); sends.add(t); t.add_done_callback(sends.discard)
+                why = "connection closed"
+                if ws.close_code == 4001: show("another DLSS 5 server took over, so this one stopped"); return
+            except websockets.exceptions.ConnectionClosed as e:
+                if e.rcvd and e.rcvd.code == 4001: show("another DLSS 5 server took over, so this one stopped"); return
+                why = "connection lost"
+            except websockets.exceptions.InvalidStatus as e: why = f"the relay said no ({e.response.status_code})"
+            except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e: why = type(e).__name__
+            finally: self.linked = False; self.ws = None
+            if not self.on: continue
+            if was != why: show(f"not connected: {why}. Trying again by itself"); was = why
+            try: await asyncio.wait_for(self.switched.wait(), wait)
+            except asyncio.TimeoutError: pass
+            wait = min(30, wait * 2)
+
+    async def send(self, ws, b):
+        try: await ws.send(b)
+        except Exception: pass        # the connection went, the headset asks again
+
+    async def main(self):
+        if JOBS.exists(): shutil.rmtree(JOBS, ignore_errors=True)          # nothing survives a restart
+        JOBS.mkdir(parents=True, exist_ok=True)
+        side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.watch())]
+        try: await self.talk()
+        finally:
+            for t in side: t.cancel()
+            for j in list(self.jobs.values()):
+                if j.r: j.r.kill()
+            await asyncio.sleep(0.3); shutil.rmtree(JOBS, ignore_errors=True)
+
+    async def watch(self):
+        """The icon next to the clock, and keeping the PC from falling asleep by itself while the server is on (the screen still may)."""
+        icon = tray(self); was = None; awake = None
+        while True:
+            if awake != self.on: awake = self.on; ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if awake else 0x80000000)
+            now = f"DLSS 5 server: {self.state()}\n{self.count.text()}"
+            if icon and now != was: was = now; icon.title = now; icon.icon = icon.pictures[self.on]; icon.update_menu()
+            await asyncio.sleep(2)
+
+
+def tray(server):
+    try: import pystray; from PIL import Image, ImageDraw
+    except ImportError: return None
+    def picture(color):
+        i = Image.new("RGBA", (64, 64)); d = ImageDraw.Draw(i); d.rounded_rectangle((2, 2, 61, 61), 14, fill=color); d.text((32, 33), "5", fill="white", anchor="mm", font_size=50, stroke_width=2, stroke_fill="white"); return i
+    item = pystray.MenuItem
+    icon = pystray.Icon("questshade-dlss5", picture((90, 170, 30, 255)), "DLSS 5 server", pystray.Menu(
+        item(lambda i: f"{server.state()}. {server.count.text()}", None, enabled=False),
+        item("Server on", lambda i, m: server.switch(not server.on), checked=lambda i: server.on, default=True),
+        item("Show the log", lambda i, m: os.startfile(HOME / "server.log"))))
+    icon.pictures = {True: picture((90, 170, 30, 255)), False: picture((110, 110, 110, 255))}
+    icon.run_detached(); return icon
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 4 and sys.argv[1] == "--file":
+        t = time.time(); r = Render(sys.argv[2], sys.argv[3], limits.settings(json.loads(sys.argv[4]) if len(sys.argv) > 4 else {}))
+        info = r.run(); print(json.dumps(info) if info else f"failed: {r.error} | {r.why}", f"total {time.time() - t:.1f} s"); sys.exit(0 if info else 1)
+    HOME.mkdir(parents=True, exist_ok=True); LOG.setLevel(logging.INFO); LOG.propagate = False
+    for h in [logging.handlers.RotatingFileHandler(HOME / "server.log", maxBytes=1_000_000, backupCount=2, encoding="utf8")] + ([logging.StreamHandler(sys.stdout)] if sys.stdout else []):
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S")); LOG.addHandler(h)
+    logging.getLogger("websockets").setLevel(logging.CRITICAL)
+    k = ctypes.WinDLL("kernel32", use_last_error=True); one = k.CreateMutexW(None, False, "Local\\QuestShadeDlss5Server")
+    if ctypes.get_last_error() == 183: show("already running"); sys.exit(0)
+    k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]; k.SetPriorityClass(-1, 0x4000)
+    async def go(): await Server().main()
+    try: asyncio.run(go())
+    except KeyboardInterrupt: pass
+    except Exception as e: show("stopped:", repr(e)); raise

@@ -4,9 +4,9 @@ using MelonLoader;
 using UnityEngine;
 
 #if QS_SHADOW_DEBUG
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.29-debug", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.30-debug", "QuestShade")]
 #else
-[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.29", "QuestShade")]
+[assembly: MelonInfo(typeof(QuestShade.Mod), "QuestShade", "2.0.30", "QuestShade")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 [assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
@@ -47,6 +47,7 @@ namespace QuestShade
                 if (_cfg._lightMigrated) { _cfg._lightMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Camera light: off (new default, switch it on in Camera > Camera settings)"); }
                 if (_cfg._audioMigrated) { _cfg._audioMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Game audio + mic in recordings: on (new default)"); }
                 Sharing.Init(_cfg);
+                Dlss5.Init(_cfg);
                 PhotoSaver.ResolveFolder(_cfg.SaveFolder);
                 _cam.SetMode(_cfg.DefaultMode);
                 _cam.Fx = _fx;
@@ -93,8 +94,14 @@ namespace QuestShade
             GameVersion.Set(v, _cfg.GameVersionMode);
             Log.Msg($"Game: BONELAB {GameVersion.Text}, {(GameVersion.Hotfix ? "hotfix build (careful start)" : "build from before the hotfix")}");
             if (!GameVersion.Hotfix) return true;
-            StartGuard.Begin(Config.Root);
-            if (StartGuard.Last != null) { Log.Warning($"The last launch ended before the game was up, at: {StartGuard.Last}. {StartGuard.Verdict}"); CrashReport.LogLast(); }
+            string exits = StartGuard.Unfinished(Config.Root) ? CrashReport.Exits() : null;
+            StartGuard.Begin(Config.Root, Info.Version, CrashReport.ClosedByHand(exits));
+            if (StartGuard.Last != null)
+            {
+                if (CrashReport.ClosedByHand(exits)) Log.Msg("The last launch was closed before the game was up, at: " + StartGuard.Last + ". Android says it was closed, not a crash.");
+                else Log.Warning($"The last launch ended before the game was up, at: {StartGuard.Last}. {StartGuard.Verdict}");
+                Log.Msg("Last launches, says Android:\n" + exits);
+            }
             if (!StartGuard.SitOut) return true;
             Log.Warning("QuestShade is OFF for this launch because the last two ended while it was on. Please start the game once more after this and send that log: it says if the game crashes without QuestShade too.");
             return false;
@@ -134,11 +141,20 @@ namespace QuestShade
             try { Frame(); } finally { StartGuard.In('-'); }
         }
 
+        // The player's own camera, not the one of the loading room at the very start.
+        private IntPtr _levelCam; private bool _inLevel;
+        private bool InLevel(Camera c)
+        {
+            if (c == null) return false;
+            if (c.Pointer != _levelCam) { _levelCam = c.Pointer; _inLevel = c.name != "Main Camera"; }
+            return _inLevel;
+        }
+
         private void Frame()
         {
             float now = Time.unscaledTime;
             _sw.Restart();
-            if (StartGuard.On) { if (_fx.BoundCamera == null) StartGuard.Step(StartGuard.Waiting); StartGuard.Tick(_fx.BoundCamera != null, now); }
+            if (StartGuard.On) { if (_fx.BoundCamera == null) StartGuard.Step(StartGuard.Waiting); StartGuard.Tick(_fx.BoundCamera != null, InLevel(_fx.BoundCamera), now); }
             try
             {
                 if (_cfg.PollChanges(now)) { _fx.MarkDirty(); _cam.Refresh(_cfg, _fx.BoundCamera); RefreshPresetMenu(); }
@@ -148,6 +164,7 @@ namespace QuestShade
                     _leveledFor = _cfg.PresetName;
                     if (!first) { _fx.ResetCalibration(); _fx.MarkDirty(); _calibTries = 0; _nextCalibAt = now + 0.5f; }
                 }
+                StartGuard.In('e');
                 if (now >= _nextCamCheck)
                 {
                     _nextCamCheck = now + 1f;
@@ -162,8 +179,10 @@ namespace QuestShade
                 Flashlights.Scale = ownLight ? 0.25f : 1f;
                 Flashlights.Tick(_cfg.FlashlightBoost, _cfg.FlashlightBeams);
                 { long t0 = Prof.Now; Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
-                { long t0 = Prof.Now; try { var hc = _fx.BoundCamera; if (hc != null) NullGlow.Tick(_cfg, hc.transform.position, BetaOn); } catch { } Prof.Add("nullbody glow", t0); }
+                StartGuard.In('n');
+                if (StartGuard.Calm) { long t0 = Prof.Now; try { var hc = _fx.BoundCamera; if (hc != null) NullGlow.Tick(_cfg, hc.transform.position, BetaOn); } catch { } Prof.Add("nullbody glow", t0); }
                 BetaOn = Beta;
+                StartGuard.In('v');
                 { long t0 = Prof.Now; V2Tick(); Prof.Add("2.0 effects", t0); }
                 { long t0 = Prof.Now; TickChat(); Prof.Add("wrist chat", t0); }
                 SlowMo.Tick(Time.unscaledDeltaTime);
@@ -177,10 +196,12 @@ namespace QuestShade
                 if (_boneLib) { long t0 = Prof.Now; TickHurt(); Prof.Add("hurt", t0); }
                 _fx.TickHeadsetFocus(Time.unscaledDeltaTime);
 
+                StartGuard.In('i');
                 _ctl.Update(_cfg, now);
                 { long t0 = Prof.Now; HandleInput(); Prof.Add("input", t0); }
                 _ctl.EndFrame();
 
+                StartGuard.In('m');
                 TimerTick(now);
                 FocusGuard(now);
                 Updater.Tick();
@@ -191,7 +212,7 @@ namespace QuestShade
                     try { EyeAdaptation.Hold = BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { EyeAdaptation.Hold = false; }
                     if (EyeAdaptation.Hold && !was && _cfg.EyeAdapt) Log.Msg($"Eye adaptation paused while menu '{BoneMenuUi.LastMenu}' is open");
                 }
-                Sharing.Tick(); StreamSetup.Tick();
+                Sharing.Tick(); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (_boneLib) DlssMenu.Tick();
                 if (Updater.Notice != null && _noticeAt < 0f) { Notify(Updater.Notice, 6f); Updater.Notice = null; }
                 if (!_justUpdatedChecked && now > 12f) { _justUpdatedChecked = true; ShowJustUpdated(); }
                 if (_noticeAt > 0f && now > _noticeAt && _startNotice != null) { Notify(_startNotice, 6f); _startNotice = null; _noticeAt = -1f; }
@@ -249,10 +270,14 @@ namespace QuestShade
                 // A level starting to load takes the headset camera away for a moment, and the in-game camera closes when
                 // that happens, which used to end the livestream. Hold the stream first; it comes back once the level is up.
                 if (head == null && _cam.Streaming) { ParkStreamForLevel(); if (_parked != null) Log.Msg("Stream: headset camera gone (level loading), holding the stream"); }
+                StartGuard.In('c');
                 { long t0 = Prof.Now; _cam.LateTick(_cfg, head, Time.unscaledDeltaTime, _ctl.GripL, _ctl.GripR); Prof.Add("camera", t0); }
                 { long t0 = Prof.Now; StreamTick(); ResumeRecordingTick(head); Prof.Add("stream", t0); }
+                StartGuard.In('t');
                 { long t0 = Prof.Now; TimelineTick(); Prof.Add("timeline+menus", t0); }
+                StartGuard.In('l');
                 { long t0 = Prof.Now; LoadingCard.Tick(_cfg, _fx.BoundCamera, _cam.Open ? _cam.LensCamera : null, _cam.Streaming, _cam.LensHiddenLayer, _cam.LensOnlyLayer); Prof.Add("loading screen", t0); }
+                StartGuard.In('p');
                 if (!_cam.Open)
                 {
                     _cam.PrewarmTick(_cfg, head);
@@ -260,6 +285,7 @@ namespace QuestShade
                     if (_fx.CalibrationWanted && !_cam.Prewarming && now > _nextCalibAt && _calibTries < 8)
                     { _calibTries++; _nextCalibAt = now + 5f; _cam.SchedulePrewarm(0f); }
                 }
+                StartGuard.In('s');
                 Shadows.CameraOpen = _cam.Open;
                 Shadows.Lens = _cam.Open ? _cam.LensCamera : null;
                 Shadows.CameraProp = _cam.PropRoot;
@@ -276,8 +302,11 @@ namespace QuestShade
             catch (Exception e) { try { if (_cam.Streaming) ParkStreamForLevel(); } catch { } _cam.Close(); Guard(e); }
             _ownMs += _sw.Elapsed.TotalMilliseconds;
             if (_ownMs > _ownMax) _ownMax = _ownMs;
+            StartGuard.In('d');
             SpikeWatch();
-            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime); Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
+            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime);
+            if (StartGuard.On) { Prof.EndFrame(); _ownMs = 0; return; } // the headset's own numbers and the look around for broken materials can wait until the start is over
+            Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
             Timing.Tick();
             { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
             Prof.EndFrame();
@@ -923,7 +952,7 @@ namespace QuestShade
             // "Play + record": stop the recording when the move ends.
             if (_timelineRec && !_cam.AnyPlayback) { _timelineRec = false; if (_cam.Recording && !Streaming) ToggleRecording(); }
             // Keep the beta menu's highlights (active slow-mo / camera style, record button) in step, also after gestures.
-            if (BetaOn && _boneLib && Time.unscaledTime >= _betaMarkAt)
+            if (BetaOn && _boneLib && StartGuard.Calm && Time.unscaledTime >= _betaMarkAt)
             {
                 _betaMarkAt = Time.unscaledTime + 0.25f;
                 try { BoneMenuUi.MarkBeta(SlowMo.Level, _cam.Mode, _cam.MoveRecording, _cam.MoveRecordedSoFar, LiveFov); } catch { }
