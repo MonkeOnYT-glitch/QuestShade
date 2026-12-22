@@ -60,7 +60,7 @@ namespace QuestShade
             // The picture is always rendered landscape; a vertical stream's encoder gets it turned upright (e.g. 1080x1920).
             bool portrait = stream && cfg.StreamVertical;
             int encW = portrait ? cfg.StreamHeight : w, encH = portrait ? cfg.StreamWidth : h;
-            _recRT = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            _recRT = new RenderTexture(w, h, Fx != null && Fx.CanPost ? 0 : 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
             { name = "QuestShade_Record", antiAliasing = 1, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
             _recRT.Create();
             _rec.Rotation = _vertical ? 270 : 0;

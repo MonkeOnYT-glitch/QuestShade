@@ -135,11 +135,12 @@ namespace QuestShade
             catch (Exception e) { Mod.Log.Warning("Second grade pass failed: " + e.Message); return false; }
         }
 
-        public void ProcessHQ(RenderTexture raw, RenderTexture dst, bool extras = true, bool light = false, bool motionBlur = false)
+        // quick: videos. Blurred parts are worked out at half the size, which costs a fraction and looks the same. Photos take their time.
+        public void ProcessHQ(RenderTexture raw, RenderTexture dst, bool extras = true, bool light = false, bool motionBlur = false, bool quick = false)
         {
             if (raw == null || dst == null || _post == null) return;
             int w = raw.width, h = raw.height;
-            RenderTexture src = raw, dof = null, dof2 = null, flare = null, flare2 = null, god = null;
+            RenderTexture src = raw, glow = null, dof = null, dof2 = null, flare = null, flare2 = null, god = null;
             int levels = 0;
             try
             {
@@ -156,7 +157,20 @@ namespace QuestShade
                 _post.SetVector(ID.Flare, lens ? _flareVec : Vector4.zero);
                 _post.SetVector(ID.Dirt, lens ? new Vector4(_dirtAmt, 0, 0, 0) : Vector4.zero);
                 if (lens && _dirtAmt > 0f) _post.SetTexture(ID.DirtTex, DirtTexture());
-                if (extras && _dofStrength > 0f)
+                _post.SetFloat(DofMixId, 0f);
+                if (extras && _dofStrength > 0f && (quick || light) && _post.passCount > 16)
+                {
+                    float wide = _dofMaxBlur * h / 1080f * MotionScale; int hw = Math.Max(1, w / 2), hh = Math.Max(1, h / 2);
+                    _post.SetVector(ID.DofPx, new Vector4(wide, _dofBokeh, light ? 12 : 22, 0));
+                    dof = RenderTexture.GetTemporary(hw, hh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); dof.DiscardContents();
+                    Graphics.Blit(raw, dof, _post, 16);
+                    _post.SetVector(ID.DofPx, new Vector4(wide * 0.5f, _dofBokeh, 0, 0));
+                    dof2 = RenderTexture.GetTemporary(hw, hh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); dof2.DiscardContents();
+                    Graphics.Blit(dof, dof2, _post, 5);
+                    _post.SetTexture(DofTexId, dof2); _post.SetFloat(DofMixId, wide);
+                    glow = dof2;
+                }
+                else if (extras && _dofStrength > 0f)
                 {
                     _post.SetVector(ID.DofPx, new Vector4(_dofMaxBlur * h / 1080f * MotionScale, _dofBokeh, light ? 20 : 0, 0));
                     dof = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
@@ -173,7 +187,7 @@ namespace QuestShade
                     int bw = Math.Max(1, w / 2), bh = Math.Max(1, h / 2);
                     for (; levels < _down.Length && Math.Min(bw, bh) >= 8; levels++, bw /= 2, bh /= 2)
                         _down[levels] = RenderTexture.GetTemporary(bw, bh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
-                    Graphics.Blit(src, _down[0], _post, 1);
+                    Graphics.Blit(glow != null ? glow : src, _down[0], _post, 1);
                     for (int i = 1; i < levels; i++) Graphics.Blit(_down[i - 1], _down[i], _post, 2);
                     var low = _down[levels - 1];
                     for (int i = levels - 2; i >= 0; i--)
@@ -338,6 +352,7 @@ namespace QuestShade
             return intensity * Mathf.Clamp(Mathf.Sqrt(target / intensity), 0.6f, 1.4f);
         }
 
+        private static readonly int DofTexId = Shader.PropertyToID("_QS_DofTex"), DofMixId = Shader.PropertyToID("_QS_DofMix");
         public float MotionScale = 1f;
 
         public void SetCaptureFocus(float metres)
@@ -469,7 +484,7 @@ namespace QuestShade
 
         // The final pass comes in a few sizes (see the shader). The whole thing is far too heavy to run when nothing needs it: Quest GPUs
         // slow down for code that is only there, not just for code that runs. So each camera gets the smallest one that does the job.
-        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM", "QS_LITE_SOFT", "QS_LITE_SKY" };
+        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM", "QS_LITE_SOFT", "QS_LITE_SKY", "QS_LITE_CLOUD", "QS_LITE_SOFTC" };
         private readonly System.Collections.Generic.Dictionary<IntPtr, int> _variant = new System.Collections.Generic.Dictionary<IntPtr, int>();
         private int _headVariant = -1;
         private bool SetVariant(Material m, int v)
@@ -486,8 +501,8 @@ namespace QuestShade
             bool shadow = ShadowMap.Drawing;
             var live = m.GetVector(ID.Live);
             bool full = WorldFx.Heavy || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
-            int v = full ? 0 : shadow && ShadowMap.SoftOn ? 4 : WorldFx.Active ? 5 : live.x > 0f ? 3 : shadow ? 2 : 1;
-            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 4 ? "colours + soft shadows" : v == 5 ? "colours + shadows + bloom + clouds" : "colours + shadows + bloom")); }
+            bool glow = live.x > 0f; int v = full ? 0 : shadow && ShadowMap.SoftOn ? (glow ? 4 : 7) : WorldFx.Active ? (glow ? 5 : 6) : glow ? 3 : shadow ? 2 : 1;
+            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 4 ? "colours + soft shadows" : v == 5 ? "colours + shadows + bloom + clouds" : v == 6 ? "colours + shadows + clouds" : v == 7 ? "colours + soft shadows + clouds" : "colours + shadows + bloom")); }
         }
 
         public static Action<bool> LensHide;

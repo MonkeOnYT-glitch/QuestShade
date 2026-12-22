@@ -143,6 +143,8 @@ Shader "Hidden/QuestShade/Post"
             #pragma vertex Vert
             #pragma fragment Frag
             float4 _QS_SS;
+            TEXTURE2D(_QS_DofTex); SAMPLER(sampler_QS_DofTex); // videos: the blurred picture (pass 16), half as big
+            float _QS_DofMix; // how many pixels wide the blur gets at most, 0 = not used
             // Photos and videos: smooths stair-steps along edges and brings fine detail back out. _QS_SS.w = on, _QS_SS.yz = one pixel.
             half Lum(half3 c) { half l = dot(Safe(c), half3(0.3, 0.6, 0.1)); return sqrt(l / (1 + l)); }
             half3 Tap(float2 uv) { return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb; }
@@ -168,6 +170,19 @@ Shader "Hidden/QuestShade/Post"
                 return l2 < lo || l2 > hi ? r1 : r2;
             }
 
+            half3 Blurred(half3 c, half coc, float2 uv)
+            {
+                half far = smoothstep(0.6, 2.4, saturate(coc) * _QS_DofMix);
+                UNITY_BRANCH if (far > 0) c = lerp(c, SAMPLE_TEXTURE2D_LOD(_QS_DofTex, sampler_QS_DofTex, uv, 0).rgb, far);
+                return c;
+            }
+            // The pixels around it, for sharpening: without edge smoothing and glow, or a video did all of that five times for every pixel.
+            half3 FetchNear(float2 uv)
+            {
+                half4 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0); c.rgb = Safe(c.rgb);
+                UNITY_BRANCH if (_QS_DofMix > 0) c.rgb = Blurred(c.rgb, c.a, uv);
+                return c.rgb;
+            }
             half3 FetchPost(float2 uv)
             {
                 half3 c;
@@ -182,6 +197,7 @@ Shader "Hidden/QuestShade/Post"
                 }
                 else c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb;
                 c = Safe(c);
+                UNITY_BRANCH if (_QS_DofMix > 0) c = Blurred(c, SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).a, uv);
                 UNITY_BRANCH if (_QS_God.x > 0)
                     c += SAMPLE_TEXTURE2D_LOD(_QS_GodTex, sampler_QS_GodTex, uv, 0).rgb * _QS_God.x;
                 UNITY_BRANCH if (_QS_Bloom.x > 0 || _QS_Flare.x > 0)
@@ -200,7 +216,9 @@ Shader "Hidden/QuestShade/Post"
                 }
                 return c;
             }
-            #define QS_FETCH(uv) FetchPost(uv)
+            #define QS_FETCH(uv) FetchNear(uv)
+            #define QS_FETCH_WHOLE(uv) FetchPost(uv)
+            #define QS_FETCH_MAIN_FROM(c, uv) FetchPost(uv)
             #include "QSEffects.hlsl"
             half4 Frag(V i) : SV_Target { return half4(QSStack(i.uv, i.pos.xy), 1); }
             ENDHLSL
@@ -419,6 +437,86 @@ Shader "Hidden/QuestShade/Post"
                     left *= 1 - a;
                 }
                 return half4(acc / 1.05, left, 0, 1);
+            }
+            ENDHLSL
+        }
+        // 14: a shadow map boiled down: the nearest (r) and furthest (g) thing in every square of it...
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 _QS_TileP; // xy: squares, z: pixels of the map in one (each way), w: 1 = two maps side by side, the left one closer up
+            float4 Frag(V i) : SV_Target
+            {
+                float2 b = floor(i.pos.xy) / _QS_TileP.xy, t = 1 / (_QS_TileP.xy * _QS_TileP.z);
+                int n = (int)(_QS_TileP.z + 0.5); float lo = 1000, hi = -1000;
+                UNITY_LOOP for (int y = 0; y < n; y++)
+                    UNITY_LOOP for (int x = 0; x < n; x++)
+                    {
+                        float d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, b + (float2(x, y) + 0.5) * t, 0).r;
+                        lo = min(lo, d); hi = max(hi, d);
+                    }
+                return float4(lo, hi, 0, 1);
+            }
+            ENDHLSL
+        }
+        // 15: ...and around it, as far as a shadow's edge is ever read from there (two squares in the close-up map, one elsewhere).
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 _QS_TileP;
+            float4 Frag(V i) : SV_Target
+            {
+                float2 at = floor(i.pos.xy); bool two = _QS_TileP.w > 0.5, left = two && at.x < _QS_TileP.x * 0.5;
+                float x0 = two && !left ? _QS_TileP.x * 0.5 : 0, x1 = left ? _QS_TileP.x * 0.5 - 1 : _QS_TileP.x - 1;
+                int r = left ? 2 : 1; float lo = 1000, hi = -1000;
+                UNITY_LOOP for (int y = -r; y <= r; y++)
+                    UNITY_LOOP for (int x = -r; x <= r; x++)
+                    {
+                        float2 p = float2(clamp(at.x + x, x0, x1), clamp(at.y + y, 0, _QS_TileP.y - 1));
+                        float2 d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (p + 0.5) / _QS_TileP.xy, 0).rg;
+                        lo = min(lo, d.x); hi = max(hi, d.y);
+                    }
+                return float4(lo, hi, 0, 1);
+            }
+            ENDHLSL
+        }
+        // 16: depth of field for videos and the camera's screen, at half the size: something blurred has no fine detail to lose. Only what is
+        // blurred comes from here, the last pass takes everything sharp from the full picture.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            half4 Frag(V i) : SV_Target
+            {
+                // The four pixels under this one. Next to an edge the blurred ones count, so nothing sharp leaks into the blur.
+                float2 t = _MainTex_TexelSize.xy; half3 acc = 0; half wsum = 0, coc = 0;
+                UNITY_UNROLL for (int q = 0; q < 4; q++)
+                {
+                    half4 s = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv + (float2(q & 1, q >> 1) - 0.5) * t, 0);
+                    half a = saturate(s.a), w = a + 0.004; acc += Safe(s.rgb) * w; wsum += w; coc = max(coc, a);
+                }
+                acc /= wsum;
+                float R = coc * _QS_DofPx.x;
+                UNITY_BRANCH if (R < 0.5) return half4(acc, coc);
+                wsum = 1; int N = (int)_QS_DofPx.z;
+                float rot = frac(52.9829189 * frac(dot(floor(i.pos.xy), float2(0.06711056, 0.00583715)))) * 6.2831853;
+                float2 dir; sincos(rot, dir.y, dir.x);
+                UNITY_LOOP for (int k = 0; k < N; k++)
+                {
+                    float r = sqrt((k + 0.5) / N) * R;
+                    half4 s = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv + dir * r * t, 0);
+                    dir = float2(dir.x * -0.73736888 - dir.y * 0.67549029, dir.x * 0.67549029 + dir.y * -0.73736888); // on by the golden angle
+                    s.rgb = Safe(s.rgb); s.a = saturate(s.a);
+                    half w = saturate(s.a * _QS_DofPx.x - r + 1.0), hl = max(s.r, max(s.g, s.b));
+                    w *= 1.0 + min(_QS_DofPx.y * 2.0 * hl * hl * hl, 3.0) * s.a;
+                    acc += s.rgb * w; wsum += w;
+                }
+                return half4(acc / wsum, coc);
             }
             ENDHLSL
         }

@@ -25,6 +25,7 @@ namespace QuestShade
         private static float _findAt = -1f, _drawnAt = -99f, _roofAt, _clip = 1e6f, _drawnClip;
         private static Vector3 _at, _dir;
         private static bool _ready, _dirty, _logged, _failed;
+        private static readonly ShadowTiles _tile = new ShadowTiles("_QS_SWTile");
         private static RenderTexture _rt;
         private static Material _mat;
         private static CommandBuffer _cb;
@@ -298,8 +299,10 @@ namespace QuestShade
                     else if (it.Cut != null && it.Cut[s] != null && it.C.y + it.E.y < clip) _cb.DrawRenderer(it.R, it.Cut[s], s, 0);
                 drawn++;
             }
+            _tile.Record(_cb, _rt, 128, 128);
             yield return null;
             Graphics.ExecuteCommandBuffer(_cb);
+            _tile.Use();
             Shader.SetGlobalMatrix(MId, Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f)) * proj * view);
             Shader.SetGlobalVector(DirId, new Vector4(dir.x, dir.y, dir.z, 1f / Res));
             Shader.SetGlobalVector(ParamsId, new Vector4(texel, 0f, 0f, 0f));

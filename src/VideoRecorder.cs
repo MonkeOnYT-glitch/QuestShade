@@ -129,7 +129,7 @@ namespace QuestShade
 
                 Diag($"{(stream ? "stream" : "start")} {Width}x{Height}@{fps} {bitrate / 1000} kbps on {Device.Name}", true);
                 Mod.Log.Msg(stream ? "Stream: creating encoder" : "Recording: creating encoder");
-                _fps = fps; _lastPts = -1; _vCfg = _aCfg = false;
+                _fps = fps; _lastPts = -1; _clock = double.NaN; _vCfg = _aCfg = false;
                 _codec = CreateVideoEncoder(fps, bitrate, stream);
                 if (_codec == IntPtr.Zero) throw new Exception(stream ? "no H.264 encoder" : "no video encoder (HEVC / H.264)");
 
@@ -265,7 +265,10 @@ namespace QuestShade
             finally { Ndk.AMediaFormat_delete(fmt); }
         }
 
-        public void SubmitFrame(RenderTexture src)
+        // shotAt: when the frame's picture was taken (Time.unscaledTime). Every frame keeps its own time: rounded to thirtieths of a second,
+        // like it was, half of them came too early or too late, and everything that moved stuttered.
+        private double _clock = double.NaN;
+        public void SubmitFrame(RenderTexture src, float shotAt)
         {
             if (!Recording || src == null) return;
             if (_pending.Count >= 4) { Interlocked.Increment(ref _dropped); return; }
@@ -273,8 +276,15 @@ namespace QuestShade
             Graphics.Blit(src, _yuv, _yuvMat);
             var req = AsyncGPUReadback.Request(_yuv, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
             long frameUs = 1_000_000L / Math.Max(1, _fps);
-            long pts = (long)Math.Round((Time.realtimeSinceStartup - _t0) * 1_000_000.0 / frameUs) * frameUs;
-            if (pts <= _lastPts) pts = _lastPts + frameUs;
+            long pts;
+            if (Stream != null) { pts = (long)Math.Round((Time.realtimeSinceStartup - _t0) * 1_000_000.0 / frameUs) * frameUs; if (pts <= _lastPts) pts = _lastPts + frameUs; }
+            else
+            {
+                double off = (double)Time.realtimeSinceStartup - Time.unscaledTime;
+                if (double.IsNaN(_clock) || Math.Abs(off - _clock) > 0.5) _clock = off;
+                pts = Math.Max(0L, (long)((shotAt + _clock - _t0) * 1_000_000.0));
+                if (pts < _lastPts + 5000) pts = _lastPts + 5000;
+            }
             _lastPts = pts;
             _pending.Enqueue((req, pts));
         }

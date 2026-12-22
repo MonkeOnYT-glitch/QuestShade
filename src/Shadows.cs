@@ -367,17 +367,28 @@ namespace QuestShade
         }
 
         // Only what can throw a shadow into this square of the sun's map. The list is kept for a quarter of a second, so with some room to move.
-        private static bool _pick, _pickNear; private static Vector3 _pickAt, _pickDir; private static float _pickR;
-        public static void DrawCasts(CommandBuffer cb, bool near, Vector3 at, Vector3 dir, float range)
+        // Looked at once for both halves: every question asked of a game object costs time.
+        private static readonly List<Caster> _pickNear = new List<Caster>(), _pickFar = new List<Caster>();
+        public static void PickCasts(Vector3 at, Vector3 dir, float range)
         {
-            _pick = true; _pickNear = near; _pickAt = at; _pickDir = dir; _pickR = range;
-            try { DrawCasts(cb); } finally { _pick = false; }
+            _pickNear.Clear(); _pickFar.Clear();
+            Pick(_bodyCasts, true, at, dir, range); Pick(_heldCasts, false, at, dir, range);
+            foreach (var g in _groups) Pick(g.Casts, false, at, dir, range);
         }
-        private static bool Wanted(Renderer r)
+        private static void Pick(List<Caster> list, bool hiddenToo, Vector3 at, Vector3 dir, float range)
         {
-            var b = r.bounds; Vector3 v = b.center - _pickAt; float size = b.extents.magnitude;
-            float off = (v - _pickDir * Vector3.Dot(v, _pickDir)).magnitude;
-            return _pickNear ? off - size < _pickR * 1.42f + 0.6f : off + size > _pickR * 0.96f - 0.6f;
+            foreach (var c in list)
+            {
+                if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy) continue;
+                var b = c.R.bounds; Vector3 v = b.center - at; float size = b.extents.magnitude, off = (v - dir * Vector3.Dot(v, dir)).magnitude;
+                if (off - size < range * 1.42f + 0.6f) _pickNear.Add(c);
+                if (off + size > range * 0.96f - 0.6f) _pickFar.Add(c);
+            }
+        }
+        public static void DrawPicked(CommandBuffer cb, bool near)
+        {
+            foreach (var c in near ? _pickNear : _pickFar)
+                for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, 0);
         }
 
         public static void DrawCasts(CommandBuffer cb, Transform skip = null)
@@ -390,7 +401,7 @@ namespace QuestShade
         {
             foreach (var c in list)
             {
-                if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy || (_pick && !Wanted(c.R))) continue;
+                if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy) continue;
                 for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, 0);
             }
         }

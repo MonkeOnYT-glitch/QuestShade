@@ -24,6 +24,7 @@ RUN = os.environ.get("DLSS5_RUN", r"C:\QSBuild\dlss5\run")
 FLOW_W = 640
 CAN_GROW = os.path.exists(os.path.join(RUN, "sr", "nvngx_dlss.dll"))
 THREADS = 4        # motion is worked out on this many cores at once, the rest of the PC stays free (and there can be three of these running)
+TOP = 160_000_000      # level 5.1 doesn't allow more, and the encoder refuses to start with it
 CUT = 0.24        # this much change between two frames = a new scene, so the old one must not bleed into it
 
 
@@ -222,7 +223,7 @@ def encoder(out, w, h, rate, secs, s):
     if lossless: x.options = {"preset": "p4", "tune": "lossless", "tier": "high", "level": "5.1", "bf": "0"}
     else:
         x.bit_rate = int(min(fits, 150e6, max(30e6, dots * 1.8)) if s["lossless"] else min(fits, 60e6, max(16e6, dots * 0.7)))
-        x.options = {"preset": "p5", "rc": "vbr", "tier": "high", "level": "5.1", "bf": "0", "maxrate": str(int(x.bit_rate * (1.5 if secs < 120 else 1.2))), "bufsize": str(x.bit_rate * 2)}
+        x.options = {"preset": "p5", "rc": "vbr", "tier": "high", "level": "5.1", "bf": "0", "maxrate": str(min(TOP, int(x.bit_rate * (1.5 if secs < 120 else 1.2)))), "bufsize": str(min(TOP, x.bit_rate * 2))}
     return o, lossless
 
 

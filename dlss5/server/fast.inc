@@ -133,7 +133,7 @@ Texture2D<float4> fresh : register(t0), own : register(t1);
 RWBuffer<unorm float> bytes : register(u0);
 RWStructuredBuffer<float4> H : register(u1), S : register(u2); RWStructuredBuffer<float> G : register(u3);
 cbuffer C : register(b0) { int2 full, hs, ss; int k; float strength, colours, kr, kb; };
-static const float UP_DARK = 0.34, UP = 0.8, DOWN = 1.2, FINE = 0.45, SHINE = 0.35, OVER = 0.45, LOOSE = 7;
+static const float UP_DARK = 0.34, UP = 0.8, DOWN = 1.2, FINE = 0.45, SHINE = 0.35, OVER = 0.45, LOOSE = 7, DOWN_SKY = 0.25, MADE_UP = 0.85;
 float3 Yuv(float3 c) { float y = kr * c.r + (1 - kr - kb) * c.g + kb * c.b; return float3(16 + 219 * y, 128 + 112 * (c.b - y) / (1 - kb), 128 + 112 * (c.r - y) / (1 - kr)); }
 float Log(float y) { return log(max(y - 16, 0) + LOOSE); }
 float Soft(float x, float a) { float t = x / max(a, 1e-4); return x / sqrt(1 + t * t); }
@@ -163,18 +163,20 @@ float3 Two(Texture2D<float4> t, int2 id) { return (Yuv(t[id * 2].rgb) + Yuv(t[id
         if (abs(x) <= 2 && abs(y) <= 2) { high = max(high, v.x); less = min(less, v.x); }
     }
     float n = k * k; mi /= n; mr /= n; float a = (ir / n - mi * mr) / (ii / n - mi * mi + 0.02);
+    S[At(id.xy, ss)].z = 1 - Step(high - less, 0.05, 0.22);      // how smooth it is here
     S[ss.x * ss.y + At(id.xy, ss)] = float4(a, mr - a * (mi + mid), Step(high - less, 0.2, 0.6), high);
 }
 [numthreads(8, 8, 1)] void Spread(int3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= ss)) return;
-    float2 ab = 0, eh = 0; float all = 0; int e = max(k / 2, 4), from = ss.x * ss.y;
+    float2 ab = 0, eh = 0; float all = 0, clean = 0; int e = max(k / 2, 4), from = ss.x * ss.y;
     for (int y = -e; y <= e; ++y) for (int x = -e; x <= e; ++x)
     {
         float4 v = S[from + At(id.xy + int2(x, y), ss)];
         if (abs(x) <= k / 2 && abs(y) <= k / 2) ab += v.xy;
-        if (abs(x) <= 4 && abs(y) <= 4) { float w = exp((x * x + y * y) / -4.5); eh += w * v.zw; all += w; }
+        if (abs(x) <= 4 && abs(y) <= 4) { float w = exp((x * x + y * y) / -4.5); eh += w * v.zw; clean += w * S[At(id.xy + int2(x, y), ss)].z; all += w; }
     }
+    S[At(id.xy, ss)].w = clean / all;
     S[from * 2 + At(id.xy, ss)] = float4(ab / (k * k), eh / all);
 }
 [numthreads(8, 8, 1)] void Want(int3 id : SV_DispatchThreadID)
@@ -182,9 +184,10 @@ float3 Two(Texture2D<float4> t, int2 id) { return (Yuv(t[id * 2].rgb) + Yuv(t[id
     if (any(id.xy >= hs)) return;
     float2 p = (id.xy + 0.5) * ss / hs - 0.5, f = frac(p); int2 at = (int2)floor(p); int from = ss.x * ss.y * 2;
     float4 v = lerp(lerp(S[from + At(at, ss)], S[from + At(at + int2(1, 0), ss)], f.x), lerp(S[from + At(at + int2(0, 1), ss)], S[from + At(at + int2(1, 1), ss)], f.x), f.y);
+    float clean = lerp(lerp(S[At(at, ss)].w, S[At(at + int2(1, 0), ss)].w, f.x), lerp(S[At(at + int2(0, 1), ss)].w, S[At(at + int2(1, 1), ss)].w, f.x), f.y);
     float o = H[At(id.xy, hs)].x, d = H[At(id.xy, hs)].y, base = v.x * o + v.y, fine = d - base, wild = Step(base, 0.25, 0.8);
-    base = base > 0 ? Soft(base, lerp(UP_DARK, UP, Step(o, log(42.0), log(117.0))) * strength) : Soft(base, DOWN * strength);
-    fine = Soft(fine, FINE * strength) * (1 - 0.75 * wild); if (fine > 0) fine *= SHINE * (1 - 0.8 * v.z);
+    base = base > 0 ? Soft(base, lerp(UP_DARK, UP, Step(o, log(42.0), log(117.0))) * strength) : Soft(base, lerp(DOWN, DOWN_SKY, clean * Step(o, log(97.0), log(177.0))) * strength);
+    fine = Soft(fine, FINE * strength) * (1 - 0.75 * wild) * (1 - MADE_UP * clean); if (fine > 0) fine *= SHINE * (1 - 0.8 * v.z);
     float want = base + fine;
     if (want > 0) want = Soft(want, max(v.w - o, 0) + OVER * strength * (1 - 0.9 * v.z));
     G[At(id.xy, hs)] = exp(want - d);

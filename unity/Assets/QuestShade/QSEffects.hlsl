@@ -91,7 +91,11 @@ half3 QSStack(float2 uv, float2 pixelPos)
     UNITY_BRANCH if (_QS_CA.x > 0)
     {
         float2 d = (suv - 0.5) * _QS_CA.x * 0.02;
+    #if defined(QS_FETCH_WHOLE)
+        col = half3(QS_FETCH_WHOLE(suv - d).r, mainC.g, QS_FETCH_WHOLE(suv + d).b);
+    #else
         col = max(half3(QS_FETCH(suv - d).r, baseC.g, QS_FETCH(suv + d).b) + (mainC - baseC), 0);
+    #endif
     }
     // Shadows, puddles and clouds are in mainC but not in the raw picture. Neighbouring pixels read below are raw, so bring them in
     // line first: without this, sharpening took every shadow for an edge and crushed it to black.
@@ -121,8 +125,14 @@ half3 QSStack(float2 uv, float2 pixelPos)
     UNITY_BRANCH if (_QS_Sharpen.x > 0)
     {
         float2 px = _QS_SrcTexel.xy;
+    #if defined(QS_FETCH_WHOLE)
+        // Videos: half a pixel to the side, so every read is two pixels mixed. The middle has smooth edges, stair-steps around it would bring them back.
+        half3 n = QS_FETCH(suv + px * float2(0.5, 1)) * rel, s = QS_FETCH(suv - px * float2(0.5, 1)) * rel;
+        half3 e = QS_FETCH(suv + px * float2(1, -0.5)) * rel, w = QS_FETCH(suv - px * float2(1, -0.5)) * rel;
+    #else
         half3 n = QS_FETCH(suv + float2(0, px.y)) * rel, s = QS_FETCH(suv - float2(0, px.y)) * rel;
         half3 e = QS_FETCH(suv + float2(px.x, 0)) * rel, w = QS_FETCH(suv - float2(px.x, 0)) * rel;
+    #endif
         half3 mn = min(col, min(min(n, s), min(e, w)));
         half3 mx = max(col, max(max(n, s), max(e, w)));
         half3 amp = saturate(min(mn, 2.0 - mx) / max(mx, 1e-4));

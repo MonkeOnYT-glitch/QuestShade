@@ -14,9 +14,9 @@ namespace QuestShade
     // The sending happens on its own thread with plain .NET: no Unity or game calls allowed in there.
     internal static class Dlss5
     {
-        public enum Look { Faithful, Natural, Strong, Extreme }
+        public enum Look { Normal, Faithful, Natural, Strong, Extreme }
         // strength, light, detail, skin (the same numbers the server uses for each look)
-        public static readonly float[][] Looks = { new[] { 0.7f, 0.75f, 0.75f, 1f }, new[] { 1f, 1f, 1f, 1f }, new[] { 1f, 1.4f, 1.5f, 1f }, new[] { 1f, 2f, 2f, 1.5f } };
+        public static readonly float[][] Looks = { new[] { 1f, 1f, 1f, 1f }, new[] { 0.7f, 0.75f, 0.75f, 1f }, new[] { 1f, 1f, 1f, 1f }, new[] { 1f, 1.4f, 1.5f, 1f }, new[] { 1f, 2f, 2f, 1.5f } };
 
         private const string Server = "https://questshade-dlss5.questshade.workers.dev/v1";
         private const int MaxSeconds = 30 * 60, MaxWaiting = 10, AtOnce = 5;
@@ -242,7 +242,7 @@ namespace QuestShade
             // Up to 100% is how much of DLSS 5 gets mixed in. That can't go above all of it, so past 100% its light and detail are turned up instead.
             float more = Mathf.Max(1f, c.DlssStrength);
             string set = string.Format(ci, "{{\"look\":\"{0}\",\"passes\":{1},\"intensity\":{2:0.##},\"light\":{3:0.##},\"detail\":{4:0.##},\"skin\":{5:0.##},\"lossless\":{6},\"colours\":{7:0.##}",
-                                       (Look)Mathf.Clamp((int)c.DlssLook, 0, 3), c.DlssPasses, Mathf.Min(1f, c.DlssStrength), Mathf.Min(3f, c.DlssLight * more), Mathf.Min(3f, c.DlssDetail * more), Mathf.Min(3f, c.DlssSkin * more), c.DlssLossless ? "true" : "false", c.DlssColours);
+                                       (Look)Mathf.Clamp((int)c.DlssLook, 0, 4), c.DlssPasses, Mathf.Min(1f, c.DlssStrength), Mathf.Min(3f, c.DlssLight * more), Mathf.Min(3f, c.DlssDetail * more), Mathf.Min(3f, c.DlssSkin * more), c.DlssLossless ? "true" : "false", c.DlssColours);
             // Named after the normal one, so the two sit next to each other. Sent again with other settings = a third file, nothing is ever replaced.
             if (i.Tries == 0) i.Sent++; string name = i.Name + "-DLSS5" + (i.Sent > 1 ? "-" + i.Sent : "") + (i.Photo ? ".png" : ".mp4"), folder = i.Photo ? PhotoSaver.TempFolder : PhotoSaver.RecordFolder;
             new Thread(() => Work(i, set, Path.Combine(folder, name))) { IsBackground = true, Name = "QuestShade DLSS 5", Priority = System.Threading.ThreadPriority.BelowNormal }.Start();

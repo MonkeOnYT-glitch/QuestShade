@@ -20,7 +20,7 @@ namespace QuestShade
         private bool _previewOn = true;
         private RenderTexture _recRT, _gradeRT, _photoGraded;
         private bool _recRendered;
-        private float _recAccum;
+        private float _recAccum, _recShotAt;
         private readonly VideoRecorder _rec = new VideoRecorder();
         public bool Recording => _rec.Recording;
         public float RecordSeconds => _rec.Seconds;
@@ -765,7 +765,7 @@ namespace QuestShade
                 if (_recRendered)
                 {
                     long tq = Prof.Now;
-                    if (_recHQ) Fx.ProcessHQ(_rawRecRT, _recRT, _recExtras && Perf.RecordingExtras, motionBlur: true);
+                    if (_recHQ) Fx.ProcessHQ(_rawRecRT, _recRT, _recExtras && Perf.RecordingExtras, motionBlur: true, quick: true);
                     else if (_recSS) Graphics.Blit(_rawRecRT, _recRT);
                     Prof.Add("cam: video effects", tq);
                     var frame = _recRT;
@@ -775,7 +775,7 @@ namespace QuestShade
                         if (Fx.GradeAgain(_recRT, _gradeRT)) frame = _gradeRT;
                     }
                     DrawStamp(_recRT); if (frame != _recRT) DrawStamp(frame);
-                    { long ts = Prof.Now; _rec.SubmitFrame(frame); Prof.Add("cam: frame to encoder", ts); }
+                    { long ts = Prof.Now; _rec.SubmitFrame(frame, _recShotAt); Prof.Add("cam: frame to encoder", ts); }
                     Diag.CheckPicture(frame, Streaming ? "stream" : "video", _cam.transform.position);
                     _recRendered = false;
                 }
@@ -784,7 +784,7 @@ namespace QuestShade
                 float rstep = 1f / _recFps;
                 bool rrender = _recAccum >= rstep;
                 if (rrender) SetFar(_fullFar);
-                if (rrender) { _recAccum = Mathf.Min(_recAccum - rstep, rstep); _recRendered = true; }
+                if (rrender) { _recAccum = Mathf.Min(_recAccum - rstep, rstep); _recRendered = true; _recShotAt = Time.unscaledTime; }
                 if (_cam.enabled != rrender) _cam.enabled = rrender;
                 return;
             }

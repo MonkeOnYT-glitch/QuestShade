@@ -396,6 +396,7 @@ namespace QuestShade
         {
             if (off == _lensOff) return;
             _lensOff = off;
+            foreach (var r in _noteParts) { try { if (r != null) r.forceRenderingOff = off; } catch { } }
             foreach (var r in _lensHidden) { try { if (r != null) r.forceRenderingOff = off; } catch { } }
         }
 
@@ -817,9 +818,21 @@ namespace QuestShade
             for (int i = 0; i < _styleBtns.Length; i++) if (_styleBtns[i] != null) _styleBtns[i].ElementColor = i == (int)mode ? Color.green : Color.white;
         }
 
+        // BoneLib's pop-up hangs in front of your face, so it also hung in the first seconds of every video. The in-game camera doesn't see it.
+        private static readonly System.Collections.Generic.List<Renderer> _noteParts = new System.Collections.Generic.List<Renderer>(); private static int _noteOf;
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void FindNote()
+        {
+            var t = Il2CppSLZ.Bonelab.TutorialRig.Instance; var h = t != null ? t.headTitles : null; if (h == null) return;
+            int id = h.GetInstanceID(); if (id == _noteOf && _noteParts.Count > 0 && _noteParts[0] != null) return;
+            LensHide(false); _noteOf = id; _noteParts.Clear();
+            foreach (var r in h.GetComponentsInChildren<Renderer>(true)) if (r != null) _noteParts.Add(r);
+            if (h.headFollower != null) foreach (var r in h.headFollower.GetComponentsInChildren<Renderer>(true)) if (r != null && !_noteParts.Exists(x => x.Pointer == r.Pointer)) _noteParts.Add(r);
+        }
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Notify(string msg, float seconds = 2f)
         {
+            try { FindNote(); } catch { }
             Notifier.Send(new Notification
             {
                 Title = "QuestShade",

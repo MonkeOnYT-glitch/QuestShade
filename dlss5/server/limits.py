@@ -10,9 +10,11 @@ LOSSLESS_BYTES = 0.55            # what a lossless video costs per dot, about
 BIGGEST = 3_600_000_000          # a finished video never gets bigger than this. Lossless ones that would are saved at the best quality that fits instead
 
 LOOKS = {  # style, strength (does nothing above 1), light, detail, skin (only the last two looks have it)
+    "Normal": (0, 1.00, 1.00, 1.00, 1.0),      # the natural one: see NORMAL below
     "Faithful": (0, 0.70, 0.75, 0.75, 1.0), "Natural": (1, 1.00, 1.00, 1.00, 1.0),
     "Strong": (2, 1.00, 1.40, 1.50, 1.0), "Extreme": (2, 1.00, 2.00, 2.00, 1.5),
 }
+NORMAL = (0.55, 0.85)            # of all light and detail only about this much gets through, and at least this much of the clip's own colours stays
 USUAL, PASSES, COLOURS = "Strong", 2, 0.7    # colours: how much of the clip's own colours stay, DLSS 5 likes to wash them out
 
 
@@ -28,6 +30,7 @@ def settings(d):
     style, i, l, e, k = LOOKS[look]
     # Dark things stay dark and bright ones bright (light.py). The stronger the light somebody picks, the more it may change. Off for who wants all of DLSS 5: "Keep my colours" at 0.
     l, c = float(_num(d, "light", l, 0, 3)), float(_num(d, "colours", COLOURS, 0, 1)); calm = max(1.0, l) if c > 0 else 0.0
+    if look == "Normal" and c > 0: calm, c = max(0.2, NORMAL[0] * l), max(c, NORMAL[1])
     return dict(calm=calm, look=look, style=style, lossless=d.get("lossless") is not False, passes=int(_num(d, "passes", PASSES, 1, 3)), intensity=float(_num(d, "intensity", i, 0, 1)),
                 light=l, detail=float(_num(d, "detail", e, 0, 3)), skin=float(_num(d, "skin", k, 0, 3)), colours=c, faces=d.get("faces") is not False,
                 room=int(_num(d, "room", BIGGEST, 50_000_000, BIGGEST)))     # how big a file the headset has space for

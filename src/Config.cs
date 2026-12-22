@@ -54,7 +54,7 @@ namespace QuestShade
         public float LessShine = 0.6f, Fisheye = 0f;
         public bool Vertical;
         // DLSS 5: sends finished videos and photos to a PC. Off unless the player turns it on.
-        public bool Dlss = false, DlssAuto = false, DlssLossless = true; public Dlss5.Look DlssLook = Dlss5.Look.Strong; public int DlssPasses = 2;
+        public bool Dlss = false, DlssAuto = false, DlssLossless = true; public Dlss5.Look DlssLook = Dlss5.Look.Normal; public int DlssPasses = 2;
         public float DlssStrength = 1f, DlssLight = 1.4f, DlssDetail = 1.5f, DlssSkin = 1f, DlssColours = 0.7f;
         public bool EyeAdapt = true;
         public float EyeAdaptStrength = 0.7f, EyeAdaptSpeed = 1f;
@@ -235,7 +235,7 @@ namespace QuestShade
             ShareClientId = ini.Str("Sharing", "ClientId", "") ?? "";
             if (ShareClientId.Length < 16) { ShareClientId = Guid.NewGuid().ToString("N"); _pendingClientId = true; }
             Dlss = ini.Bool("DLSS5", "On", false); DlssAuto = ini.Bool("DLSS5", "SendEverything", false); DlssLossless = ini.Bool("DLSS5", "Lossless", true);
-            DlssLook = Enum.TryParse<Dlss5.Look>(ini.Str("DLSS5", "Look", "Strong"), true, out var dl) && Enum.IsDefined(typeof(Dlss5.Look), dl) ? dl : Dlss5.Look.Strong;
+            DlssLook = Enum.TryParse<Dlss5.Look>(ini.Str("DLSS5", "Look", "Normal"), true, out var dl) && Enum.IsDefined(typeof(Dlss5.Look), dl) ? dl : Dlss5.Look.Normal;
             DlssPasses = Mathf.Clamp(ini.Int("DLSS5", "Passes", 2), 1, 3); var dn = Dlss5.Looks[(int)DlssLook];
             DlssStrength = Mathf.Clamp(ini.Float("DLSS5", "Strength", dn[0]), 0f, 2f); DlssLight = Mathf.Clamp(ini.Float("DLSS5", "Light", dn[1]), 0f, 3f);
             DlssDetail = Mathf.Clamp(ini.Float("DLSS5", "Detail", dn[2]), 0f, 3f); DlssSkin = Mathf.Clamp(ini.Float("DLSS5", "Skin", dn[3]), 0f, 3f); DlssColours = Mathf.Clamp(ini.Float("DLSS5", "Colours", 0.7f), 0f, 1f);
@@ -393,7 +393,7 @@ namespace QuestShade
             {
                 "480p" => (848, 480, 6000),
                 "540p" => (960, 540, 8000),
-                _ => (1280, 720, 16000),
+                _ => (1280, 720, 24000),
             };
             double room = Math.Sqrt(budget * 1.3 / ((double)RecordWidth * RecordHeight));
             RecordSupersample = Mathf.Max(1f, Mathf.Min(_wantSS, (float)room));

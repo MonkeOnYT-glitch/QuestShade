@@ -28,6 +28,7 @@ BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it:
 - If the server PC is off, the page says so and shows a **Queue for later** button. Queued clips send themselves when it's back
 - Per person: 20 videos, 60 minutes of video and 100 photos a day
 - Videos come back in 1080p: the server first makes them bigger with normal DLSS, then DLSS 5 works on the bigger picture
+- Looks: Normal (natural, the usual one), Faithful, Natural, Strong and Extreme
 - Strength goes from 0 to 200%, 100% is normal for the look you picked
 - Lossless by default, which makes big files. Turn that off under More DLSS 5 settings for small ones
 - The clip goes through a relay that stores nothing. The server deletes it after you got it back. All it keeps is a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you

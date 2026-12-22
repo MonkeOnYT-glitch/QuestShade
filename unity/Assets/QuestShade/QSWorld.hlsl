@@ -210,17 +210,13 @@ half3 QSSkyOnly(half3 c, float2 uv)
 {
     UNITY_BRANCH if (_QS_Cloud.x > 0 && _QS_NoWorld < 0.5)
     {
-        float raw = SampleSceneDepth(uv);
+        float raw = qsRaw; float2 off = uv - qsV.uv;
+        UNITY_BRANCH if (any(abs(off) > 1e-5)) raw = SampleSceneDepth(uv); // zoomed in or bent
         UNITY_BRANCH if (Linear01Depth(raw, _ZBufferParams) > 0.995)
         {
-        #if UNITY_REVERSED_Z
-            float3 o = QSWorldFromDepth(uv, 1);
-        #else
-            float3 o = QSWorldFromDepth(uv, 0);
-        #endif
-            float3 w = QSWorldFromDepth(uv, raw);
+            float3 ray = qsV.ray + qsV.rayX * off.x + qsV.rayY * off.y, o = qsV.eye.xyz, w = o + ray / max(QSNear1(raw), 1e-6);
             half3 was = c;
-            c = QSClouds(c, uv, normalize(w - o));
+            c = QSClouds(c, uv, normalize(ray));
             UNITY_BRANCH if (_QS_Panels.x > 0) c = lerp(c, was, QSPanels(o, w));
         }
     }
