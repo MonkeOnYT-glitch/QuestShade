@@ -143,7 +143,6 @@ namespace QuestShade
         }
 
         private static float _nearAt; private static int _avatarId;
-        private static Il2CppReferenceArray<Collider> _hits;
         private static void Nearby(float now)
         {
             if (now < _nearAt || _scan != null) return;
@@ -153,11 +152,11 @@ namespace QuestShade
                 var av = Avatar?.Invoke();
                 if (av != null && av.GetInstanceID() != _avatarId) { _avatarId = av.GetInstanceID(); CheckAll(av, "your avatar"); }
                 var head = Head?.Invoke(); if (head == null) return;
-                _hits ??= new Il2CppReferenceArray<Collider>(64);
-                int n = Physics.OverlapSphereNonAlloc(head.position, 5f, _hits, ~0, QueryTriggerInteraction.Ignore);
+                // Never the NonAlloc version: with an Il2Cpp buffer it aborts the whole game on Quest (1.7.54 to 1.7.56, and again here from 2.0.22 to 2.0.30).
+                var hits = Physics.OverlapSphere(head.position, 5f, ~0, QueryTriggerInteraction.Ignore); int n = hits != null ? Mathf.Min(hits.Length, 64) : 0;
                 for (int i = 0, roots = 0; i < n && roots < 16; i++)
                 {
-                    var rb = _hits[i]?.attachedRigidbody; if (rb == null) continue;
+                    var rb = hits[i]?.attachedRigidbody; if (rb == null) continue;
                     var t = rb.transform; while (t.parent != null && t.parent.GetComponent<Rigidbody>() != null) t = t.parent;
                     if (!_seenRoots.Add(t.GetInstanceID())) continue;
                     roots++; CheckAll(t, "nearby");

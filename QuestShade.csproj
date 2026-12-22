@@ -12,8 +12,8 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.0.30</Version>
-    <Version Condition="'$(ShadowDebug)' == 'true'">2.0.30</Version>
+    <Version>2.0.31</Version>
+    <Version Condition="'$(ShadowDebug)' == 'true'">2.0.31</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -80,5 +80,14 @@
   <!-- A DLL without the shader pack loads but renders nothing (that is how 1.7.45 shipped). Refuse to build one. -->
   <Target Name="RequireShaderPack" BeforeTargets="Build" Condition="'$(QSTarget)' == 'Quest' And !Exists('$(Bundles)\android\questshade')">
     <Error Text="Shader pack missing at $(Bundles)\android\questshade. Build it with Unity first (see README). GitHub Actions cannot build a working QuestShade.dll." />
+  </Target>
+
+  <!-- Calls that compile fine and then close the whole game on Quest. See Diag.Nearby and CrashReport. -->
+  <Target Name="NoGameKillers" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Killer Include="@(Compile)" Condition="$([System.IO.File]::ReadAllText('%(Compile.FullPath)').Contains('NonAlloc%28'))" />
+      <Killer Include="@(Compile)" Condition="$([System.IO.File]::ReadAllText('%(Compile.FullPath)').Contains('Process.Start%28'))" />
+    </ItemGroup>
+    <Error Condition="'@(Killer)' != ''" Text="Physics NonAlloc calls and Process.Start close the game on Quest: @(Killer)" />
   </Target>
 </Project>

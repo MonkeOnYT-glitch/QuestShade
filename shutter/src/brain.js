@@ -71,7 +71,9 @@ export function logFacts(txt) {
   add("Versions:", l.filter(x => /Game Version|Game: BONELAB|\] QuestShade v|MelonLoader v|LemonLoader|Headset:|Device:/i.test(x)).slice(0, 8));
   add("QuestShade about the last launch:", l.filter(x => /last launch ended|QuestShade is OFF/i.test(x)).slice(0, 3));
   const v = (txt.match(/QuestShade v(\d+\.\d+\.\d+)/) || [])[1];
-  if (/^2\.0\.2[6-9]$/.test(v || "") && /The last launch ended before/.test(txt)) out.push("Known bug in this log:", `  QuestShade ${v} itself makes the game crash again on the launch after a crash (it read the crash report in a way that breaks the game). Fixed in 2.0.30: update first. The mods named last in this log are probably innocent.`);
+  if (/^2\.0\.2[6-9]$/.test(v || "") && /The last launch ended before/.test(txt)) out.push("Known bug in this log:", `  QuestShade ${v} itself makes the game crash again on the launch after a crash (it read the crash report in a way that breaks the game). Fixed in 2.0.31: update first. The mods named last in this log are probably innocent.`);
+  const n = l.filter(x => x.trim()), late = n.slice(-3).join("\n");
+  if (/^2\.0\.(2[2-9]|30)$/.test(v || "") && /Bound to camera 'Headset'/.test(n.slice(-12).join("\n")) && /\[QuestShade\]/.test(late)) out.push("Known bug in this log:", `  this log ends just as a level opened, and QuestShade ${v} has a bug that can close the game right there. Fixed in 2.0.31: update first.`);
   if (/Melon Assembly loaded: .*QuestShade \(\d+\)\.dll/i.test(txt)) out.push("File name:", "  the file is called QuestShade (number).dll, so it never updates itself: rename it to QuestShade.dll and keep only one.");
   const c = l.findIndex(x => /Last crash report/.test(x)); if (c >= 0) add("Android crash report:", l.slice(c, c + 28));
   const seen = new Set();
