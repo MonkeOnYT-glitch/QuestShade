@@ -321,7 +321,7 @@
       <details><summary>How long does it take?</summary><p>A 20 second clip took about 18 seconds there and back in our test on a fast connection. On a headset it also depends on your Wi-Fi and on how many clips are waiting.</p></details>
       <details><summary>What happens to my clips?</summary><p>The server deletes them after you got them back. It only keeps a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you.</p></details>
       <details><summary>What if the server is off?</summary><p>It's one PC, so that can happen. The page in the menu tells you, and <b>Queue for later</b> keeps your clips on the headset and sends them when the PC is back and the game is open.</p></details>
-      <details><summary>Is there a limit?</summary><p>No daily limit, send as many as you want. Five of yours are worked on at once and the rest wait their turn. It's free.</p></details>
+      <details><summary>Is there a limit?</summary><p>No daily limit per person, send as many as you want. Five of yours are worked on at once and the rest wait their turn. There's only one daily limit for everybody together, and the menu tells you when it resets if we ever hit it. It's free.</p></details>
       <details><summary>Can it get things wrong?</summary><p>Yes. DLSS 5 is AI, so faces, light and small details may not look exactly like the game. Turn the strength down if it's too much.</p></details>
     </div>
     <p class="note reveal">QuestShade isn't made or supported by NVIDIA.</p>
@@ -523,8 +523,8 @@
     }));
     const live = document.getElementById("dlive");
     fetch("https://questshade-dlss5.questshade.workers.dev/v1/status").then(r => r.json()).then(j => {
-      live.classList.toggle("off", !j.on);
-      live.textContent = j.on ? "Server is on · " + (+j.videos).toLocaleString() + " videos and " + (+j.photos).toLocaleString() + " photos done" : "Server is off right now";
+      live.classList.toggle("off", !j.on || j.full > 0);
+      live.textContent = j.full > 0 ? "Cloudflare usage hit, resets at " + new Date(Math.round((Date.now() + j.full * 1000) / 6e4) * 6e4).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : j.on ? "Server is on · " + (+j.videos).toLocaleString() + " videos and " + (+j.photos).toLocaleString() + " photos done" : "Server is off right now";
       live.hidden = false;
     }).catch(() => {});
   })();
