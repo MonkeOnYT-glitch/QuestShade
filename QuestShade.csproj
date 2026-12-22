@@ -12,8 +12,8 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.0.33</Version>
-    <Version Condition="'$(ShadowDebug)' == 'true'">2.0.33</Version>
+    <Version>2.0.34</Version>
+    <Version Condition="'$(ShadowDebug)' == 'true'">2.0.34</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -90,4 +90,10 @@
     </ItemGroup>
     <Error Condition="'@(Killer)' != ''" Text="Physics NonAlloc calls and Process.Start close the game on Quest: @(Killer)" />
   </Target>
+  <!-- The version the mod says it is always comes from <Version> above (typed in twice, it once stayed at 2.0.30 for three releases). -->
+  <Target Name="QSVersion" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)QSVersion.cs" Lines="namespace QuestShade { internal static class BuildInfo { public const string Version = &quot;$(Version)&quot;%3B } }" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)QSVersion.cs" /></ItemGroup>
+  </Target>
+
 </Project>

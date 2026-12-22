@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 import faces
+import light
 import limits
 import lowrights
 
@@ -105,11 +106,11 @@ def worker(grow):
 
 class Dlss:
     """The program that has DLSS 5 in it. All passes happen in there: with 3, the picture goes through three times."""
-    def __init__(self, w, h, s, out=None):
+    def __init__(self, w, h, s, out=None, matrix=0):
         global WAITING
-        ow, oh = out or (w, h); self.twice = (ow, oh) != (w, h); self.size = ow * oh * 4
+        ow, oh = out or (w, h); self.twice = (ow, oh) != (w, h); self.matrix = matrix; self.size = ow * oh * 3 if matrix else ow * oh * 4 * (1 + self.twice)
         self.p, WAITING = WAITING or worker(self.twice), None
-        self._write(struct.pack("<3I", s["passes"], ow, oh))
+        self._write(struct.pack("<4I2f", s["passes"], ow, oh, matrix, s["calm"], s["colours"]))
         self._write(struct.pack("<10I4f", 0x32563544, w, h, 30, 0xFFFFFFF0, s["style"], s["style"], s["style"], int(s["style"] == 2), 0,
                                 s["intensity"], s["light"], s["detail"], s["skin"]))
 
@@ -129,10 +130,10 @@ class Dlss:
         return b
 
     def take(self, i):
-        """The finished picture, and the bigger one without DLSS 5 if DLSS made it bigger."""
+        """The finished picture. With a matrix: as video colours, light and own colours already done, and behind it the one without DLSS 5."""
         magic, idx, ok, size, res, _ = struct.unpack("<5Iq", self._read(28))
-        if magic != 0x3154554F or not ok or idx != i or size != self.size * (1 + self.twice) or res != 1: raise RuntimeError(f"DLSS 5 gave no picture for frame {i} (0x{res:08X})")
-        return self._read(self.size), self._read(self.size) if self.twice else None
+        if magic != 0x3154554F or not ok or idx != i or size != self.size or res != 1: raise RuntimeError(f"DLSS 5 gave no picture for frame {i} (0x{res:08X})")
+        return self._read(self.size)
 
     def close(self):
         try: self.p.kill()
@@ -161,6 +162,11 @@ def tint_photo(new, old, keep):
         n, o = (cv2.split(cv2.cvtColor(x[at:at + 256], cv2.COLOR_RGB2YCrCb)) for x in (new, old))
         out[at:at + 256] = cv2.cvtColor(cv2.merge([n[0], *tint(n, o, keep, 0.0)]), cv2.COLOR_YCrCb2RGB)
     return out
+
+
+def light_photo(new, old, strength):
+    n, o = (cv2.split(cv2.cvtColor(x, cv2.COLOR_RGB2YCrCb)) for x in (new, old))
+    return cv2.cvtColor(cv2.merge([light.keep(n[0], o[0], (o[2], o[1]), 0.0, strength), n[1], n[2]]), cv2.COLOR_YCrCb2RGB)
 
 
 def faces_photo(new, old):
@@ -196,9 +202,10 @@ def photo(src, f, s):
                 for i in range(limits.PHOTO_STEPS): d.put(i, rgba, still, i == 0)
             except OSError: pass       # it stopped, take() below says why
         threading.Thread(target=feed, daemon=True).start()
-        for i in range(limits.PHOTO_STEPS): out, _ = d.take(i); say(at=round((i + 1) / (limits.PHOTO_STEPS + 1), 3))
+        for i in range(limits.PHOTO_STEPS): out = d.take(i); say(at=round((i + 1) / (limits.PHOTO_STEPS + 1), 3))
     finally: d.close()
     done = np.frombuffer(out, np.uint8).reshape(h, w, 4)[..., :3]
+    if s["calm"]: done = light_photo(done, rgba[..., :3], s["calm"])
     if s["colours"] > 0: done = tint_photo(done, rgba[..., :3], s["colours"])
     if s["faces"]: done = faces_photo(done, rgba[..., :3])
     ok, png = cv2.imencode(".png", cv2.cvtColor(done, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 3])
@@ -226,10 +233,10 @@ def video(src, dst, s):
     b = open_safely(src); first = next(b.decode(video=0), None); b.close()
     if first is None: raise Bad("There was no picture in that video")
     turn = round((first.rotation or 0) / 90) % 4
-    iw, ih = (sh, sw) if turn % 2 else (sw, sh); w, h = bigger(iw, ih); grown = (w, h) != (iw, ih)
-    d = Dlss(iw, ih, s, (w, h))              # takes a moment to start, so it starts now
+    iw, ih = (sh, sw) if turn % 2 else (sw, sh); w, h = bigger(iw, ih)
     # Quest marks its videos "limited range" but not which colour standard. Same choice in both directions, so nothing shifts.
     space = 1 if v.codec_context.colorspace in (1, 2) else v.codec_context.colorspace
+    d = Dlss(iw, ih, s, (w, h), 1 if space == 1 else 6)              # takes a moment to start, so it starts now
     total = v.frames or max(1, int(secs * 30)); motion = Motion(w, h)
     stop = threading.Event(); broke = []; cv2.setNumThreads(1)       # frames are shared out over the cores instead
     todo, sent, back = queue.Queue(THREADS + 2), queue.Queue(8), queue.Queue(4)
@@ -251,9 +258,6 @@ def video(src, dst, s):
             except queue.Empty: pass
         raise RuntimeError("stopped")
 
-    def yuv(rgba):
-        return av.VideoFrame.from_ndarray(rgba, format="rgba").reformat(format="yuv420p", src_colorspace=space, dst_colorspace=space, dst_color_range=1)
-
     def look():
         # its own way through the video, so it can be ahead of everything else
         q = open_safely(src); g = q.streams.video[0]; g.codec_context.thread_count = 2; g.thread_type = "AUTO"; last = None
@@ -269,26 +273,15 @@ def video(src, dst, s):
         return go
     ahead = faces.Ahead(RUN, look(), w, h) if s["faces"] else None
 
-    def parts(rgba):
-        return tuple(x.copy() for x in planes(yuv(rgba))) if s["colours"] > 0 or ahead else None
-
-    def prepare(now, before, rgba):
-        return (*motion.between(now, before), None if grown else parts(rgba))
-
-    def finish(both, own, pts):
-        rgba, plain = (None if x is None else np.frombuffer(x, np.uint8).reshape(h, w, 4) for x in both)
-        if plain is not None: own = parts(plain)
-        f = yuv(rgba)
-        if own is not None:
-            y, u, v2 = planes(f); u2, v3 = tint((half(y), u, v2), (half(own[0]), *own[1:]), s["colours"]) if s["colours"] > 0 else (u.copy(), v2.copy())
-            found = ahead.at(float(pts * v.time_base)) if ahead else ()
-            if found: y = y.copy()
-            for one in found: faces.keep(y, own[0], (u2, v3), own[1:], one, 16.0)
-            g = av.VideoFrame(w, h, "yuv420p")
-            for p, x in zip(g.planes, (y, u2, v3)):
-                if p.line_size == x.shape[1]: p.update(np.ascontiguousarray(x))
-                else: b = np.zeros((p.height, p.line_size), np.uint8); b[:, :x.shape[1]] = x; p.update(b)
-            f = g
+    def finish(x, pts):
+        both = np.frombuffer(x, np.uint8); n = w * h
+        def cut(at): return [both[at:at + n].reshape(h, w), both[at + n:at + n * 5 // 4].reshape(h // 2, w // 2), both[at + n * 5 // 4:at + n * 3 // 2].reshape(h // 2, w // 2)]
+        new = cut(0)
+        for one in ahead.at(float(pts * v.time_base)) if ahead else (): own = cut(n * 3 // 2); faces.keep(new[0], own[0], new[1:], own[1:], one, 16.0)
+        f = av.VideoFrame(w, h, "yuv420p")
+        for p, a in zip(f.planes, new):
+            if p.line_size != a.shape[1]: b = np.zeros((p.height, p.line_size), np.uint8); b[:, :a.shape[1]] = a; a = b
+            p.update(np.ascontiguousarray(a))
         f.pts = pts; f.time_base = v.time_base
         return f
 
@@ -301,20 +294,20 @@ def video(src, dst, s):
                 last = f.pts
                 rgba = f.reformat(format="rgba", src_colorspace=space, dst_colorspace=space).to_ndarray()
                 rgba = np.ascontiguousarray(np.rot90(rgba, turn) if turn else rgba); now = motion.small(rgba)
-                put(todo, (n, f.pts, rgba, pool.submit(prepare, now, before, rgba)))
+                put(todo, (n, f.pts, rgba, pool.submit(motion.between, now, before)))
                 before = now; n += 1
                 if n > limits.MAX_FRAMES: raise Bad("The video is too long")
             put(todo, None)
 
     def feed():
         while (x := get(todo)) is not None:
-            i, pts, rgba, fut = x; mv, cut, own = fut.result(); put(sent, (i, pts, own)); d.put(i, rgba, mv, cut)
+            i, pts, rgba, fut = x; mv, cut = fut.result(); put(sent, (i, pts)); d.put(i, rgba, mv, cut)
         put(sent, None)
 
     def collect():
         with ThreadPoolExecutor(3) as pool:
             while (x := get(sent)) is not None:
-                i, pts, own = x; put(back, pool.submit(finish, d.take(i), own, pts))
+                i, pts = x; put(back, pool.submit(finish, d.take(i), pts))
             put(back, None)
 
     out = av.open(dst, "w", format="mp4")

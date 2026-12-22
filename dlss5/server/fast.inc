@@ -2,6 +2,7 @@
 //  - reading, the graphics card and writing overlap instead of waiting for each other
 //  - DLSS can make the picture bigger first, so every DLSS 5 pass works on the bigger one. It needs sr\nvngx_dlss.dll and QS_BIGGER=1
 //  - it gives up its rights (Windows "low integrity") before it hears anything about the video, and says so with one line, "RDY1"
+//  - light.py's work and the change to video colours happen on the card too, so 6 MB comes back per picture instead of 16
 //  - every pass runs inside the graphics card, the picture isn't sent out and back in between passes
 #include <sddl.h>
 #include <d3dcompiler.h>
@@ -101,10 +102,10 @@ struct Upscale
     VideoTex color, depth; ID3D12Resource *dlss = nullptr, *mid = nullptr, *out = nullptr; NVSDK_NGX_Handle *f = nullptr;
     ID3D12RootSignature *root = nullptr; ID3D12PipelineState *mix = nullptr, *sharpen = nullptr; ID3D12DescriptorHeap *heap = nullptr;
 };
-static ID3D12PipelineState *Shader(ID3D12RootSignature *root, const char *name)
+static ID3D12PipelineState *Shader(ID3D12RootSignature *root, const char *name, const char *text = kMixer)
 {
     ID3DBlob *code = nullptr, *err = nullptr; ID3D12PipelineState *p = nullptr;
-    if (FAILED(D3DCompile(kMixer, sizeof(kMixer) - 1, nullptr, nullptr, nullptr, name, "cs_5_1", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err))) { Log("[qs] shader %s: %s", name, err ? static_cast<const char *>(err->GetBufferPointer()) : "?"); return nullptr; }
+    if (FAILED(D3DCompile(text, strlen(text), nullptr, nullptr, nullptr, name, "cs_5_1", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err))) { Log("[qs] shader %s: %s", name, err ? static_cast<const char *>(err->GetBufferPointer()) : "?"); return nullptr; }
     D3D12_COMPUTE_PIPELINE_STATE_DESC d = {}; d.pRootSignature = root; d.CS = { code->GetBufferPointer(), code->GetBufferSize() };
     h.dev->CreateComputePipelineState(&d, __uuidof(ID3D12PipelineState), reinterpret_cast<void **>(&p)); return p;
 }
@@ -125,6 +126,134 @@ static bool StartMixer(Upscale &u)
     return true;
 }
 constexpr D3D12_RESOURCE_STATES kRead = static_cast<D3D12_RESOURCE_STATES>(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_COPY_SOURCE);
+
+// The same as light.py (that one is still used for photos, what it does and why is written there), then "keep my colours", then both pictures as yuv420p.
+static const char kLight[] = R"(
+Texture2D<float4> fresh : register(t0), own : register(t1);
+RWBuffer<unorm float> bytes : register(u0);
+RWStructuredBuffer<float4> H : register(u1), S : register(u2); RWStructuredBuffer<float> G : register(u3);
+cbuffer C : register(b0) { int2 full, hs, ss; int k; float strength, colours, kr, kb; };
+static const float UP_DARK = 0.34, UP = 0.8, DOWN = 1.2, FINE = 0.45, SHINE = 0.35, OVER = 0.45, LOOSE = 7;
+float3 Yuv(float3 c) { float y = kr * c.r + (1 - kr - kb) * c.g + kb * c.b; return float3(16 + 219 * y, 128 + 112 * (c.b - y) / (1 - kb), 128 + 112 * (c.r - y) / (1 - kr)); }
+float Log(float y) { return log(max(y - 16, 0) + LOOSE); }
+float Soft(float x, float a) { float t = x / max(a, 1e-4); return x / sqrt(1 + t * t); }
+float Step(float d, float a, float b) { d = saturate((d - a) / (b - a)); return d * d * (3 - 2 * d); }
+int At(int2 p, int2 size) { p = clamp(p, 0, size - 1); return p.y * size.x + p.x; }
+float3 Two(Texture2D<float4> t, int2 id) { return (Yuv(t[id * 2].rgb) + Yuv(t[id * 2 + int2(1, 0)].rgb) + Yuv(t[id * 2 + int2(0, 1)].rgb) + Yuv(t[id * 2 + int2(1, 1)].rgb)) / 4; }
+[numthreads(8, 8, 1)] void Half(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= hs)) return;
+    float3 o = Two(own, id.xy), n = Two(fresh, id.xy); float lo = Log(o.x);
+    H[At(id.xy, hs)] = float4(lo, Log(n.x) - lo, Step(max(o.x, max(o.x + 1.5 * (o.z - 128), o.x + 1.8 * (o.y - 128))), 200, 235), 0);
+}
+[numthreads(8, 8, 1)] void Small(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= ss)) return;
+    int2 a = id.xy * hs / ss, b = max(a + 1, ((id.xy + 1) * hs + ss - 1) / ss); float2 sum = 0;
+    for (int y = a.y; y < b.y; ++y) for (int x = a.x; x < b.x; ++x) sum += H[At(int2(x, y), hs)].xy;
+    S[At(id.xy, ss)] = float4(sum / ((b.x - a.x) * (b.y - a.y)), 0, 0);
+}
+[numthreads(8, 8, 1)] void Fit(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= ss)) return;
+    float mi = 0, mr = 0, ii = 0, ir = 0, high = -1e9, less = 1e9, mid = S[At(id.xy, ss)].x; int e = k / 2;
+    for (int y = -e; y <= e; ++y) for (int x = -e; x <= e; ++x)
+    {
+        float2 v = S[At(id.xy + int2(x, y), ss)].xy; float i = v.x - mid; mi += i; mr += v.y; ii += i * i; ir += i * v.y;
+        if (abs(x) <= 2 && abs(y) <= 2) { high = max(high, v.x); less = min(less, v.x); }
+    }
+    float n = k * k; mi /= n; mr /= n; float a = (ir / n - mi * mr) / (ii / n - mi * mi + 0.02);
+    S[ss.x * ss.y + At(id.xy, ss)] = float4(a, mr - a * (mi + mid), Step(high - less, 0.2, 0.6), high);
+}
+[numthreads(8, 8, 1)] void Spread(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= ss)) return;
+    float2 ab = 0, eh = 0; float all = 0; int e = max(k / 2, 4), from = ss.x * ss.y;
+    for (int y = -e; y <= e; ++y) for (int x = -e; x <= e; ++x)
+    {
+        float4 v = S[from + At(id.xy + int2(x, y), ss)];
+        if (abs(x) <= k / 2 && abs(y) <= k / 2) ab += v.xy;
+        if (abs(x) <= 4 && abs(y) <= 4) { float w = exp((x * x + y * y) / -4.5); eh += w * v.zw; all += w; }
+    }
+    S[from * 2 + At(id.xy, ss)] = float4(ab / (k * k), eh / all);
+}
+[numthreads(8, 8, 1)] void Want(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= hs)) return;
+    float2 p = (id.xy + 0.5) * ss / hs - 0.5, f = frac(p); int2 at = (int2)floor(p); int from = ss.x * ss.y * 2;
+    float4 v = lerp(lerp(S[from + At(at, ss)], S[from + At(at + int2(1, 0), ss)], f.x), lerp(S[from + At(at + int2(0, 1), ss)], S[from + At(at + int2(1, 1), ss)], f.x), f.y);
+    float o = H[At(id.xy, hs)].x, d = H[At(id.xy, hs)].y, base = v.x * o + v.y, fine = d - base, wild = Step(base, 0.25, 0.8);
+    base = base > 0 ? Soft(base, lerp(UP_DARK, UP, Step(o, log(42.0), log(117.0))) * strength) : Soft(base, DOWN * strength);
+    fine = Soft(fine, FINE * strength) * (1 - 0.75 * wild); if (fine > 0) fine *= SHINE * (1 - 0.8 * v.z);
+    float want = base + fine;
+    if (want > 0) want = Soft(want, max(v.w - o, 0) + OVER * strength * (1 - 0.9 * v.z));
+    G[At(id.xy, hs)] = exp(want - d);
+}
+void Put(int at, float v) { bytes[at] = v / 255; }
+[numthreads(8, 8, 1)] void Last(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= hs)) return;
+    int area = full.x * full.y, half_ = At(id.xy, hs); float3 n = 0, o = 0; float ny = 0, shines = H[half_].z;
+    for (int q = 0; q < 4; ++q)
+    {
+        int2 p = id.xy * 2 + int2(q & 1, q >> 1); float3 a = Yuv(fresh[p].rgb), b = Yuv(own[p].rgb); float y = a.x;
+        if (strength > 0)
+        {
+            float2 g = (p + 0.5) / 2 - 0.5, f = frac(g); int2 at = (int2)floor(g);
+            float2 u = lerp(float2(G[At(at, hs)], H[At(at, hs)].z), float2(G[At(at + int2(1, 0), hs)], H[At(at + int2(1, 0), hs)].z), f.x),
+                   w = lerp(float2(G[At(at + int2(0, 1), hs)], H[At(at + int2(0, 1), hs)].z), float2(G[At(at + int2(1, 1), hs)], H[At(at + int2(1, 1), hs)].z), f.x), m = lerp(u, w, f.y);
+            y = clamp((y - 16 + LOOSE) * m.x - LOOSE + 16, 16, 235); y += max(b.x - y, 0) * m.y;
+        }
+        Put(p.y * full.x + p.x, y); Put(area * 3 / 2 + p.y * full.x + p.x, b.x); ny += y / 4; n += a / 4; o += b / 4;
+    }
+    float2 c = clamp(128 + (1 - colours) * (n.yz - 128) + colours * clamp((ny - 9) / (o.x - 9), 0.4, 1.6) * (o.yz - 128), 16, 240);
+    Put(area + half_, c.x); Put(area * 5 / 4 + half_, c.y); Put(area * 5 / 2 + half_, o.y); Put(area * 11 / 4 + half_, o.z);
+}
+)";
+struct LightStep { bool on = false; ID3D12RootSignature *root = nullptr; ID3D12PipelineState *p[6] = {}; ID3D12DescriptorHeap *heap = nullptr; ID3D12Resource *bytes = nullptr, *half = nullptr, *small_ = nullptr, *gain = nullptr; struct { int v[7]; float f[4]; } c = {}; };
+static bool StartLight(LightStep &l, UINT w, UINT hgt, float strength, float colours, uint32_t matrix, ID3D12Resource *fresh, ID3D12Resource *own)
+{
+    const float z = (std::min)(1.0f, 480.0f / (std::max)(w, hgt)); const int sw = (std::max)(8, int(w * z + 0.5f)), sh = (std::max)(8, int(hgt * z + 0.5f)), hw = w / 2, hh = hgt / 2;
+    const bool hd = matrix == 1; l.c = { { int(w), int(hgt), hw, hh, sw, sh, (std::max)(3, int((std::max)(sw, sh) / 40.0f + 0.5f)) | 1 }, { strength, colours, hd ? 0.2126f : 0.299f, hd ? 0.0722f : 0.114f } };
+    D3D12_DESCRIPTOR_RANGE r[2] = {}; r[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; r[0].NumDescriptors = 2; r[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; r[1].NumDescriptors = 1; r[1].OffsetInDescriptorsFromTableStart = 2;
+    D3D12_ROOT_PARAMETER p[5] = {}; p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[0].DescriptorTable = { 2, r };
+    for (UINT i = 1; i < 4; ++i) { p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; p[i].Descriptor.ShaderRegister = i; }
+    p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[4].Constants = { 0, 0, 13 };
+    D3D12_ROOT_SIGNATURE_DESC d = {}; d.NumParameters = 5; d.pParameters = p; ID3DBlob *b = nullptr, *e = nullptr;
+    using Fn = HRESULT(WINAPI *)(const D3D12_ROOT_SIGNATURE_DESC *, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
+    const auto make = reinterpret_cast<Fn>(GetProcAddress(LoadLibraryW(L"d3d12.dll"), "D3D12SerializeRootSignature"));
+    if (!make || FAILED(make(&d, D3D_ROOT_SIGNATURE_VERSION_1, &b, &e)) || FAILED(h.dev->CreateRootSignature(0, b->GetBufferPointer(), b->GetBufferSize(), __uuidof(ID3D12RootSignature), reinterpret_cast<void **>(&l.root)))) return false;
+    const char *names[6] = { "Half", "Small", "Fit", "Spread", "Want", "Last" };
+    for (int i = 0; i < 6; ++i) if (!(l.p[i] = Shader(l.root, names[i], kLight))) return false;
+    const auto buffer = [](UINT64 size, ID3D12Resource **t) {
+        D3D12_HEAP_PROPERTIES hp = {}; hp.Type = D3D12_HEAP_TYPE_DEFAULT; D3D12_RESOURCE_DESC q = {}; q.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; q.Width = size; q.Height = 1; q.DepthOrArraySize = 1; q.MipLevels = 1;
+        q.SampleDesc.Count = 1; q.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR; q.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        return SUCCEEDED(h.dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &q, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), reinterpret_cast<void **>(t))); };
+    if (!buffer(UINT64(w) * hgt * 3, &l.bytes) || !buffer(UINT64(hw) * hh * 16, &l.half) || !buffer(UINT64(sw) * sh * 48, &l.small_) || !buffer(UINT64(hw) * hh * 4, &l.gain)) return false;
+    D3D12_DESCRIPTOR_HEAP_DESC hd2 = {}; hd2.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd2.NumDescriptors = 3; hd2.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    if (FAILED(h.dev->CreateDescriptorHeap(&hd2, __uuidof(ID3D12DescriptorHeap), reinterpret_cast<void **>(&l.heap)))) return false;
+    D3D12_CPU_DESCRIPTOR_HANDLE at = l.heap->GetCPUDescriptorHandleForHeapStart(); const UINT step = h.dev->GetDescriptorHandleIncrementSize(hd2.Type);
+    h.dev->CreateShaderResourceView(fresh, nullptr, at); at.ptr += step; h.dev->CreateShaderResourceView(own, nullptr, at); at.ptr += step;
+    D3D12_UNORDERED_ACCESS_VIEW_DESC v = {}; v.Format = DXGI_FORMAT_R8_UNORM; v.ViewDimension = D3D12_UAV_DIMENSION_BUFFER; v.Buffer.NumElements = w * hgt * 3; h.dev->CreateUnorderedAccessView(l.bytes, nullptr, &v, at);
+    l.on = true; return true;
+}
+// Both pictures have to be readable by shaders. Afterwards the finished bytes are on their way into "back".
+static void DoLight(LightStep &l, ID3D12Resource *back)
+{
+    h.list->SetDescriptorHeaps(1, &l.heap); h.list->SetComputeRootSignature(l.root); h.list->SetComputeRootDescriptorTable(0, l.heap->GetGPUDescriptorHandleForHeapStart());
+    ID3D12Resource *u[3] = { l.half, l.small_, l.gain }; for (UINT i = 0; i < 3; ++i) h.list->SetComputeRootUnorderedAccessView(i + 1, u[i]->GetGPUVirtualAddress());
+    h.list->SetComputeRoot32BitConstants(4, 11, &l.c, 0);
+    for (int i = 0; i < 6; ++i)
+    {
+        const bool tiny = i >= 1 && i <= 3; const int *s = l.c.v + (tiny ? 4 : 2);
+        if (l.c.f[0] <= 0 && i > 0 && i < 5) continue;
+        h.list->SetPipelineState(l.p[i]); h.list->Dispatch((s[0] + 7) / 8, (s[1] + 7) / 8, 1);
+        D3D12_RESOURCE_BARRIER b = {}; b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; h.list->ResourceBarrier(1, &b);
+    }
+    D3D12_RESOURCE_BARRIER b = Transition(l.bytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE); h.list->ResourceBarrier(1, &b);
+    h.list->CopyBufferRegion(back, 0, l.bytes, 0, UINT64(l.c.v[0]) * l.c.v[1] * 3);
+    b = Transition(l.bytes, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); h.list->ResourceBarrier(1, &b);
+}
 
 // Loaded by hand, like DLSS 5, and before the rights are gone: without them NVIDIA's startup stalls for 7 seconds. In its own folder, or it would load for photos too.
 static PFN_NR_Create g_sr_create; static PFN_NR_Evaluate g_sr_evaluate;
@@ -225,7 +354,7 @@ static bool Passes(VideoState &v, Chain &c, int reset, ID3D12Resource *in)
         DWORD code = 0; const NVSDK_NGX_Result r = Eval(c.f[k], &code); g_last_eval_result = static_cast<uint32_t>(r);
         if (code != 0 || NVSDK_NGX_FAILED(r)) { Log("[qs] pass %u failed 0x%08X, exception 0x%08X", unsigned(k), r, code); return false; }
         const bool last = k + 1 == c.f.size();
-        D3D12_RESOURCE_BARRIER b = Transition(c.out[k], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, last ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        D3D12_RESOURCE_BARRIER b = Transition(c.out[k], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, last ? kRead : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         h.list->ResourceBarrier(1, &b); in = c.out[k];
     }
     return true;
@@ -234,7 +363,7 @@ static void PassesDone(Chain &c)
 {
     for (size_t k = 0; k < c.f.size(); ++k)
     {
-        D3D12_RESOURCE_BARRIER b = Transition(c.out[k], k + 1 == c.f.size() ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        D3D12_RESOURCE_BARRIER b = Transition(c.out[k], k + 1 == c.f.size() ? kRead : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         h.list->ResourceBarrier(1, &b);
     }
 }
@@ -248,12 +377,12 @@ static int RunVideo()
     if (canGrow && !LoadUpscaler()) return 11;
     if (!DropRights()) { Log("[qs] couldn't give up its rights"); return 12; }
     if (!WriteAll(out, "RDY1", 4)) return 10;
-    uint32_t extra[3] = {}; VideoHeader vh = {};     // passes, finished width, finished height
-    if (!ReadAll(in, extra, sizeof(extra)) || !ReadAll(in, &vh, sizeof(vh)) || vh.magic != VIDEO_MAGIC || vh.width < 64 || vh.height < 64 || vh.width > 7680 || vh.height > 4320)
+    struct { uint32_t passes, w, h, matrix; float light, colours; } extra = {}; VideoHeader vh = {};     // matrix 0: the picture comes back as it is. 1: video colours (HD), 6: video colours (older)
+    if (!ReadAll(in, &extra, sizeof(extra)) || !ReadAll(in, &vh, sizeof(vh)) || vh.magic != VIDEO_MAGIC || vh.width < 64 || vh.height < 64 || vh.width > 7680 || vh.height > 4320)
     { Log("[qs] bad stream header"); return 2; }
     g_video_options = vh;
-    const int passes = int((std::min)(6u, (std::max)(1u, extra[0])));
-    const UINT ow = extra[1], oh = extra[2];
+    const int passes = int((std::min)(6u, (std::max)(1u, extra.passes)));
+    const UINT ow = extra.w, oh = extra.h;
     if (ow < vh.width || oh < vh.height || ow > 7680 || oh > 4320 || (!canGrow && (ow != vh.width || oh != vh.height))) { Log("[qs] bad size %ux%u", ow, oh); return 2; }
 
     VideoState v; Chain c; Upscale u; Slot slot[kSlots];
@@ -276,12 +405,14 @@ static int RunVideo()
         c.out.push_back(t);
     }
     const UINT row = v.w * 4, irow = iw * 4, cp = color.fp.Footprint.RowPitch, mp = v.mv.fp.Footprint.RowPitch, op = v.out_fp.Footprint.RowPitch;
+    LightStep l; if (extra.matrix && !StartLight(l, ow, oh, extra.light, extra.colours, extra.matrix, c.out.back(), bigger)) { Log("[qs] the light step didn't start"); return 13; }
+    const size_t bytes = l.on ? size_t(ow) * oh * 3 : size_t(row) * v.hgt * pics;
     Line empty, full, done;
     for (int i = 0; i < kSlots; ++i)
     {
         Slot &s = slot[i];
         if (!Buffer(D3D12_HEAP_TYPE_UPLOAD, UINT64(cp) * ih, &s.up_color, &s.p_color) || !Buffer(D3D12_HEAP_TYPE_UPLOAD, UINT64(mp) * v.hgt, &s.up_mv, &s.p_mv) ||
-            !Buffer(D3D12_HEAP_TYPE_READBACK, UINT64(op) * v.hgt * pics, &s.back, &s.p_back)) { Log("[qs] out of memory"); return 3; }
+            !Buffer(D3D12_HEAP_TYPE_READBACK, l.on ? UINT64(bytes) : UINT64(op) * v.hgt * pics, &s.back, &s.p_back)) { Log("[qs] out of memory"); return 3; }
         empty.put(i);
     }
 
@@ -301,9 +432,9 @@ static int RunVideo()
         {
             Slot &s = slot[i];
             if (h.fence->GetCompletedValue() < s.fence) { h.fence->SetEventOnCompletion(s.fence, ev); if (WaitForSingleObject(ev, 60000) != WAIT_OBJECT_0) { Log("[qs] the graphics card stopped answering"); ExitProcess(8); } }
-            VideoResultHeader r = { OUT_MAGIC, s.fh.index, 1u, row * v.hgt * pics, s.result, s.fh.pts };
+            VideoResultHeader r = { OUT_MAGIC, s.fh.index, 1u, uint32_t(bytes), s.result, s.fh.pts };
             bool ok = WriteAll(out, &r, sizeof(r));
-            if (op == row) ok = ok && WriteAll(out, s.p_back, size_t(row) * v.hgt * pics);
+            if (l.on || op == row) ok = ok && WriteAll(out, s.p_back, bytes);
             else
             {
                 static std::vector<BYTE> tmp; tmp.resize(size_t(row) * v.hgt * pics);
@@ -344,8 +475,9 @@ static int RunVideo()
             if (bad) break;
         }
         if ((u.on && !DoUpscale(u, v)) || !Passes(v, c, first || s.fh.reset, bigger)) { AbortCommands(); bad = 9; break; }
-        Copy(s.back, v.out_fp, c.out.back(), false);
-        if (u.on) { D3D12_PLACED_SUBRESOURCE_FOOTPRINT second = v.out_fp; second.Offset = UINT64(op) * v.hgt; Copy(s.back, second, u.out, false); UpscaleDone(u); }
+        if (l.on) DoLight(l, s.back); else Copy(s.back, v.out_fp, c.out.back(), false);
+        if (u.on && l.on) UpscaleDone(u);
+        else if (u.on) { D3D12_PLACED_SUBRESOURCE_FOOTPRINT second = v.out_fp; second.Offset = UINT64(op) * v.hgt; Copy(s.back, second, u.out, false); UpscaleDone(u); }
         PassesDone(c);
         s.result = g_last_eval_result; s.fence = EndCommands(); first = false;
         done.put(i);

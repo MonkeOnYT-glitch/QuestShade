@@ -9,6 +9,7 @@ import asyncio, ctypes, json, logging, logging.handlers, msvcrt, os, secrets, sh
 from collections import Counter as Tally, defaultdict
 from pathlib import Path
 
+import games
 import limits
 import lowrights
 
@@ -18,9 +19,10 @@ KEY_FILE = Path(os.environ.get("DLSS5_KEY_FILE", r"C:\QSBuild\dlss5\pc_key.txt")
 JOBS = Path(os.environ.get("DLSS5_JOBS", r"C:\QSBuild\dlss5\jobs"))
 HOME = Path(os.environ.get("DLSS5_HOME", r"C:\QSBuild\dlss5"))          # the log, the counter and the off switch live here
 QUEUE, PER_DAY, MINUTES_PER_DAY, PIECES_PER_DAY = 20, dict(video=20, photo=100), 60, 45_000
-MOST, EACH = 6, 3                      # videos at the same time, if the graphics card has the memory for it (see at_once). And how many of those one person can have
+MOST, EACH = 6, 5                      # videos at the same time while a game runs, if the graphics card has the memory for it (see at_once). And how many of those one person can have
+OTHERS = 3000                          # other programs use more graphics memory (MB) than this = treated like a game
 LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
-NEED, SPARE = dict(video=2100, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
+NEED, SPARE = dict(video=1650, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
 SILENT = 150                           # seconds without any progress = it hangs
 GONE = dict(sending=180, waiting=180, working=900, done=1800, failed=900)     # seconds without a word from the headset before its video is thrown away
 MIN_FREE = 25_000_000_000
@@ -45,8 +47,18 @@ def card(what="free"):
 
 
 def at_once(total):
-    """8 GB = 3 videos at the same time (a fourth made nothing faster there), 12 GB = 6. Worked out at every start, so a new graphics card needs no setting."""
+    """8 GB = 3 videos at the same time, 12 GB = 5, 16 GB = 6. Worked out at every start, so a new graphics card needs no setting."""
     return max(1, min(MOST, (total - 2 * SPARE) // NEED["video"]))
+
+
+def at_once_alone(total):
+    """No game running: 8 GB = 5, 12 GB and more = 8. The card is busy all the time from 2 on, so more of them doesn't make each one faster, but nobody waits in line."""
+    return 8 if total >= 12000 else 5 if total >= 7500 else at_once(total)
+
+
+def takes(j):
+    """Graphics memory (MB) one really takes, measured: every pass needs its own."""
+    return NEED["photo"] if j.photo else 1060 + 545 * (j.settings["passes"] - 1)
 
 
 class Counter:
@@ -78,7 +90,7 @@ class Counter:
 class Render:
     """One video or photo in its own low-rights process, see render.py."""
     def __init__(self, src, dst, settings):
-        self.at = 0.0; self.error = None; self.info = None; self.why = ""
+        self.at = 0.0; self.error = None; self.info = None; self.why = ""; self.paused = False
         self.f = open(dst, "w+b"); h = msvcrt.get_osfhandle(self.f.fileno()); os.set_handle_inheritable(h, True)
         si = subprocess.STARTUPINFO(); si.lpAttributeList = {"handle_list": [h]}
         env = {k: v for k, v in os.environ.items() if k.upper() not in ("DLSS5_KEY_FILE",)}
@@ -93,6 +105,7 @@ class Render:
         heard = [time.time()]; over = threading.Event()
         def look():
             while not over.wait(5):
+                if self.paused: heard[0] = time.time()
                 if time.time() - heard[0] > silent: self.error = "DLSS 5 got stuck on that one"; self.kill(); return
         threading.Thread(target=look, daemon=True).start()
         for line in self.p.stdout:
@@ -102,10 +115,13 @@ class Render:
             if "at" in m: self.at = float(m["at"])
             if "error" in m: self.error = str(m["error"])[:120]
             if m.get("done"): self.info = m
-        self.p.wait(); over.set(); self.f.close(); lowrights.end(self.job)
+        self.p.wait(); over.set(); self.f.close(); j, self.job = self.job, None; lowrights.end(j)
         self.why = " / ".join(err[-3:])
         if not self.info and not self.error: self.error = "DLSS 5 couldn't do that one"
         return self.info
+
+    def pause(self, on):
+        if self.job and on != self.paused: self.paused = on; lowrights.pause(self.job, on)
 
     def kill(self):
         try: self.p.kill()
@@ -126,7 +142,7 @@ class Job:
 
 class Server:
     def __init__(self):
-        self.jobs = {}; self.line = []; self.days = defaultdict(float); self.tasks = set(); self.places = at_once(card("total")); self.day = None; self.pieces = 0; self.wake = asyncio.Event()
+        self.jobs = {}; self.line = []; self.days = defaultdict(float); self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.pieces = 0; self.wake = asyncio.Event()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
         self.linked = False; self.ws = None; self.loop = asyncio.get_running_loop()
 
@@ -144,7 +160,7 @@ class Server:
     def state(self):
         if not self.on: return "Off"
         if not self.linked: return "Connecting"
-        n = len(self.working()); return f"Working on {n}" if n else "On"
+        now = self.working(); n = sum(bool(j.r and j.r.paused) for j in now); return (f"Working on {len(now)}" + (f", {n} paused for a game" if n else "")) if now else "On"
 
     def working(self): return [j for j in list(self.jobs.values()) if j.state == "working"]
 
@@ -231,8 +247,26 @@ class Server:
         """The first one always goes. More at the same time only if the graphics card has memory to spare, so a game on this PC isn't pushed out of it."""
         now = self.working()
         if not now: return True
-        soon = sum(NEED[x.kind] for x in now if time.time() - x.began < 6)      # these have only just started and don't have theirs yet
-        return await asyncio.to_thread(card) - soon >= NEED[j.kind] + SPARE
+        if not self.game: return sum(map(takes, now)) + takes(j) <= self.total + (NEED["photo"] if j.photo else 0)      # Windows moves what nobody is looking at out of the way
+        soon = sum(takes(x) for x in now if time.time() - x.began < 6)      # these have only just started and don't have theirs yet
+        return await asyncio.to_thread(card) - soon >= takes(j) + SPARE
+
+    def look(self):
+        """A game on this PC comes first: fewer at the same time, and the ones too many stand still until it's closed."""
+        now = [j for j in self.working() if j.r]; game = games.playing()
+        if not game and self.total - card() - sum(map(takes, now)) > OTHERS: game = "something that uses the graphics card a lot"
+        if (game is None) != (self.game is None): show(f"{game} is running, up to {at_once(self.total)} videos at once" if game else f"no game running, up to {at_once_alone(self.total)} videos at once")
+        self.game = game; self.places = at_once(self.total) if game else at_once_alone(self.total)
+        for n, j in enumerate(sorted((j for j in now if not j.photo), key=lambda j: j.began)):
+            stop = bool(game) and n >= self.places
+            if j.r.paused != stop and (not stop or time.time() - j.began > 10): j.r.pause(stop)      # not while it's still starting its programs
+
+    async def guard(self):
+        while True:
+            try: await asyncio.to_thread(self.look)
+            except Exception as e: show("problem:", repr(e))
+            if self.line: self.wake.set()
+            await asyncio.sleep(3 if self.jobs else 10)
 
     async def work(self):
         while True:
@@ -307,7 +341,7 @@ class Server:
     async def main(self):
         if JOBS.exists(): shutil.rmtree(JOBS, ignore_errors=True)          # nothing survives a restart
         JOBS.mkdir(parents=True, exist_ok=True)
-        side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.watch())]
+        side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.guard()), asyncio.create_task(self.watch())]
         try: await self.talk()
         finally:
             for t in side: t.cancel()

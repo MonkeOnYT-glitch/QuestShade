@@ -205,6 +205,28 @@ QSGeo QSGetGeo(float2 uv)
     return g;
 }
 
+// Clouds and nothing else: the only world effect most people have on, so it doesn't need the whole heavy pass.
+half3 QSSkyOnly(half3 c, float2 uv)
+{
+    UNITY_BRANCH if (_QS_Cloud.x > 0 && _QS_NoWorld < 0.5)
+    {
+        float raw = SampleSceneDepth(uv);
+        UNITY_BRANCH if (Linear01Depth(raw, _ZBufferParams) > 0.995)
+        {
+        #if UNITY_REVERSED_Z
+            float3 o = QSWorldFromDepth(uv, 1);
+        #else
+            float3 o = QSWorldFromDepth(uv, 0);
+        #endif
+            float3 w = QSWorldFromDepth(uv, raw);
+            half3 was = c;
+            c = QSClouds(c, uv, normalize(w - o));
+            UNITY_BRANCH if (_QS_Panels.x > 0) c = lerp(c, was, QSPanels(o, w));
+        }
+    }
+    return c;
+}
+
 bool QSWorldOn() { return _QS_NoWorld < 0.5 && (_QS_MB.x > 0 || _QS_Wet.x > 0 || _QS_Cloud.x > 0 || _QS_Under > 0); }
 
 half3 QSWorldFx(half3 c, float2 uv, QSGeo g)

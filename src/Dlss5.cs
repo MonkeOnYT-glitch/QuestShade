@@ -19,14 +19,18 @@ namespace QuestShade
         public static readonly float[][] Looks = { new[] { 0.7f, 0.75f, 0.75f, 1f }, new[] { 1f, 1f, 1f, 1f }, new[] { 1f, 1.4f, 1.5f, 1f }, new[] { 1f, 2f, 2f, 1.5f } };
 
         private const string Server = "https://questshade-dlss5.questshade.workers.dev/v1";
-        private const int MaxSeconds = 30 * 60, MaxWaiting = 10, AtOnce = 3;
+        private const int MaxSeconds = 30 * 60, MaxWaiting = 10, AtOnce = 5;
         private static readonly int[] Again = { 1, 3, 5, 10, 10 };
+        private const int LaterMinutes = 3;
 
         private class Stop : Exception { public Stop(string m) : base(m) { } }
         private sealed class Later : Stop { public Later(string m) : base(m) { } }     // might work in a few minutes
-        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong, Auto; public int Sent, Tries; public long NotBefore; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
+        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong, Auto, Later, Done; public int Sent, Tries; public long NotBefore; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
 
         private static Config _cfg;
+        public const string PcDown = "MonkeOnYT's PC is down right now. Check back later.";
+        // The PC that does the work is off, or doesn't answer. Asked again while the menu page is open, and noticed when sending.
+        public static bool Down { get; private set; }
         private static volatile bool _recording, _on, _auto, _tooLong, _asking;
         private static volatile string _status = Nothing, _info = "";
         private const string Nothing = "Record a video or take a photo first";
@@ -58,12 +62,77 @@ namespace QuestShade
         private static void Say(string full, string brief) { if (_me != null && !_me.Cancel) { _me.Long = full; _me.Short = brief; } }
         public static string Info => _info;     // what the server says about itself: on or off, and how much it has done
 
-        public static void Init(Config cfg) { _cfg = cfg; _on = cfg.Dlss; _auto = cfg.DlssAuto; }
+        public static void Init(Config cfg) { _cfg = cfg; _on = cfg.Dlss; _auto = cfg.DlssAuto; if (_on) LoadLater(); else try { File.Delete(LaterList); } catch { } }
 
         // Left over from a game that closed half way.
         public static void Clean(string folder)
         {
-            try { foreach (var p in new[] { "*.dlss5", "*.dlss5part" }) foreach (var f in Directory.GetFiles(folder, p)) File.Delete(f); } catch { }
+            var keep = new System.Collections.Generic.HashSet<string>(); lock (Gate) foreach (var i in Files) keep.Add(Path.GetFileName(i.File));
+            try { foreach (var p in new[] { "*.dlss5", "*.dlss5part" }) foreach (var f in Directory.GetFiles(folder, p)) if (!keep.Contains(Path.GetFileName(f))) File.Delete(f); } catch { }
+        }
+
+        // ---------- queue for later: these wait for the PC however long it takes, also after closing the game ----------
+
+        private static string LaterList => Path.Combine(Config.Root, "dlss5-later.txt");
+        private static void SaveLater()     // inside the lock
+        {
+            try
+            {
+                var s = new StringBuilder();
+                foreach (var i in Files) if (i.Later) s.Append(i.Photo ? "photo" : "video").Append('|').Append(i.Copy ? 1 : 0).Append('|').Append(i.Sent).Append('|').Append(i.Name.Replace("|", "")).Append('|').Append(i.File).Append('\n');
+                if (s.Length > 0) File.WriteAllText(LaterList, s.ToString()); else if (File.Exists(LaterList)) File.Delete(LaterList);
+            }
+            catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't save the queue: " + e.Message); }
+        }
+        private static void LoadLater()
+        {
+            try
+            {
+                if (!File.Exists(LaterList)) return;
+                lock (Gate)
+                {
+                    foreach (var l in File.ReadAllLines(LaterList))
+                    {
+                        var p = l.Split(new[] { '|' }, 5);
+                        if (p.Length < 5 || !File.Exists(p[4]) || Queue.Count >= MaxWaiting) continue;
+                        int.TryParse(p[2], out int sent);
+                        var i = new Item { Photo = p[0] == "photo", Copy = p[1] == "1", Sent = sent, Tries = sent > 0 ? 1 : 0, Name = p[3], File = p[4], Later = true, NotBefore = Environment.TickCount64 + 20000 };
+                        Files.Add(i); Queue.Add(i);
+                    }
+                    _queued = Queue.Count; SaveLater();
+                    if (_queued > 0) { _status = Waiting(_queued); Mod.Log.Msg($"DLSS 5: {_queued} from last time still waiting for the PC"); }
+                }
+            }
+            catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't read the queue: " + e.Message); }
+        }
+        private static string Waiting(int n) => n == 1 ? "1 is queued. It sends itself when the PC is back" : n + " are queued. They send themselves when the PC is back";
+
+        // Main thread, the "Queue for later" button. Returns what to tell the player.
+        public static string QueueLater()
+        {
+            if (!_on) return null;
+            lock (Gate)
+            {
+                foreach (var i in new[] { _video, _photo })
+                    if (i != null && !i.Done && !i.TooLong && !Active.Contains(i) && !Queue.Contains(i) && Queue.Count < MaxWaiting && File.Exists(i.File)) Queue.Add(i);
+                int n = 0; long at = Environment.TickCount64 + LaterMinutes * 60000L;
+                foreach (var i in Queue)
+                {
+                    n++; if (i.Later) continue;
+                    i.Later = true; if (i.Sent > 0 && i.Tries == 0) i.Tries = 1; i.NotBefore = at;
+                    // A name of its own: the short ones are used again after a restart.
+                    if (i.Copy) try { var to = Path.Combine(Path.GetDirectoryName(i.File), "later-" + DateTime.UtcNow.Ticks + "-" + ++_copies + ".dlss5"); File.Move(i.File, to); i.File = to; } catch { }
+                }
+                _queued = Queue.Count; SaveLater();
+                if (n == 0) return Active.Count > 0 ? "That one is already on its way" : "Nothing to queue. Record a video or take a photo first";
+                return _status = Waiting(n);
+            }
+        }
+        private static void Back()     // it answers again: don't wait any longer
+        {
+            Down = false; int n = 0;
+            lock (Gate) foreach (var i in Queue) if (i.Later && i.NotBefore > 0) { i.NotBefore = 0; n++; }
+            if (n > 0) Mod.Log.Msg("DLSS 5: the PC is back, sending what was queued");
         }
 
         public static void Switch(bool on)
@@ -78,10 +147,12 @@ namespace QuestShade
         {
             lock (Gate)
             {
+                foreach (var i in Queue) i.Later = false;
                 Queue.Clear(); _queued = 0;
-                foreach (var i in Active) { i.Cancel = true; i.Long = "Stopping"; i.Short = "stopping"; }
-                Sweep();
+                foreach (var i in Active) { i.Cancel = true; i.Later = false; i.Long = "Stopping"; i.Short = "stopping"; }
+                Sweep(); SaveLater();
             }
+            _status = Nothing;
         }
 
         // Main thread, when a recording ends.
@@ -189,9 +260,11 @@ namespace QuestShade
                     using var late = new CancellationTokenSource(15000);
                     using var a = Http.GetAsync(Server + "/status", late.Token).GetAwaiter().GetResult();
                     string t = a.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                    _info = (int)a.StatusCode == 200 && t.Contains("\"on\":true") ? $"Server is on. {Count(t, "video")} and {Count(t, "photo")} done so far" : "The server is off right now";
+                    if ((int)a.StatusCode == 200 && t.Contains("\"on\":true")) { _info = $"Server is on. {Count(t, "video")} and {Count(t, "photo")} done so far"; Back(); }
+                    else { _info = PcDown; Down = true; }
                 }
-                catch { _info = "Can't reach the server"; }
+                catch (OperationCanceledException) { _info = PcDown; Down = true; }     // no answer in 15 seconds
+                catch { _info = "Can't reach the server. Check your internet"; Down = false; }
                 finally { _asking = false; }
             }) { IsBackground = true, Name = "QuestShade DLSS 5 status" }.Start();
         }
@@ -220,20 +293,31 @@ namespace QuestShade
                 Mod.Log.Msg($"DLSS 5: the finished {(item.Photo ? "photo" : "video")} is back ({new FileInfo(part).Length / 1000000f:0.0} MB)");
                 if (item.Photo) { PhotoSaver.PublishPhoto(Path.GetFileName(result), File.ReadAllBytes(part)); File.Delete(part); }
                 else { File.Move(part, result, true); PhotoSaver.PublishVideo(result, false); }
-                _status = "Done, it's in your gallery next to the normal one"; Mod.Log.Msg("DLSS 5: saved as " + Path.GetFileName(result));
+                lock (Gate) { item.Done = true; item.Later = false; SaveLater(); }
+                Down = false; _status = "Done, it's in your gallery next to the normal one"; Mod.Log.Msg("DLSS 5: saved as " + Path.GetFileName(result));
             }
             catch (Exception e)
             {
                 try { File.Delete(part); } catch { }
                 bool ours = e is Stop; string say = ours ? e.Message : "Couldn't reach the server. Check your internet"; bool again = false;
                 // One that went by itself also tries again by itself: after 1, 3, 5, 10 and 10 minutes.
-                if (item.Auto && (!ours || e is Later) && item.Tries < Again.Length)
+                if (item.Later && (!ours || e is Later))
+                    lock (Gate)
+                    {
+                        if (_on && !item.Cancel)
+                        {
+                            again = true; item.Tries++; item.NotBefore = Environment.TickCount64 + LaterMinutes * 60000L;
+                            Queue.Add(item); _queued = Queue.Count; say = Waiting(_queued); SaveLater();
+                        }
+                    }
+                else if (item.Auto && (!ours || e is Later) && item.Tries < Again.Length)
                     lock (Gate)
                         if (_on && _auto && !item.Cancel)
                         {
                             again = true; int min = Again[item.Tries++]; item.NotBefore = Environment.TickCount64 + min * 60000L;
                             Queue.Add(item); _queued = Queue.Count; say = (ours ? "The server can't take it right now" : "Couldn't reach the server") + $". Trying again in {min} min";
                         }
+                if (!again && item.Later) lock (Gate) { item.Later = false; SaveLater(); }
                 _status = say;
                 if (ours) Mod.Log.Msg("DLSS 5: " + e.Message); else Mod.Log.Warning("DLSS 5: " + e.GetType().Name + ": " + e.Message + (e.InnerException != null ? " / " + e.InnerException.Message : ""));
                 if (!item.Cancel && !again && !(item.Auto && item.Photo)) PhotoSaver.Toast("DLSS 5: " + say);
@@ -365,12 +449,12 @@ namespace QuestShade
             var m = Regex.Match(s ?? "", "\"" + k + "\":(-?[0-9.]+)");
             return m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
         }
-        private static Stop Refused(string text) { var e = Field(text, "error"); return e == null || e == "off" || e == "busy" ? new Later(Why(text)) : new Stop(Why(text)); }
+        private static Stop Refused(string text) { var e = Field(text, "error"); if (e == "off") { Down = true; _info = PcDown; } return e == null || e == "off" || e == "busy" ? new Later(Why(text)) : new Stop(Why(text)); }
         private static string Why(string text)
         {
             var e = Field(text, "error");
             if (e == null) return "The server had a problem. Try again later";
-            if (e == "off") return "The DLSS 5 server is off right now. Try again later";
+            if (e == "off") return PcDown;
             if (e == "busy") return "The server is very busy. Try again in a minute";
             e = e.Replace("<", "").Replace(">", "").Replace("\n", " ");
             return e.Length > 90 ? e.Substring(0, 90) : e;

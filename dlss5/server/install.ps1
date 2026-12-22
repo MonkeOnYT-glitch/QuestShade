@@ -7,7 +7,7 @@ if ($old) { Stop-ScheduledTask -TaskName $name; Unregister-ScheduledTask -TaskNa
 if ($Remove) { 'The DLSS 5 server is off and no longer starts with Windows.'; return }
 
 New-Item -ItemType Directory -Force "$To\server" | Out-Null
-foreach ($f in 'server.py', 'render.py', 'faces.py', 'limits.py', 'lowrights.py') { Copy-Item "$PSScriptRoot\$f" "$To\server\$f" -Force }
+foreach ($f in 'server.py', 'render.py', 'faces.py', 'games.py', 'light.py', 'limits.py', 'lowrights.py') { Copy-Item "$PSScriptRoot\$f" "$To\server\$f" -Force }
 & "$PSScriptRoot\build_faces.bat" "$To\run"
 foreach ($f in "$To\py\Scripts\pythonw.exe", "$To\run\faces.exe", "$To\run\nvngx.dll", "$To\run\nvngx_dlssnr.dll", "$To\pc_key.txt") { if (-not (Test-Path $f)) { throw "Missing: $f" } }
 

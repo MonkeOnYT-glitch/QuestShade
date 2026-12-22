@@ -467,9 +467,9 @@ namespace QuestShade
             Status = "active";
         }
 
-        // The final pass comes in four sizes (see the shader). The whole thing is far too heavy to run when nothing needs it: Quest GPUs
+        // The final pass comes in a few sizes (see the shader). The whole thing is far too heavy to run when nothing needs it: Quest GPUs
         // slow down for code that is only there, not just for code that runs. So each camera gets the smallest one that does the job.
-        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM", "QS_LITE_SOFT" };
+        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM", "QS_LITE_SOFT", "QS_LITE_SKY" };
         private readonly System.Collections.Generic.Dictionary<IntPtr, int> _variant = new System.Collections.Generic.Dictionary<IntPtr, int>();
         private int _headVariant = -1;
         private bool SetVariant(Material m, int v)
@@ -485,9 +485,9 @@ namespace QuestShade
             if (m == null) return;
             bool shadow = ShadowMap.Drawing;
             var live = m.GetVector(ID.Live);
-            bool full = WorldFx.Active || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
-            int v = full ? 0 : shadow && ShadowMap.SoftOn ? 4 : live.x > 0f ? 3 : shadow ? 2 : 1;
-            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 4 ? "colours + soft shadows" : "colours + shadows + bloom")); }
+            bool full = WorldFx.Heavy || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
+            int v = full ? 0 : shadow && ShadowMap.SoftOn ? 4 : WorldFx.Active ? 5 : live.x > 0f ? 3 : shadow ? 2 : 1;
+            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 4 ? "colours + soft shadows" : v == 5 ? "colours + shadows + bloom + clouds" : "colours + shadows + bloom")); }
         }
 
         public static Action<bool> LensHide;

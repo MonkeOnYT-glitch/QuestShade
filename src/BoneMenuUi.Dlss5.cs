@@ -9,7 +9,7 @@ namespace QuestShade
     {
         private static readonly Color Green = new Color(0.46f, 0.88f, 0.16f), Warn = new Color(1f, 0.55f, 0.2f), Soft = new Color(0.75f, 0.8f, 0.86f);
         private static Page _page, _more; private static Config _cfg;
-        private static FunctionElement _status, _info; private static bool _redraw; private static float _next, _ask;
+        private static FunctionElement _status, _info; private static bool _redraw, _down; private static float _next, _ask;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Build(Page root, Config cfg)
@@ -41,7 +41,9 @@ namespace QuestShade
             p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _ask = 0; _redraw = true; });
             if (!cfg.Dlss) return;
             p.CreateBool("Send new ones by itself", Green, cfg.DlssAuto, v => { Dlss5.Auto(v); _redraw = true; });
-            _info = Text(Info(), Soft);
+            _down = Dlss5.Down;
+            _info = Text(Info(), _down ? Warn : Soft);
+            if (_down) p.CreateFunction("Queue for later", Color.green, () => BoneMenuUi.Notify(Dlss5.QueueLater() ?? "Nothing to queue", 4f));
             if (!cfg.DlssAuto) SendButtons(p, "");
             _status = Text(Dlss5.Status, Color.white);
             p.CreateEnum("Look", Color.white, cfg.DlssLook, v =>
@@ -81,6 +83,7 @@ namespace QuestShade
             _next = Time.unscaledTime + 0.5f;
             if (Menu.CurrentPage != _page) return;
             if (Time.unscaledTime > _ask) { _ask = Time.unscaledTime + 20f; Dlss5.AskInfo(); }
+            if (Dlss5.Down != _down) { Draw(); return; }
             if (_info != null && _info.ElementName != Info()) _info.ElementName = Info();
             var s = Dlss5.Status;
             if (_status.ElementName != s) _status.ElementName = s;

@@ -28,8 +28,13 @@ Shader "Hidden/QuestShade/FinalBlit"
             // Small versions of this pass. A Quest GPU pays for code it doesn't even run (a big shader needs more registers than it has and
             // spills them to memory: 2.0.1 ran at 10-15 fps with everything switched off), so what isn't in use is left out of the program.
             // none = everything, QS_LITE = colours only, QS_LITE_SHADOW = + crisp shadows, QS_LITE_BLOOM = + headset bloom,
-            // QS_LITE_SOFT = the same with soft shadow edges.
-            #pragma multi_compile_local_fragment _ QS_LITE QS_LITE_SHADOW QS_LITE_BLOOM QS_LITE_SOFT
+            // QS_LITE_SOFT = the same with soft shadow edges, and clouds, QS_LITE_SKY = crisp shadows + bloom + clouds.
+            #pragma multi_compile_local_fragment _ QS_LITE QS_LITE_SHADOW QS_LITE_BLOOM QS_LITE_SOFT QS_LITE_SKY
+            #if defined(QS_LITE_SOFT) || defined(QS_LITE_SKY)
+                #define QS_SKY 1
+            #else
+                #define QS_SKY 0
+            #endif
             #if defined(QS_LITE)
                 #define QS_SHADOWS 0
                 #define QS_BLOOM 0
@@ -38,7 +43,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 #define QS_SHADOWS 1
                 #define QS_BLOOM 0
                 #define QS_FULL 0
-            #elif defined(QS_LITE_BLOOM) || defined(QS_LITE_SOFT)
+            #elif defined(QS_LITE_BLOOM) || defined(QS_LITE_SOFT) || defined(QS_LITE_SKY)
                 #define QS_SHADOWS 1
                 #define QS_BLOOM 1
                 #define QS_FULL 0
@@ -460,6 +465,9 @@ Shader "Hidden/QuestShade/FinalBlit"
 
             half3 FetchMainFrom(half3 c, float2 uv)
             {
+            #if QS_SKY
+                c = QSSkyOnly(c, uv);
+            #endif
             #if QS_FULL
                 bool dof = _QS_Live.y > 0 && _QS_Dof.x > 0;
                 QSGeo g = (QSGeo)0;
@@ -594,6 +602,8 @@ Shader "Hidden/QuestShade/FinalBlit"
             #endif
             #if QS_FULL
                 UNITY_BRANCH if (QSWorldOn()) c = QSWorldFx(c, uv, QSGetGeo(uv));
+            #elif QS_SKY
+                c = QSSkyOnly(c, uv);
             #endif
                 half coc = 0;
                 UNITY_BRANCH if (_QS_Dof.x > 0) coc = CoC(SceneDist(uv), FocusDist());

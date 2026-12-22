@@ -50,3 +50,14 @@ def put_in(jobh, popen):
 
 def end(jobh):
     k.CloseHandle.argtypes = [W.HANDLE]; k.CloseHandle(jobh)
+
+
+def pause(jobh, on):
+    """Everything in the job stands still, or goes on."""
+    nt = C.WinDLL("ntdll"); k.OpenProcess.restype = W.HANDLE; k.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]; k.CloseHandle.argtypes = [W.HANDLE]
+    k.QueryInformationJobObject.argtypes = [W.HANDLE, C.c_int, C.c_void_p, W.DWORD, C.c_void_p]
+    b = (C.c_size_t * 33)()          # two 32 bit counts, then the ids
+    if not k.QueryInformationJobObject(jobh, 3, b, C.sizeof(b), None): return
+    for pid in b[1:1 + (b[0] >> 32)]:
+        h = k.OpenProcess(0x0800, False, pid)
+        if h: (nt.NtSuspendProcess if on else nt.NtResumeProcess)(W.HANDLE(h)); k.CloseHandle(h)

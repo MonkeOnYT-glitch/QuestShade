@@ -25,6 +25,8 @@ namespace QuestShade
 
         // Anything that needs scene depth and eye matrices.
         public static bool Active { get; private set; }
+        // Of those: needs the whole heavy final pass. Clouds have a small one of their own.
+        public static bool Heavy { get; private set; }
 
         public static void OnLevel() { _havePrev = false; _sun = null; _sunAt = 0f; _ld = null; _probes = null; _probeAt = 0f; }
 
@@ -37,6 +39,7 @@ namespace QuestShade
             _blur = heavy ? cfg.HeadsetBlur : 0f;
             bool lensWater = on && cfg.OverlayCamera == Overlay.Underwater;
             Active = head != null && (wet > 0.01f || clouds > 0.01f || _blur > 0.01f || lensWater || (on && cfg.OverlayHeadset == Overlay.Underwater));
+            Heavy = Active && (wet > 0.01f || _blur > 0.01f || lensWater || cfg.OverlayHeadset == Overlay.Underwater);
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
             _wind += new Vector2(0.0035f, 0.0014f) * (cfg.CloudSpeed * dt);
             if (_wind.x > 100f) _wind -= new Vector2(100f, 0f);
