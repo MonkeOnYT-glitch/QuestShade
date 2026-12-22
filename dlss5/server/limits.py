@@ -27,5 +27,5 @@ def settings(d):
     look = d.get("look"); look = look if look in LOOKS else USUAL
     style, i, l, e, k = LOOKS[look]
     return dict(look=look, style=style, lossless=d.get("lossless") is not False, passes=int(_num(d, "passes", PASSES, 1, 3)), intensity=float(_num(d, "intensity", i, 0, 1)),
-                light=float(_num(d, "light", l, 0, 3)), detail=float(_num(d, "detail", e, 0, 3)), skin=float(_num(d, "skin", k, 0, 3)), colours=float(_num(d, "colours", COLOURS, 0, 1)),
+                light=float(_num(d, "light", l, 0, 3)), detail=float(_num(d, "detail", e, 0, 3)), skin=float(_num(d, "skin", k, 0, 3)), colours=float(_num(d, "colours", COLOURS, 0, 1)), faces=d.get("faces") is not False,
                 room=int(_num(d, "room", BIGGEST, 50_000_000, BIGGEST)))     # how big a file the headset has space for
