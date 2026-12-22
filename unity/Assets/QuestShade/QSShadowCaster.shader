@@ -10,14 +10,7 @@ Shader "Hidden/QuestShade/ShadowCaster"
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
-        Pass
-        {
-            ZWrite On
-            ZTest LEqual
-            Cull Off
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
+        HLSLINCLUDE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             CBUFFER_START(UnityPerMaterial)
             float4 _MainTex_ST;
@@ -47,6 +40,39 @@ Shader "Hidden/QuestShade/ShadowCaster"
                 UNITY_BRANCH if (_QS_Clip > 0) clip(SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv).a - _QS_Clip);
                 return float4(i.dist, 0, 0, 1);
             }
+            // 8 mm bigger all around: at the very edge of an arm or leg the map would otherwise only hold the part in front of it, a hair-thin dark line.
+            struct FarAttributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; float3 normalOS : NORMAL; };
+            Varyings VertFar(FarAttributes i)
+            {
+                float3 n = TransformObjectToWorldDir(i.normalOS, false);
+                Attributes a; a.uv = i.uv; a.positionOS = float4(TransformWorldToObject(TransformObjectToWorld(i.positionOS.xyz) + n * (0.008 / max(length(n), 1e-4))), 1);
+                return Vert(a);
+            }
+            float4 FragFar(Varyings i) : SV_Target { return Frag(i) + float4(0.02, 0, 0, 0); }
+        ENDHLSL
+        // Keeps the nearest, also next to the NPCs that are in the map already (those aren't in the depth buffer any more).
+        Pass
+        {
+            ZWrite On
+            ZTest LEqual
+            Cull Off
+            BlendOp Min
+            Blend One One
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            ENDHLSL
+        }
+        // NPCs: their far side instead of the near one. Everything behind them gets their shadow, and nothing of themselves does.
+        // Drawn first, into a depth buffer that was cleared to "right in front".
+        Pass
+        {
+            ZWrite On
+            ZTest GEqual
+            Cull Off
+            HLSLPROGRAM
+            #pragma vertex VertFar
+            #pragma fragment FragFar
             ENDHLSL
         }
     }

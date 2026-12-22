@@ -329,7 +329,7 @@ namespace QuestShade
         // ---- What the shadow map draws. Rigid things (guns, crates, cones) are drawn straight from the game's own object: no copy to make,
         // and none to move along every frame. Bodies too: they are told to keep moving while nobody looks at them (the game stops animating
         // those), which costs far less than a second copy of every body. Only parts the game hides get a copy.
-        private sealed class Caster { public Renderer R; public Material[] M; public SkinnedMeshRenderer Woken; }
+        private sealed class Caster { public Renderer R; public Material[] M; public SkinnedMeshRenderer Woken; public bool Npc; }
         private static readonly List<Caster> _bodyCasts = new List<Caster>(), _heldCasts = new List<Caster>();
         public static int CastVersion { get; private set; }
 
@@ -385,24 +385,27 @@ namespace QuestShade
                 if (off + size > range * 0.96f - 0.6f) _pickFar.Add(c);
             }
         }
-        public static void DrawPicked(CommandBuffer cb, bool near)
+        // NPCs are drawn on their own, before everything else: with their far side (second pass of the shader), so they never shade themselves.
+        public static bool NpcsPicked() => _pickNear.Exists(c => c.Npc) || _pickFar.Exists(c => c.Npc);
+        public static bool NpcsCast() => _groups.Exists(g => g.Npc);
+        public static void DrawPicked(CommandBuffer cb, bool near, bool npcs)
         {
             foreach (var c in near ? _pickNear : _pickFar)
-                for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, 0);
+                if (c.Npc == npcs) for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, npcs ? 1 : 0);
         }
 
-        public static void DrawCasts(CommandBuffer cb, Transform skip = null)
+        public static void DrawCasts(CommandBuffer cb, Transform skip, bool npcs)
         {
             // Your body counts even while a camera has your head or body hidden: that is only for that camera's picture.
-            Draw(cb, _bodyCasts, true); Draw(cb, _heldCasts);
-            foreach (var g in _groups) if (skip == null || g.Root == null || (g.Root != skip && !skip.IsChildOf(g.Root))) Draw(cb, g.Casts);
+            if (!npcs) { Draw(cb, _bodyCasts, true); Draw(cb, _heldCasts); }
+            foreach (var g in _groups) if (g.Npc == npcs) if (skip == null || g.Root == null || (g.Root != skip && !skip.IsChildOf(g.Root))) Draw(cb, g.Casts);
         }
         private static void Draw(CommandBuffer cb, List<Caster> list, bool hiddenToo = false)
         {
             foreach (var c in list)
             {
                 if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy) continue;
-                for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, 0);
+                for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, c.Npc ? 1 : 0);
             }
         }
 
@@ -783,6 +786,7 @@ namespace QuestShade
                     lens.SetActive(false);
                     grp.Copies.Add(lens.GetComponent<Renderer>()); grp.Objs.Add(lens); _othersLens.Add(lens);
                 }
+                foreach (var c in grp.Casts) c.Npc = npc;
                 if (npc) { meshes = meshes0; skins = skins0; npcs++; if (_npcLogs < 3 && grp.Casts.Count > 0) { _npcLogs++; Mod.Log.Msg($"Shadows: NPC '{root.name}' casts a shadow ({grp.Meshes} meshes)"); } }
                 if (body != null)
                 {

@@ -13,7 +13,7 @@ public static class BuildBundles
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { GraphicsDeviceType.Direct3D11, GraphicsDeviceType.Vulkan });
 
-        var shaders = new[] { "Assets/QuestShade/QSFinalBlit.shader", "Assets/QuestShade/QSScreen.shader", "Assets/QuestShade/QSYUV.shader", "Assets/QuestShade/QSPost.shader", "Assets/QuestShade/QSBody.shader", "Assets/QuestShade/QSOutline.shader", "Assets/QuestShade/QSBeam.shader", "Assets/QuestShade/QSShadow.shader", "Assets/QuestShade/QSShadowCaster.shader", "Assets/QuestShade/QSGlow.shader", "Assets/QuestShade/QSBlood.shader", "Assets/QuestShade/QSBloodPaint.shader" };
+        var shaders = new[] { "Assets/QuestShade/QSFinalBlit.shader", "Assets/QuestShade/QSScreen.shader", "Assets/QuestShade/QSYUV.shader", "Assets/QuestShade/QSPost.shader", "Assets/QuestShade/QSBody.shader", "Assets/QuestShade/QSOutline.shader", "Assets/QuestShade/QSBeam.shader", "Assets/QuestShade/QSShadow.shader", "Assets/QuestShade/QSShadowCaster.shader", "Assets/QuestShade/QSWallCaster.shader", "Assets/QuestShade/QSGlow.shader", "Assets/QuestShade/QSBlood.shader", "Assets/QuestShade/QSBloodPaint.shader" };
         foreach (var shader in shaders)
         {
             AssetDatabase.ImportAsset(shader, ImportAssetOptions.ForceUpdate);
@@ -21,14 +21,15 @@ public static class BuildBundles
             if (sh == null || ShaderUtil.ShaderHasError(sh)) { Debug.LogError("[QS] shader has errors: " + shader); EditorApplication.Exit(2); return; }
         }
         var names = new System.Collections.Generic.List<string>(shaders);
-        foreach (var t in new[] { "QSOvFrost", "QSOvBlood", "QSOvLens", "QSOvTile" })
+        foreach (var t in new[] { "QSOvFrost", "QSOvBlood", "QSOvLens", "QSOvTile", "QSStamp", "QSHudAxon", "QSHudGoPro", "QSHudText" })
         {
-            var p = "Assets/QuestShade/Overlays/" + t + ".png"; bool tile = t == "QSOvTile";
+            var p = "Assets/QuestShade/Overlays/" + t + ".png"; bool hud = t.StartsWith("QSHud"), tile = t == "QSOvTile" || t == "QSStamp" || hud;
             AssetDatabase.ImportAsset(p);
             var ti = (TextureImporter)AssetImporter.GetAtPath(p);
             ti.sRGBTexture = false; ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.alphaIsTransparency = false; ti.mipmapEnabled = tile; ti.isReadable = false;
-            ti.wrapMode = tile ? TextureWrapMode.Repeat : TextureWrapMode.Clamp; ti.filterMode = tile ? FilterMode.Trilinear : FilterMode.Bilinear; ti.maxTextureSize = 2048;
-            ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.ASTC_6x6, compressionQuality = 100 });
+            ti.wrapMode = t == "QSOvTile" ? TextureWrapMode.Repeat : TextureWrapMode.Clamp; ti.filterMode = tile ? FilterMode.Trilinear : FilterMode.Bilinear; ti.maxTextureSize = 2048;
+            ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = hud ? TextureImporterFormat.RGBA32 : t == "QSStamp" ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6, compressionQuality = 100 });
+            if (t == "QSStamp" || hud) ti.npotScale = TextureImporterNPOTScale.None;
             ti.SaveAndReimport();
             names.Add(p);
         }

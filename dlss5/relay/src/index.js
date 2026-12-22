@@ -4,7 +4,11 @@ import { DurableObject } from "cloudflare:workers";
 // Secrets: PC_KEY (only the PC has it), SALT (turns an internet address into a number that can't be turned back).
 const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 40;
 // Pieces of video take turns over four lanes, each with its own connection to the PC: one connection alone only gets a third of the PC's internet.
-const LANES = 4, lane = k => (k ? "lane" + k : "main");
+// All of them end in ONE relay object. Cloudflare counts how long each object is awake, and the free plan has room for one that never sleeps
+// (24 h = 11,059 of 13,000 GB-s). Four objects, one per lane, used that up by 14:35 on 2026-12-22 and everything stopped until midnight UTC.
+const LANES = 4;
+// Pieces that may be in the relay's memory (128 MB) at the same time. The rest wait outside, nothing of them is read yet.
+const MAX_BIG = 8;
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 const sha = async s => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -26,28 +30,24 @@ export function route(method, path) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    const relay = k => env.RELAY.get(env.RELAY.idFromName(lane(k)));
+    const relay = env.RELAY.get(env.RELAY.idFromName("main"));
     const pc = url.pathname.match(/^\/pc(?:\/([1-3]))?$/);
-    if (pc) return relay(+(pc[1] || 0)).fetch(req);
+    if (pc) return relay.fetch(req);
     const r = route(req.method, url.pathname);
     if (!r) return json({ error: "Not found" }, 404);
     if (r.body && !(+req.headers.get("Content-Length") <= r.body)) return json({ error: "Too big" }, 413);
     const who = hex(await sha(env.SALT + "|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20);
     const h = new Headers({ "X-Ask": JSON.stringify({ op: r.op, job: r.job, n: r.n, who }) });
-    const ask = async (k, body) => {
-      try { return await relay(k).fetch(new Request("https://relay/ask", { method: "POST", headers: h, body })); }
-      catch (e) {      // Cloudflare's own free limit for today. It starts over at midnight UTC
+    const ask = async body => {
+      try { return await relay.fetch(new Request("https://relay/ask", { method: "POST", headers: h, body })); }
+      catch (e) {
+        console.log("relay: " + e.message);      // Cloudflare's own free limit for today. It starts over at midnight UTC
         if (/free tier|exceeded/i.test(e.message)) return json({ error: "Cloudflare usage hit. It resets at midnight UTC", full: 86400 - Math.floor(Date.now() / 1000) % 86400 }, 429);
         throw e;
       }
     };
-    const k = r.n === undefined ? 0 : r.n % LANES;
-    if (r.op === "status") { const a = await ask(0, null); return new Response(a.body, { status: a.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }); }      // the website shows this
-    if (!k) return ask(0, r.body ? req.body : null);
-    const body = r.body ? await req.arrayBuffer() : null;
-    if (body && body.byteLength > MAX_PIECE) return json({ error: "Too big" }, 413);
-    const a = await ask(k, body);
-    return a.headers.get("X-Nobody") ? ask(0, body) : a;      // that lane isn't connected right now: the main one always works
+    if (r.op === "status") { const a = await ask(null); return new Response(a.body, { status: a.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }); }      // the website shows this
+    return ask(r.body ? req.body : null);
   },
 };
 
@@ -64,28 +64,39 @@ export function unpack(buf) {
 }
 
 export class Relay extends DurableObject {
-  waiting = new Map(); next = 1;
+  waiting = new Map(); next = 1; big = 0; line = [];
 
-  pc() { return this.ctx.getWebSockets("pc").find(s => s.readyState === 1); }
+  pc(k = 0) { return this.ctx.getWebSockets("pc" + k).find(s => s.readyState === 1); }
+  async room() { if (this.big < MAX_BIG) this.big++; else await new Promise(go => this.line.push(go)); }
+  left() { const go = this.line.shift(); if (go) go(); else this.big--; }
 
   async fetch(req) {
     if (new URL(req.url).pathname.startsWith("/pc")) return this.connect(req);
-    const pc = this.pc();
-    if (!pc) { const a = json({ error: "off" }, 503); a.headers.set("X-Nobody", "1"); return a; }
-    if (this.waiting.size >= MAX_WAITING) return json({ error: "busy" }, 429);
+    if (!this.pc()) return json({ error: "off" }, 503);
+    if (this.waiting.size + this.line.length >= MAX_WAITING) return json({ error: "busy" }, 429);
     const ask = JSON.parse(req.headers.get("X-Ask"));
+    if (ask.op !== "put" && ask.op !== "get") return this.pass(req, ask);
+    await this.room();
+    try { return await this.pass(req, ask); } finally { this.left(); }
+  }
+
+  async pass(req, ask) {
     let body = null;
     if (req.body) {
       body = await req.arrayBuffer();
       if (body.byteLength > (ask.op === "put" ? MAX_PIECE : MAX_JSON)) return json({ error: "Too big" }, 413);
       if (ask.op === "new") { try { ask.want = JSON.parse(new TextDecoder().decode(body)); } catch { return json({ error: "Bad request" }, 400); } body = null; }
     }
+    // That lane isn't connected right now: the main one always works.
+    const pc = this.pc((ask.n || 0) % LANES) || this.pc();
+    if (!pc) return json({ error: "off" }, 503);
     const id = this.next++;
     const answer = new Promise(done => {
       const t = setTimeout(() => { this.waiting.delete(id); done(null); }, ask.op === "put" || ask.op === "get" ? WAIT_PIECE_MS : WAIT_MS);
-      this.waiting.set(id, a => { clearTimeout(t); this.waiting.delete(id); done(a); });
+      const end = a => { clearTimeout(t); this.waiting.delete(id); done(a); }; end.pc = pc; this.waiting.set(id, end);
     });
     try { pc.send(pack({ ...ask, id }, body)); } catch { this.waiting.get(id)?.(null); }
+    body = null;
     const a = await answer;
     if (!a) return json({ error: "off" }, 503);
     if (a.bytes.byteLength) return new Response(a.bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
@@ -97,9 +108,10 @@ export class Relay extends DurableObject {
     const [a, b] = await Promise.all([sha(got), sha(want || "")]);
     if (!want || !crypto.subtle.timingSafeEqual(a, b)) return json({ error: "No" }, 401);
     if (req.headers.get("Upgrade") !== "websocket") return json({ error: "Bad request" }, 400);
-    for (const old of this.ctx.getWebSockets("pc")) { try { old.close(4001, "another server took over"); } catch {} }
+    const tag = "pc" + (+new URL(req.url).pathname.split("/")[2] || 0);
+    for (const old of this.ctx.getWebSockets(tag)) { try { old.close(4001, "another server took over"); } catch {} }
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server, ["pc"]);
+    this.ctx.acceptWebSocket(server, [tag]);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -107,7 +119,7 @@ export class Relay extends DurableObject {
     if (typeof m === "string") return;
     try { const a = unpack(m); this.waiting.get(a.note.id)?.(a); } catch (e) { console.log("bad answer: " + e.message); }
   }
-  webSocketClose() { this.lost(); }
-  webSocketError() { this.lost(); }
-  lost() { if (!this.pc()) for (const done of [...this.waiting.values()]) done(null); }
+  webSocketClose(ws) { this.lost(ws); }
+  webSocketError(ws) { this.lost(ws); }
+  lost(ws) { for (const done of [...this.waiting.values()]) if (done.pc === ws || done.pc.readyState !== 1) done(null); }      // the headset asks again
 }

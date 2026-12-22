@@ -157,16 +157,23 @@ namespace QuestShade
             var cb = _cb ??= new CommandBuffer { name = "QuestShade shadow map" };
             cb.Clear();
             cb.SetRenderTarget(new RenderTargetIdentifier(_rt), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
-            cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
+            Shadows.PickCasts(_nearAt, _dir, NearRange);
+            bool npcs = Shadows.NpcsPicked();
+            cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f), npcs ? 0f : 1f);
+            if (npcs) { Halves(cb, true); cb.SetViewport(new Rect(0f, 0f, _res * 2, _res)); cb.ClearRenderTarget(true, false, Color.clear, 1f); }
+            Halves(cb, false);
+            _sunTile.Record(cb, _rt, 128, 64, true);
+        }
+
+        private static void Halves(CommandBuffer cb, bool npcs)
+        {
             cb.SetViewport(new Rect(0f, 0f, _res, _res)); cb.EnableScissorRect(new Rect(0f, 0f, _res, _res));
             cb.SetGlobalFloat(ZoomId, 1f);
-            Shadows.PickCasts(_nearAt, _dir, NearRange);
-            Shadows.DrawPicked(cb, true);
+            Shadows.DrawPicked(cb, true, npcs);
             cb.SetViewport(new Rect(_res, 0f, _res, _res)); cb.EnableScissorRect(new Rect(_res, 0f, _res, _res));
             cb.SetGlobalFloat(ZoomId, 0f);
-            Shadows.DrawPicked(cb, false);
+            Shadows.DrawPicked(cb, false, npcs);
             cb.DisableScissorRect();
-            _sunTile.Record(cb, _rt, 128, 64, true);
         }
 
         private static void Record(ref CommandBuffer cb, RenderTexture rt, Transform skip = null)
@@ -175,8 +182,10 @@ namespace QuestShade
             cb.Clear();
             // Depth is only needed while drawing: never read back in or written out, which a Quest GPU would otherwise do every frame.
             cb.SetRenderTarget(new RenderTargetIdentifier(rt), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
-            cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f));
-            Shadows.DrawCasts(cb, skip);
+            bool npcs = Shadows.NpcsCast();
+            cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f), npcs ? 0f : 1f);
+            if (npcs) { Shadows.DrawCasts(cb, skip, true); cb.ClearRenderTarget(true, false, Color.clear, 1f); }
+            Shadows.DrawCasts(cb, skip, false);
         }
 
         // Anything for the final pass to draw?
