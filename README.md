@@ -26,13 +26,15 @@ BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it:
 - Nothing is sent unless you turn it on. While it is on, every new video and photo is sent by itself (turn off "Send new ones by itself" to choose each one)
 - Works on videos up to 30 minutes and on photos, up to three of yours at the same time
 - Per person: 20 videos, 60 minutes of video and 100 photos a day
+- Videos come back in 1080p: the server first makes them bigger with normal DLSS, then DLSS 5 works on the bigger picture
+- Strength goes from 0 to 200%, 100% is normal for the look you picked
 - Lossless by default, which makes big files. Turn that off under More DLSS 5 settings for small ones
-- The clip goes through a relay that stores nothing. The server deletes it after you got it back
+- The clip goes through a relay that stores nothing. The server deletes it after you got it back. All it keeps is a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you
 - It changes finished clips only, not what you see in the headset, and it gives no fps
 - It can make things up: faces, light and small details may not look exactly like the game
 - The server is one PC. If it is off, the page says so and everything else keeps working
 
-This isn't made or supported by NVIDIA. NVIDIA's own file (`nvngx_dlssnr.dll`) isn't in this repository. The server is in `dlss5/server`, the relay in `dlss5/relay`.
+This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` for DLSS 5, `nvngx_dlss.dll` for the 1080p step) aren't in this repository. The server is in `dlss5/server`, the relay in `dlss5/relay`.
 
 ## Thanks
 

@@ -11,6 +11,8 @@ foreach ($f in 'server.py', 'render.py', 'faces.py', 'limits.py', 'lowrights.py'
 & "$PSScriptRoot\build_faces.bat" "$To\run"
 foreach ($f in "$To\py\Scripts\pythonw.exe", "$To\run\faces.exe", "$To\run\nvngx.dll", "$To\run\nvngx_dlssnr.dll", "$To\pc_key.txt") { if (-not (Test-Path $f)) { throw "Missing: $f" } }
 
+if (-not (Test-Path "$To\run\sr\nvngx_dlss.dll")) { 'No run\sr\nvngx_dlss.dll: 720p videos stay 720p.' }
+
 $me = "$env:USERDOMAIN\$env:USERNAME"
 $run = New-ScheduledTaskAction -Execute "$To\py\Scripts\pythonw.exe" -Argument '-W ignore server.py' -WorkingDirectory "$To\server"
 # When you sign in, and a look every 5 minutes: if it's still running nothing happens, if something stopped it, it comes back.

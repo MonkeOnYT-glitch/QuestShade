@@ -13,9 +13,10 @@ namespace QuestShade
         private static float _lightFor, _wait = 12f; // waits longer before every new try at full quality, so it doesn't keep switching
         private static float _ema = -1f, _overFor, _underFor, _target = 1f / 72f;
         private static float _nextRefresh, _ignoreUntil;
-        public static void OnSceneLoaded() { _ignoreUntil = Time.unscaledTime + 20f; _ema = -1f; _overFor = _underFor = 0f; _wait = 12f; }
+        private static float _back = 5f, _backAt = -999f; // a step back up that didn't last: wait twice as long before the next try, or things keep switching on and off
+        public static void OnSceneLoaded() { _ignoreUntil = Time.unscaledTime + 20f; _ema = -1f; _overFor = _underFor = 0f; _wait = 12f; _back = 5f; }
         // How many times too slow before the next step (on 90 Hz: under 56, 43, 30 and 22 fps). It used to wait until 41 fps to do anything.
-        // 1: crisp, smaller shadow maps, slower camera screen. 2: no clouds and wet floors. 3: no real lights. 4: no bloom in videos.
+        // 1: crisp, smaller shadow maps, slower camera screen. 2: no wet floors. 3: no real lights. 4: no bloom in videos.
         private static readonly float[] Trip = { 1.6f, 2.1f, 3f, 4f };
         private static readonly float[] Hold = { 3f, 3f, 4f, 6f };
 
@@ -39,8 +40,8 @@ namespace QuestShade
             if (Level < 4 && ratio > Trip[Level]) { _overFor += dt; _underFor = 0f; }
             else if (Level > 0 && ratio < Trip[Level - 1] * 0.75f) { _underFor += dt; _overFor = 0f; }
             else { _overFor = 0f; _underFor = 0f; }
-            if (Level < 4 && _overFor > Hold[Level]) { Level++; _overFor = 0f; Mod.Log.Msg($"Perf: game far behind ({_ema * 1000f:0.0} ms vs {_target * 1000f:0.0}) - QuestShade load level {Level}"); }
-            else if (_underFor > 5f && Level > 0) { Level--; _underFor = 0f; Mod.Log.Msg($"Perf: recovered - QuestShade load level {Level}"); }
+            if (Level < 4 && _overFor > Hold[Level]) { Level++; _overFor = 0f; if (now - _backAt < 60f) _back = Mathf.Min(_back * 2f, 160f); Mod.Log.Msg($"Perf: game far behind ({_ema * 1000f:0.0} ms vs {_target * 1000f:0.0}) - QuestShade load level {Level}"); }
+            else if (_underFor > _back && Level > 0) { Level--; _underFor = 0f; _backAt = now; Mod.Log.Msg($"Perf: recovered - QuestShade load level {Level}"); }
         }
 
         public static int PreviewFps(int wanted, bool inUse)

@@ -168,8 +168,10 @@ namespace QuestShade
         private static void Start(Item i)
         {
             var c = _cfg; var ci = System.Globalization.CultureInfo.InvariantCulture;
+            // Up to 100% is how much of DLSS 5 gets mixed in. That can't go above all of it, so past 100% its light and detail are turned up instead.
+            float more = Mathf.Max(1f, c.DlssStrength);
             string set = string.Format(ci, "{{\"look\":\"{0}\",\"passes\":{1},\"intensity\":{2:0.##},\"light\":{3:0.##},\"detail\":{4:0.##},\"skin\":{5:0.##},\"lossless\":{6},\"colours\":{7:0.##}",
-                                       (Look)Mathf.Clamp((int)c.DlssLook, 0, 3), c.DlssPasses, c.DlssStrength, c.DlssLight, c.DlssDetail, c.DlssSkin, c.DlssLossless ? "true" : "false", c.DlssColours);
+                                       (Look)Mathf.Clamp((int)c.DlssLook, 0, 3), c.DlssPasses, Mathf.Min(1f, c.DlssStrength), Mathf.Min(3f, c.DlssLight * more), Mathf.Min(3f, c.DlssDetail * more), Mathf.Min(3f, c.DlssSkin * more), c.DlssLossless ? "true" : "false", c.DlssColours);
             // Named after the normal one, so the two sit next to each other. Sent again with other settings = a third file, nothing is ever replaced.
             if (i.Tries == 0) i.Sent++; string name = i.Name + "-DLSS5" + (i.Sent > 1 ? "-" + i.Sent : "") + (i.Photo ? ".png" : ".mp4"), folder = i.Photo ? PhotoSaver.TempFolder : PhotoSaver.RecordFolder;
             new Thread(() => Work(i, set, Path.Combine(folder, name))) { IsBackground = true, Name = "QuestShade DLSS 5", Priority = System.Threading.ThreadPriority.BelowNormal }.Start();

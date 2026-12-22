@@ -110,25 +110,14 @@ half3 QSWetFloor(half3 c, float2 uv, float3 w, float3 dir, float3 nrm, float dis
     return lerp(c, refl, saturate(fres + 0.09) * wet);
 }
 
+TEXTURE2D(_QS_CloudMap); SAMPLER(sampler_QS_CloudMap); // the whole sky seen from below, drawn by QSPost's last pass. r: brightness, g: how much sky is left
 half3 QSClouds(half3 c, float2 uv, float3 dir)
 {
     half hor = saturate((dir.y - 0.04) * 6);
     if (hor <= 0) return c;
-    half3 acc = 0; half left = 1;
-    float lod = max(0, -log2(dir.y + 0.12) * 1.2);
-    half cut = lerp(0.68, 0.36, _QS_Cloud.x);
     half3 tint = saturate(max(c.r, max(c.g, c.b)) * 1.7 + 0.03) * _QS_CloudTint.rgb; // as bright as the sky behind: dark at night
-    // Six thin slices stacked up the sky, each shifted a little by perspective: reads as thick clouds for a dozen texture reads.
-    UNITY_LOOP for (int i = 0; i < 6; i++)
-    {
-        float h = (i + 0.5) / 6.0;
-        float2 p = dir.xz / (dir.y + 0.12) * (0.16 + h * 0.028);
-        half d = QSNoiseL(p + _QS_Cloud.yz, lod) * 0.68 + QSNoiseL(p * 3.1 + _QS_Cloud.yz * 1.7, lod + 1.5) * 0.32;
-        half a = saturate((d - cut - abs(h - 0.4) * 0.12) * 5) * 0.5;
-        acc += tint * lerp(0.6, 1.05, h) * (a * left);
-        left *= 1 - a;
-    }
-    return lerp(c, c * left + acc, hor * saturate(_QS_Cloud.x * 4));
+    half2 m = SAMPLE_TEXTURE2D_LOD(_QS_CloudMap, sampler_QS_CloudMap, dir.xz / (1 + dir.y) * 0.5 + 0.5, 0).rg;
+    return lerp(c, c * m.g + tint * (m.r * 1.05), hor * saturate(_QS_Cloud.x * 4));
 }
 
 // Light rippling over everything, and water that swallows red first and everything else after.

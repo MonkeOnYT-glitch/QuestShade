@@ -20,9 +20,7 @@ namespace QuestShade
 
         public static long RecordPixelBudget => Current switch
         {
-            Model.Quest3 or Model.Quest3S => 1920L * 1080, // same chip
-            Model.QuestPro => 1280L * 720,
-            Model.PC => 3840L * 2160,
+            Model.Quest3 or Model.Quest3S or Model.QuestPro or Model.PC => 1280L * 720,
             _ => 960L * 540,
         };
 

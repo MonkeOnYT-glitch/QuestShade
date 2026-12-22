@@ -4,6 +4,7 @@
 
 DLSS 5 itself runs in "nvngx.dll" (a normal program with an odd name, built from the MIT DLSS5-Feeder source that ships with
 github.com/perseval-BLR/DLSS5-Video-Converter, with the frame loop from fast.inc) together with NVIDIA's own signed nvngx_dlssnr.dll. Neither is in this repository.
+With NVIDIA's nvngx_dlss.dll in the folder "sr" next to them, videos smaller than 1080p are made 1080p by normal DLSS first, and DLSS 5 then works on the bigger picture.
 """
 import ctypes as C
 import json, msvcrt, os, queue, struct, subprocess, sys, threading, time
@@ -20,6 +21,7 @@ import lowrights
 
 RUN = os.environ.get("DLSS5_RUN", r"C:\QSBuild\dlss5\run")
 FLOW_W = 640
+CAN_GROW = os.path.exists(os.path.join(RUN, "sr", "nvngx_dlss.dll"))
 THREADS = 4        # motion is worked out on this many cores at once, the rest of the PC stays free (and there can be three of these running)
 CUT = 0.24        # this much change between two frames = a new scene, so the old one must not bleed into it
 
@@ -47,6 +49,13 @@ def check(c):
     secs = float((v.duration or 0) * v.time_base)
     if secs <= 0 or secs > limits.MAX_SECONDS + 2 or v.frames > limits.MAX_FRAMES: raise Bad(f"The video is too long (up to {limits.MAX_SECONDS // 60} minutes)")
     return v, secs
+
+
+def bigger(w, h):
+    """The size a video gets: 1080p, lying or standing. DLSS goes up to 3 times as wide."""
+    if not CAN_GROW: return w, h
+    k = min(1080 / min(w, h), 1920 / max(w, h), 3)
+    return (w, h) if k < 1.02 else (round(w * k / 2) * 2, round(h * k / 2) * 2)
 
 
 class Motion:
@@ -77,19 +86,32 @@ def polite(handle):
     except (OSError, AttributeError): pass
 
 
+WAITING = None
+
+
+def worker(grow):
+    """Starts the program with DLSS 5 in it. It comes back once that has loaded NVIDIA's files and given up its own rights."""
+    env = {k: v for k, v in os.environ.items() if k != "QS_BIGGER"}
+    if grow and CAN_GROW: env["QS_BIGGER"] = "1"
+    p = subprocess.Popen([os.path.join(RUN, "nvngx.dll"), "--video"], cwd=RUN, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+                         env=env, creationflags=0x08000000 | 0x00004000)
+    polite(int(p._handle)); p.log = []
+    def drain():
+        for l in p.stderr: p.log = (p.log + [l.decode("utf-8", "replace").rstrip()])[-30:]
+    threading.Thread(target=drain, daemon=True).start()
+    if p.stdout.read(4) != b"RDY1": time.sleep(0.2); raise RuntimeError("DLSS 5 didn't start: " + " / ".join(p.log[-4:]))
+    return p
+
+
 class Dlss:
     """The program that has DLSS 5 in it. All passes happen in there: with 3, the picture goes through three times."""
-    def __init__(self, w, h, s):
-        self.size = w * h * 4; self.log = []
-        self.p = subprocess.Popen([os.path.join(RUN, "nvngx.dll"), "--video"], cwd=RUN, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                  env={**os.environ, "QS_PASSES": str(s["passes"])}, creationflags=0x08000000 | 0x00004000)
-        polite(int(self.p._handle))
-        threading.Thread(target=self._drain, daemon=True).start()
+    def __init__(self, w, h, s, out=None):
+        global WAITING
+        ow, oh = out or (w, h); self.twice = (ow, oh) != (w, h); self.size = ow * oh * 4
+        self.p, WAITING = WAITING or worker(self.twice), None
+        self._write(struct.pack("<3I", s["passes"], ow, oh))
         self._write(struct.pack("<10I4f", 0x32563544, w, h, 30, 0xFFFFFFF0, s["style"], s["style"], s["style"], int(s["style"] == 2), 0,
                                 s["intensity"], s["light"], s["detail"], s["skin"]))
-
-    def _drain(self):
-        for l in self.p.stderr: self.log = (self.log + [l.decode("utf-8", "replace").rstrip()])[-30:]
 
     def _write(self, b):
         m = memoryview(b).cast("B")
@@ -102,14 +124,15 @@ class Dlss:
         b = bytearray(n); m = memoryview(b)
         while m:
             k = self.p.stdout.readinto(m)
-            if not k: raise RuntimeError("DLSS 5 stopped: " + " / ".join(self.log[-4:]))
+            if not k: raise RuntimeError("DLSS 5 stopped: " + " / ".join(self.p.log[-4:]))
             m = m[k:]
         return b
 
     def take(self, i):
+        """The finished picture, and the bigger one without DLSS 5 if DLSS made it bigger."""
         magic, idx, ok, size, res, _ = struct.unpack("<5Iq", self._read(28))
-        if magic != 0x3154554F or not ok or idx != i or size != self.size or res != 1: raise RuntimeError(f"DLSS 5 gave no picture for frame {i} (0x{res:08X})")
-        return self._read(size)
+        if magic != 0x3154554F or not ok or idx != i or size != self.size * (1 + self.twice) or res != 1: raise RuntimeError(f"DLSS 5 gave no picture for frame {i} (0x{res:08X})")
+        return self._read(self.size), self._read(self.size) if self.twice else None
 
     def close(self):
         try: self.p.kill()
@@ -173,7 +196,7 @@ def photo(src, f, s):
                 for i in range(limits.PHOTO_STEPS): d.put(i, rgba, still, i == 0)
             except OSError: pass       # it stopped, take() below says why
         threading.Thread(target=feed, daemon=True).start()
-        for i in range(limits.PHOTO_STEPS): out = d.take(i); say(at=round((i + 1) / (limits.PHOTO_STEPS + 1), 3))
+        for i in range(limits.PHOTO_STEPS): out, _ = d.take(i); say(at=round((i + 1) / (limits.PHOTO_STEPS + 1), 3))
     finally: d.close()
     done = np.frombuffer(out, np.uint8).reshape(h, w, 4)[..., :3]
     if s["colours"] > 0: done = tint_photo(done, rgba[..., :3], s["colours"])
@@ -203,8 +226,8 @@ def video(src, dst, s):
     b = open_safely(src); first = next(b.decode(video=0), None); b.close()
     if first is None: raise Bad("There was no picture in that video")
     turn = round((first.rotation or 0) / 90) % 4
-    w, h = (sh, sw) if turn % 2 else (sw, sh)
-    d = Dlss(w, h, s)              # takes a moment to start, so it starts now
+    iw, ih = (sh, sw) if turn % 2 else (sw, sh); w, h = bigger(iw, ih); grown = (w, h) != (iw, ih)
+    d = Dlss(iw, ih, s, (w, h))              # takes a moment to start, so it starts now
     # Quest marks its videos "limited range" but not which colour standard. Same choice in both directions, so nothing shifts.
     space = 1 if v.codec_context.colorspace in (1, 2) else v.codec_context.colorspace
     total = v.frames or max(1, int(secs * 30)); motion = Motion(w, h)
@@ -246,12 +269,15 @@ def video(src, dst, s):
         return go
     ahead = faces.Ahead(RUN, look(), w, h) if s["faces"] else None
 
-    def prepare(now, before, rgba):
-        own = None
-        if s["colours"] > 0 or ahead: y, u, v2 = planes(yuv(rgba)); own = (y.copy(), u.copy(), v2.copy())
-        return (*motion.between(now, before), own)
+    def parts(rgba):
+        return tuple(x.copy() for x in planes(yuv(rgba))) if s["colours"] > 0 or ahead else None
 
-    def finish(rgba, own, pts):
+    def prepare(now, before, rgba):
+        return (*motion.between(now, before), None if grown else parts(rgba))
+
+    def finish(both, own, pts):
+        rgba, plain = (None if x is None else np.frombuffer(x, np.uint8).reshape(h, w, 4) for x in both)
+        if plain is not None: own = parts(plain)
         f = yuv(rgba)
         if own is not None:
             y, u, v2 = planes(f); u2, v3 = tint((half(y), u, v2), (half(own[0]), *own[1:]), s["colours"]) if s["colours"] > 0 else (u.copy(), v2.copy())
@@ -288,7 +314,7 @@ def video(src, dst, s):
     def collect():
         with ThreadPoolExecutor(3) as pool:
             while (x := get(sent)) is not None:
-                i, pts, own = x; put(back, pool.submit(finish, np.frombuffer(d.take(i), np.uint8).reshape(h, w, 4), own, pts))
+                i, pts, own = x; put(back, pool.submit(finish, d.take(i), own, pts))
             put(back, None)
 
     out = av.open(dst, "w", format="mp4")
@@ -332,6 +358,7 @@ def video(src, dst, s):
 if __name__ == "__main__":
     try:
         polite(-1)
+        WAITING = worker(not sys.argv[1].endswith(".png"))     # before anything of the video is opened, and it has no rights either once this returns
         lowrights.drop()   # from here on: no writing anywhere, except into the one file the server opened for us
         with os.fdopen(msvcrt.open_osfhandle(int(sys.argv[2]), os.O_BINARY | os.O_RDWR), "r+b") as f:
             r = (photo if sys.argv[1].endswith(".png") else video)(sys.argv[1], f, limits.settings(json.loads(sys.argv[3])))

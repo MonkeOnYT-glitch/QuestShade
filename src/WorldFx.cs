@@ -10,7 +10,7 @@ namespace QuestShade
     internal static class WorldFx
     {
         private static readonly int VP0 = Shader.PropertyToID("_QS_VP0"), VP1 = Shader.PropertyToID("_QS_VP1"), PVP0 = Shader.PropertyToID("_QS_PVP0"), PVP1 = Shader.PropertyToID("_QS_PVP1"),
-            MB = Shader.PropertyToID("_QS_MB"), WetId = Shader.PropertyToID("_QS_Wet"), CloudId = Shader.PropertyToID("_QS_Cloud"), TintId = Shader.PropertyToID("_QS_CloudTint"),
+            MB = Shader.PropertyToID("_QS_MB"), WetId = Shader.PropertyToID("_QS_Wet"), CloudId = Shader.PropertyToID("_QS_Cloud"), TintId = Shader.PropertyToID("_QS_CloudTint"), SkyId = Shader.PropertyToID("_QS_CloudMap"),
             NoiseId = Shader.PropertyToID("_QS_NoiseTex"), ZoomCId = Shader.PropertyToID("_QS_ZoomC"), MBCId = Shader.PropertyToID("_QS_MBC"),
             RefTexId = Shader.PropertyToID("_QS_RefTex"), RefHDRId = Shader.PropertyToID("_QS_RefHDR"), RefPosId = Shader.PropertyToID("_QS_RefPos"), RefMinId = Shader.PropertyToID("_QS_RefMin"), RefMaxId = Shader.PropertyToID("_QS_RefMax");
         public static readonly int OvMidId = Shader.PropertyToID("_QS_OvMid");
@@ -32,7 +32,8 @@ namespace QuestShade
         {
             _cfg = cfg;
             bool on = Mod.BetaOn && cfg.Enabled, heavy = on && Perf.Level < 2; // the game is far behind: drop these first
-            float wet = heavy ? cfg.Wet : 0f, clouds = heavy ? cfg.Clouds : 0f;
+            // Never the clouds: the level goes up and down every few seconds, and a sky that comes and goes is worse than the little they cost now.
+            float wet = heavy ? cfg.Wet : 0f, clouds = on ? cfg.Clouds : 0f;
             _blur = heavy ? cfg.HeadsetBlur : 0f;
             bool lensWater = on && cfg.OverlayCamera == Overlay.Underwater;
             Active = head != null && (wet > 0.01f || clouds > 0.01f || _blur > 0.01f || lensWater || (on && cfg.OverlayHeadset == Overlay.Underwater));
@@ -46,6 +47,7 @@ namespace QuestShade
             if (!Active) { _havePrev = false; Shader.SetGlobalVector(MB, Vector4.zero); return; }
             if (_noise == null) _noise = Noise();
             Shader.SetGlobalTexture(NoiseId, _noise);
+            if (clouds > 0.01f) DrawClouds(clouds);
             if (wet > 0.01f) Probe(head.transform.position);
             if (clouds > 0.01f)
             {
@@ -149,6 +151,24 @@ namespace QuestShade
                 if (Time.frameCount != _prevFrame) { _p0 = a; _p1 = b; _havePrev = true; _prevFrame = Time.frameCount; }
             }
             Shader.SetGlobalVector(MB, new Vector4(s, 0f, 0f, 0f));
+        }
+
+        // The sky as one picture (QSPost pass 13), looked up by direction. Drawn again when the clouds moved (10 times a second at most) or changed.
+        private static RenderTexture _sky; private static Material _skyMat; private static Vector3 _skyFor; private static float _skyAt;
+        private static void DrawClouds(float amount)
+        {
+            var now = new Vector3(amount, _wind.x, _wind.y); bool lost = _sky == null || !_sky.IsCreated();
+            if (!lost && (now == _skyFor || (Time.unscaledTime < _skyAt && now.x == _skyFor.x))) return;
+            if (_sky == null)
+            {
+                _sky = new RenderTexture(1536, 1536, 0, SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RG16) ? RenderTextureFormat.RG16 : RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear) { name = "QuestShade_Clouds", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
+                _skyMat = new Material(ShaderPack.Post) { name = "QuestShade_CloudDraw", hideFlags = HideFlags.HideAndDontSave };
+            }
+            if (lost) _sky.Create();
+            _skyFor = now; _skyAt = Time.unscaledTime + 0.1f;
+            _skyMat.SetVector(CloudId, new Vector4(amount, _wind.x, _wind.y, 0f));
+            var was = RenderTexture.active; Graphics.Blit(_noise, _sky, _skyMat, 13); RenderTexture.active = was;
+            Shader.SetGlobalTexture(SkyId, _sky);
         }
 
         // Tiling cloud noise: five octaves of wrapped value noise.

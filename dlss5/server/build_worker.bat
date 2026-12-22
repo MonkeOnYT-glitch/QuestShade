@@ -1,7 +1,7 @@
 @echo off
 rem Builds the DLSS 5 worker from the MIT licensed source inside github.com/perseval-BLR/DLSS5-Video-Converter (cloned to %1\src) into %1\run.
 rem The frame loop is swapped for the faster one in fast.inc (next to this file). It also fixes videos whose width isn't a multiple of 64.
-rem You also need NVIDIA's own nvngx_dlssnr.dll in %1\run.
+rem You also need NVIDIA's own nvngx_dlssnr.dll in %1\run. With NVIDIA's nvngx_dlss.dll in %1\run\sr, videos smaller than 1080p come back as 1080p.
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 cd /d %1 || exit /b 1
 if not exist build mkdir build

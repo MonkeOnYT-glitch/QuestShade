@@ -237,7 +237,7 @@ namespace QuestShade
             Dlss = ini.Bool("DLSS5", "On", false); DlssAuto = ini.Bool("DLSS5", "SendEverything", false); DlssLossless = ini.Bool("DLSS5", "Lossless", true);
             DlssLook = Enum.TryParse<Dlss5.Look>(ini.Str("DLSS5", "Look", "Strong"), true, out var dl) && Enum.IsDefined(typeof(Dlss5.Look), dl) ? dl : Dlss5.Look.Strong;
             DlssPasses = Mathf.Clamp(ini.Int("DLSS5", "Passes", 2), 1, 3); var dn = Dlss5.Looks[(int)DlssLook];
-            DlssStrength = Mathf.Clamp(ini.Float("DLSS5", "Strength", dn[0]), 0f, 1f); DlssLight = Mathf.Clamp(ini.Float("DLSS5", "Light", dn[1]), 0f, 3f);
+            DlssStrength = Mathf.Clamp(ini.Float("DLSS5", "Strength", dn[0]), 0f, 2f); DlssLight = Mathf.Clamp(ini.Float("DLSS5", "Light", dn[1]), 0f, 3f);
             DlssDetail = Mathf.Clamp(ini.Float("DLSS5", "Detail", dn[2]), 0f, 3f); DlssSkin = Mathf.Clamp(ini.Float("DLSS5", "Skin", dn[3]), 0f, 3f); DlssColours = Mathf.Clamp(ini.Float("DLSS5", "Colours", 0.7f), 0f, 1f);
             StreamServer = (ini.Str("Stream", "Server", "rtmp://live.twitch.tv/app") ?? "").Trim();
             StreamKey = (ini.Str("Stream", "Key", "") ?? "").Trim();
@@ -364,27 +364,12 @@ namespace QuestShade
             var modeStr = ini.Str("Camera", "Mode", "Hand");
             DefaultMode = Enum.TryParse<CamMode>(modeStr, true, out var dm) ? dm : CamMode.Hand;
             PreviewEnabled = ini.Bool("Camera", "Preview", true);
-            var q = (ini.Str("Camera", "RecordQuality", "ultra") ?? "ultra").Trim().ToLowerInvariant();
-            int autoKbps;
-            long budget = Device.RecordPixelBudget;
-            if (q == "ultra" || q == "auto")
-                q = budget >= 1920L * 1080 ? "1080p" : budget >= 1280L * 720 ? "720p" : "540p";
-            (RecordWidth, RecordHeight, autoKbps) = q switch
-            {
-                "480p" => (848, 480, 6000),
-                "540p" => (960, 540, 8000),
-                "1080p" => (1920, 1080, 28000),
-                _ => (1280, 720, 14000),
-            };
-            RecordSupersample = Mathf.Clamp(ini.Float("Camera", "RecordSupersample", 1f), 1f, 2f);
-            double room = Math.Sqrt(budget * 1.3 / ((double)RecordWidth * RecordHeight));
-            RecordSupersample = Mathf.Max(1f, Mathf.Min(RecordSupersample, (float)room));
-            if ((long)RecordWidth * RecordHeight > budget)
-                Mod.Log.Warning($"RecordQuality {q} is above what a {Device.Name} usually handles while playing - expect stutter or crashes");
             RecordFps = Mathf.Clamp(ini.Int("Camera", "RecordFps", 30), 10, 60);
             VideoRecorder.OwnThread = ini.Bool("Camera", "EncoderThread", true); // ini only: false = encode on the game's own thread, like before 2.0.29
             var br = (ini.Str("Camera", "RecordBitrate", "auto") ?? "auto").Trim();
-            RecordBitrateKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, 60000) : autoKbps;
+            _wantKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, 60000) : 0;
+            _wantSS = Mathf.Clamp(ini.Float("Camera", "RecordSupersample", 1f), 1f, 2f);
+            VideoSize(ini.Str("Camera", "RecordQuality", "ultra"));
             RecordGameAudio = ini.Bool("Camera", "RecordGameAudio", true);
             if (!ini.HasKey("Camera", "AudioDefaultOn")) { RecordGameAudio = true; _audioMigrated = true; }
             RecordMic = ini.Bool("Camera", "RecordMic", true);
@@ -393,6 +378,28 @@ namespace QuestShade
             MicVolume = Mathf.Clamp(ini.Float("Camera", "MicVolume", 1f), 0f, 4f);
             AudioBitrateKbps = Mathf.Clamp(ini.Int("Camera", "AudioBitrate", 128), 64, 320);
             LoadV2(ini);
+        }
+
+        private int _wantKbps; private float _wantSS = 1f;
+        // Never above 720p, on any headset and whatever the ini says: 1080p took the game from 45 to 25 fps while recording. DLSS 5 on the PC makes 1080p of it.
+        private void VideoSize(string wanted)
+        {
+            var q = (wanted ?? "ultra").Trim().ToLowerInvariant();
+            int autoKbps;
+            long budget = Device.RecordPixelBudget;
+            if (q == "ultra" || q == "auto")
+                q = budget >= 1280L * 720 ? "720p" : "540p";
+            (RecordWidth, RecordHeight, autoKbps) = q switch
+            {
+                "480p" => (848, 480, 6000),
+                "540p" => (960, 540, 8000),
+                _ => (1280, 720, 16000),
+            };
+            double room = Math.Sqrt(budget * 1.3 / ((double)RecordWidth * RecordHeight));
+            RecordSupersample = Mathf.Max(1f, Mathf.Min(_wantSS, (float)room));
+            if ((long)RecordWidth * RecordHeight > budget)
+                Mod.Log.Msg($"Video size {q}: more than a {Device.Name} does without losing a lot of fps while recording");
+            RecordBitrateKbps = _wantKbps > 0 ? _wantKbps : autoKbps;
         }
 
         public void ScanPresets()

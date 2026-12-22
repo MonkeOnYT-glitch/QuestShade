@@ -392,5 +392,35 @@ Shader "Hidden/QuestShade/Post"
             }
             ENDHLSL
         }
+        // 13: the clouds, as one picture of the whole sky. Only drawn again when they moved, so a pixel of sky costs one texture read, not twelve.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            TEXTURE2D(_QS_NoiseTex); SAMPLER(sampler_QS_NoiseTex);
+            float4 _QS_Cloud; // x: amount 0..1, yz: wind offset
+            float N(float2 p, float lod) { return SAMPLE_TEXTURE2D_LOD(_QS_NoiseTex, sampler_QS_NoiseTex, p, lod).r; }
+            half4 Frag(V i) : SV_Target
+            {
+                float2 q = i.uv * 2 - 1; float r = min(dot(q, q), 1);
+                float3 dir = float3(q.x * 2, 1 - r, q.y * 2) / (1 + r);
+                half acc = 0, left = 1;
+                float lod = max(0, -log2(dir.y + 0.12) * 1.2);
+                half cut = lerp(0.68, 0.36, _QS_Cloud.x);
+                // Six thin slices stacked up the sky, each shifted a little by perspective: reads as thick clouds.
+                UNITY_LOOP for (int k = 0; k < 6; k++)
+                {
+                    float h = (k + 0.5) / 6.0;
+                    float2 p = dir.xz / (dir.y + 0.12) * (0.16 + h * 0.028);
+                    half d = N(p + _QS_Cloud.yz, lod) * 0.68 + N(p * 3.1 + _QS_Cloud.yz * 1.7, lod + 1.5) * 0.32;
+                    half a = saturate((d - cut - abs(h - 0.4) * 0.12) * 5) * 0.5;
+                    acc += lerp(0.6, 1.05, h) * (a * left);
+                    left *= 1 - a;
+                }
+                return half4(acc / 1.05, left, 0, 1);
+            }
+            ENDHLSL
+        }
     }
 }

@@ -20,7 +20,7 @@ HOME = Path(os.environ.get("DLSS5_HOME", r"C:\QSBuild\dlss5"))          # the lo
 QUEUE, PER_DAY, MINUTES_PER_DAY, PIECES_PER_DAY = 20, dict(video=20, photo=100), 60, 45_000
 MOST, EACH = 6, 3                      # videos at the same time, if the graphics card has the memory for it (see at_once). And how many of those one person can have
 LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
-NEED, SPARE = dict(video=1500, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
+NEED, SPARE = dict(video=2100, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
 SILENT = 150                           # seconds without any progress = it hangs
 GONE = dict(sending=180, waiting=180, working=900, done=1800, failed=900)     # seconds without a word from the headset before its video is thrown away
 MIN_FREE = 25_000_000_000
@@ -50,20 +50,29 @@ def at_once(total):
 
 
 class Counter:
-    """How many videos and photos this server has finished, ever. Only numbers, nothing about whose they were."""
+    """How many videos and photos this server has finished, ever, and for how many people. Only shown on this PC, headsets never get the people.
+    A person = 5 characters of the relay's scrambled internet address. Thousands of addresses share each one, so nobody can be found from it."""
     def __init__(self, path):
+        self.who_path = path.with_name("people.json"); self.who = set()
+        try: self.who.update(w for w in json.loads(self.who_path.read_text(encoding="utf8")) if isinstance(w, str) and len(w) == 5)
+        except (OSError, ValueError, TypeError): pass
         self.path = path; self.n = dict(videos=0, photos=0, seconds=0.0)
         try: self.n.update({k: v for k, v in json.loads(path.read_text(encoding="utf8")).items() if k in self.n and isinstance(v, (int, float))})
         except (OSError, ValueError, AttributeError): pass
 
-    def add(self, photo, seconds):
+    def add(self, photo, seconds, who=None):
+        code = who[:5] if isinstance(who, str) and len(who) >= 5 else None
+        if code and code not in self.who:
+            self.who.add(code)
+            try: write(self.who_path, json.dumps(sorted(self.who)))
+            except OSError as e: show("couldn't save the people counter:", e)
         self.n["photos" if photo else "videos"] += 1; self.n["seconds"] = round(self.n["seconds"] + seconds, 1)
         try: write(self.path, json.dumps(self.n))
         except OSError as e: show("couldn't save the counter:", e)
 
     def text(self):
-        v, p = self.n["videos"], self.n["photos"]
-        return f"{v:,} video{'s' * (v != 1)}, {p:,} photo{'s' * (p != 1)} done"
+        v, p, w = self.n["videos"], self.n["photos"], len(self.who)
+        return f"{v:,} video{'s' * (v != 1)}, {p:,} photo{'s' * (p != 1)} done" + (f" for {w:,} {'person' if w == 1 else 'people'}" if w else "")
 
 
 class Render:
@@ -244,7 +253,7 @@ class Server:
             if j.id not in self.jobs: show("one was cancelled"); return
             j.src.unlink(missing_ok=True); j.heard = max(j.heard, time.time() - 60)
             if info:
-                j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"]); self.days[j.who, "minutes"] += info["seconds"] / 60
+                j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"], j.who); self.days[j.who, "minutes"] += info["seconds"] / 60
                 show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
                      f"{'lossless' if info['lossless'] else 'compressed'}, took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far")
             else: j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)

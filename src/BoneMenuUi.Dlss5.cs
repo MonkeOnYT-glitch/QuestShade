@@ -37,7 +37,7 @@ namespace QuestShade
             Text("Fully optional. Off unless you turn it on", Soft);
             Text("When it's on, every new video and photo is sent by itself", Warn);
             Text("Picture and sound go to our PC, then get deleted", Soft);
-            Text("Your normal clip is always kept too", Soft);
+            Text("Your normal clip is kept, the DLSS 5 one comes back in 1080p", Soft);
             p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _ask = 0; _redraw = true; });
             if (!cfg.Dlss) return;
             p.CreateBool("Send new ones by itself", Green, cfg.DlssAuto, v => { Dlss5.Auto(v); _redraw = true; });
@@ -50,14 +50,14 @@ namespace QuestShade
                 cfg.DlssStrength = n[0]; cfg.DlssLight = n[1]; cfg.DlssDetail = n[2]; cfg.DlssSkin = n[3];
                 cfg.SaveMenuSettings(); _redraw = true;
             });
-            p.CreateInt("Passes (more = stronger)", Color.white, cfg.DlssPasses, 1, 1, 3, v => { cfg.DlssPasses = v; cfg.SaveMenuSettings(); });
+            p.CreateInt("Strength % (100 = normal)", Green, Mathf.RoundToInt(cfg.DlssStrength * 100f), 10, 0, 200, v => { cfg.DlssStrength = v / 100f; cfg.SaveMenuSettings(); });
             p.CreateFunction("Stop sending", Color.white, () => Dlss5.Cancel());
 
             var m = _more; m.RemoveAll();
             if (cfg.DlssAuto) SendButtons(m, " again");
             m.CreateBool("Lossless (bigger files)", Color.white, cfg.DlssLossless, v => { cfg.DlssLossless = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Keep my colours", Color.white, cfg.DlssColours, 0.1f, 0f, 1f, v => { cfg.DlssColours = v; cfg.SaveMenuSettings(); });
-            m.CreateFloat("Strength", Color.white, cfg.DlssStrength, 0.1f, 0f, 1f, v => { cfg.DlssStrength = v; cfg.SaveMenuSettings(); });
+            m.CreateInt("Passes (more = stronger)", Color.white, cfg.DlssPasses, 1, 1, 3, v => { cfg.DlssPasses = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Light", Color.white, cfg.DlssLight, 0.1f, 0f, 3f, v => { cfg.DlssLight = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Detail", Color.white, cfg.DlssDetail, 0.1f, 0f, 3f, v => { cfg.DlssDetail = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Skin (Strong and Extreme)", Color.white, cfg.DlssSkin, 0.1f, 0f, 3f, v => { cfg.DlssSkin = v; cfg.SaveMenuSettings(); });
