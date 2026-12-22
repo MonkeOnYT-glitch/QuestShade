@@ -26,6 +26,7 @@ NEED, SPARE = dict(video=1650, photo=1500), 1500      # graphics memory (MB) one
 SILENT = 150                           # seconds without any progress = it hangs
 GONE = dict(sending=180, waiting=180, working=900, done=1800, failed=900)     # seconds without a word from the headset before its video is thrown away
 MIN_FREE = 25_000_000_000
+LANES = 4                               # connections to the relay. Pieces of video share them, one alone only gets about a third of what the internet here can do
 
 
 LOG = logging.getLogger("dlss5")
@@ -120,6 +121,11 @@ class Render:
         if not self.info and not self.error: self.error = "DLSS 5 couldn't do that one"
         return self.info
 
+    def size(self):
+        """How much of the finished file is written. Everything but its very beginning stays as it is from then on, so it can already be sent."""
+        try: return os.fstat(self.f.fileno()).st_size
+        except (OSError, ValueError): return 0
+
     def pause(self, on):
         if self.job and on != self.paused: self.paused = on; lowrights.pause(self.job, on)
 
@@ -133,9 +139,10 @@ class Job:
         self.photo = want.get("kind") == "photo"; end = "png" if self.photo else "mp4"
         self.id = secrets.token_hex(16); self.who = who; self.size = want["size"]; self.settings = limits.settings(want.get("settings"))
         self.dir = JOBS / self.id; self.dir.mkdir(parents=True); self.src, self.dst = self.dir / f"in.{end}", self.dir / f"out.{end}"
-        self.got = 0; self.state = "sending"; self.error = None; self.r = None; self.heard = time.time(); self.began = 0
+        self.src.touch(); self.have = set(); self.state = "sending"; self.error = None; self.r = None; self.heard = time.time(); self.began = 0
         self.pieces = -(-self.size // limits.PIECE)
 
+    got = property(lambda j: len(j.have))
     kind = property(lambda j: "photo" if j.photo else "video")
     long = property(lambda j: not j.photo and j.size > LONG)
 
@@ -144,7 +151,7 @@ class Server:
     def __init__(self):
         self.jobs = {}; self.line = []; self.days = defaultdict(float); self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.pieces = 0; self.wake = asyncio.Event()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
-        self.linked = False; self.ws = None; self.loop = asyncio.get_running_loop()
+        self.linked = False; self.ws = None; self.lanes = {}; self.turn = asyncio.Lock(); self.loop = asyncio.get_running_loop()
 
     def switch(self, on):
         """From the icon's menu (its own thread). Stays that way after a restart."""
@@ -154,7 +161,8 @@ class Server:
             self.on = on; self.switched.set(); show("switched on" if on else "switched off")
             if not on:
                 for j in list(self.jobs.values()): self.drop(j)
-                if self.ws: asyncio.ensure_future(self.ws.close())
+                for ws in [self.ws, *self.lanes.values()]:
+                    if ws: asyncio.ensure_future(ws.close())
         self.loop.call_soon_threadsafe(go)
 
     def state(self):
@@ -201,16 +209,13 @@ class Server:
         coming = sum(j.size - j.got * limits.PIECE + (0 if j.photo else j.settings["room"]) for j in self.jobs.values() if j.state in ("sending", "waiting", "working"))
         if shutil.disk_usage(JOBS).free - coming < MIN_FREE: return 503, dict(error="The server is out of space"), b""
         j = Job(who, want); self.jobs[j.id] = j; self.days[who, kind] += 1
-        return 200, dict(id=j.id, piece=limits.PIECE), b""
+        return 200, dict(id=j.id, piece=limits.PIECE, wide=LANES), b""
 
     def put(self, j, n, data):
-        if j.state != "sending": return 409, dict(error="Bad request"), b""
-        if n < j.got: return 200, dict(ok=True), b""                       # sent twice because an answer got lost
-        if n != j.got or len(data) != min(limits.PIECE, j.size - n * limits.PIECE): return 409, dict(error="Bad request", next=j.got), b""
-        with open(j.src, "ab") as f:
-            if f.tell() != n * limits.PIECE: f.truncate(n * limits.PIECE)
-            f.write(data)
-        j.got += 1
+        if n in j.have: return 200, dict(ok=True), b""                     # sent twice because an answer got lost
+        if j.state != "sending" or not 0 <= n < j.pieces or len(data) != min(limits.PIECE, j.size - n * limits.PIECE): return 409, dict(error="Bad request"), b""
+        with open(j.src, "r+b") as f: f.seek(n * limits.PIECE); f.write(data)      # they come in any order
+        j.have.add(n)
         if j.got == j.pieces:
             j.state = "waiting"; j.since = time.time()
             self.line.append(j)
@@ -220,13 +225,17 @@ class Server:
     def describe(self, j):
         d = dict(state=j.state)
         if j.state == "waiting": d["ahead"] = max(0, len([x for x in self.line if x.photo >= j.photo and x.id != j.id and x.since < j.since]))
-        if j.state == "working": d["at"] = j.r.at if j.r else 0
+        if j.state == "working": d["at"] = j.r.at if j.r else 0; d["piece"] = limits.PIECE; d["ready"] = self.ready(j)
         if j.state == "done": d["size"] = j.dst.stat().st_size; d["piece"] = limits.PIECE
         if j.error: d["error"] = j.error
         return d
 
+    def ready(self, j):
+        """While it's still being made: pieces 1 to this one are finished. Piece 0 comes last, the length of the video gets written into it at the end."""
+        return max(0, j.r.size() // limits.PIECE - 1) if j.r and not j.photo else 0
+
     def get(self, j, n):
-        if j.state != "done": return 409, dict(error="Bad request"), b""
+        if j.state != "done" and not (j.state == "working" and 1 <= n <= self.ready(j)): return 409, dict(error="Bad request"), b""
         with open(j.dst, "rb") as f: f.seek(n * limits.PIECE); b = f.read(limits.PIECE)
         return (200, {}, b) if b else (404, dict(error="gone"), b"")
 
@@ -313,13 +322,7 @@ class Server:
             try:
                 async with websockets.connect(URL, additional_headers={"Authorization": "Bearer " + key}, max_size=8_000_000, ping_interval=20, ping_timeout=30, compression=None) as ws:
                     show(f"connected, the DLSS 5 server is on, up to {self.places} videos at once"); wait = 2; was = "on"; self.ws = ws; self.linked = True; sends = set()
-                    # Answers are made one at a time, sending them isn't: a slow download doesn't hold up everybody else.
-                    async for m in ws:
-                        n = struct.unpack_from("<I", m)[0]; q = json.loads(m[4:4 + n])
-                        try: status, note, data = await asyncio.to_thread(self.answer, q, m[4 + n:])
-                        except Exception as e: show("problem:", repr(e)); status, note, data = 500, dict(error="Server problem"), b""
-                        head = json.dumps(dict(id=q["id"], status=status, say=note)).encode()
-                        t = asyncio.create_task(self.send(ws, struct.pack("<I", len(head)) + head + data)); sends.add(t); t.add_done_callback(sends.discard)
+                    await self.listen(ws, sends)
                 why = "connection closed"
                 if ws.close_code == 4001: show("another DLSS 5 server took over, so this one stopped"); return
             except websockets.exceptions.ConnectionClosed as e:
@@ -334,6 +337,29 @@ class Server:
             except asyncio.TimeoutError: pass
             wait = min(30, wait * 2)
 
+    async def listen(self, ws, sends):
+        # Answers are made one at a time, sending them isn't: a slow download doesn't hold up everybody else.
+        async for m in ws:
+            n = struct.unpack_from("<I", m)[0]; q = json.loads(m[4:4 + n])
+            async with self.turn:
+                try: status, note, data = await asyncio.to_thread(self.answer, q, m[4 + n:])
+                except Exception as e: show("problem:", repr(e)); status, note, data = 500, dict(error="Server problem"), b""
+            head = json.dumps(dict(id=q["id"], status=status, say=note)).encode()
+            t = asyncio.create_task(self.send(ws, struct.pack("<I", len(head)) + head + data)); sends.add(t); t.add_done_callback(sends.discard)
+
+    async def lane(self, k):
+        """One more connection, only for pieces of video. If it's gone the relay uses the main one."""
+        import websockets
+        key = KEY_FILE.read_text().strip(); wait = 2
+        while True:
+            if not (self.on and self.linked): await asyncio.sleep(1); continue
+            try:
+                async with websockets.connect(f"{URL}/{k}", additional_headers={"Authorization": "Bearer " + key}, max_size=8_000_000, ping_interval=20, ping_timeout=30, compression=None) as ws:
+                    self.lanes[k] = ws; wait = 2; await self.listen(ws, set())
+            except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException): pass
+            finally: self.lanes.pop(k, None)
+            await asyncio.sleep(wait); wait = min(60, wait * 2)
+
     async def send(self, ws, b):
         try: await ws.send(b)
         except Exception: pass        # the connection went, the headset asks again
@@ -341,7 +367,7 @@ class Server:
     async def main(self):
         if JOBS.exists(): shutil.rmtree(JOBS, ignore_errors=True)          # nothing survives a restart
         JOBS.mkdir(parents=True, exist_ok=True)
-        side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.guard()), asyncio.create_task(self.watch())]
+        side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.guard()), asyncio.create_task(self.watch()), *(asyncio.create_task(self.lane(k)) for k in range(1, LANES))]
         try: await self.talk()
         finally:
             for t in side: t.cancel()

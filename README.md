@@ -30,7 +30,8 @@ BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it:
 - Videos come back in 1080p: the server first makes them bigger with normal DLSS, then DLSS 5 works on the bigger picture
 - Looks: Normal (natural, the usual one), Faithful, Natural, Strong and Extreme
 - Strength goes from 0 to 200%, 100% is normal for the look you picked
-- Lossless by default, which makes big files. Turn that off under More DLSS 5 settings for small ones
+- Small files by default that look the same as lossless ones. Lossless is under More DLSS 5 settings, about 5 times bigger and much slower to get back
+- Videos travel in four pieces at a time, and the finished part already comes back while the rest is still being made
 - The clip goes through a relay that stores nothing. The server deletes it after you got it back. All it keeps is a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you
 - It changes finished clips only, not what you see in the headset, and it gives no fps
 - It can make things up: faces, light and small details may not look exactly like the game

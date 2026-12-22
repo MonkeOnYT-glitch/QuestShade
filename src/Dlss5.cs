@@ -39,7 +39,9 @@ namespace QuestShade
         private static readonly System.Collections.Generic.List<Item> Active = new System.Collections.Generic.List<Item>(); // on their way right now, each on its own thread
         private static Item _video, _photo; private static int _copies; private static volatile int _queued, _active;
         [ThreadStatic] private static Item _me;     // on a sending thread: the one it is busy with
-        private static readonly SemaphoreSlim Wire = new SemaphoreSlim(1, 1); // they take turns with the internet, so three at once are no more work for the headset than one
+        private const int Lanes = 4; // pieces on their way at the same time, for all of them together: one alone only gets a third of the speed
+        private static readonly SemaphoreSlim Wire = new SemaphoreSlim(Lanes, Lanes);
+        private static readonly System.Collections.Concurrent.ConcurrentBag<byte[]> Bufs = new System.Collections.Concurrent.ConcurrentBag<byte[]>(); // one per lane, kept while something is on its way
         private static HttpClient _http;
 
         public static bool Busy => _active > 0;
@@ -322,7 +324,7 @@ namespace QuestShade
                 if (ours) Mod.Log.Msg("DLSS 5: " + e.Message); else Mod.Log.Warning("DLSS 5: " + e.GetType().Name + ": " + e.Message + (e.InnerException != null ? " / " + e.InnerException.Message : ""));
                 if (!item.Cancel && !again && !(item.Auto && item.Photo)) PhotoSaver.Toast("DLSS 5: " + say);
             }
-            finally { lock (Gate) { Active.Remove(item); Sweep(); _active = Active.Count; } }
+            finally { lock (Gate) { Active.Remove(item); Sweep(); _active = Active.Count; if (_active == 0) Bufs.Clear(); } }
         }
 
         private static bool Once(FileStream f, bool photo, string set, string part)
@@ -332,21 +334,22 @@ namespace QuestShade
             {
                 var (code, text) = Ask(HttpMethod.Post, "/jobs", Encoding.UTF8.GetBytes("{\"size\":" + size + ",\"kind\":\"" + (photo ? "photo" : "video") + "\",\"settings\":" + set + "}"), -1);
                 if (code != 200) throw Refused(text);
-                job = Field(text, "id"); int piece = (int)Number(text, "piece");
+                job = Field(text, "id"); int piece = (int)Number(text, "piece"), wide = Math.Max(1, Math.Min(Lanes, (int)Number(text, "wide"))); var clock = System.Diagnostics.Stopwatch.StartNew();
                 if (job == null || !Regex.IsMatch(job, "^[0-9a-f]{32}$") || piece < 1 || piece > 8000000) throw new Stop("The server gave a strange answer");
 
-                var buf = new byte[(int)Math.Min(piece, size)];
-                for (long at = 0, n = 0; at < size; n++)
+                long sent = 0;
+                code = Pieces(job, wide, 0, (size + piece - 1) / piece, piece, (n, buf) =>
                 {
-                    Wait(job);
-                    int want = (int)Math.Min(piece, size - at), got = 0;
-                    f.Position = at;
-                    while (got < want) { int r = f.Read(buf, got, want - got); if (r <= 0) throw new Stop("The file is gone"); got += r; }
-                    Turn(() => (code, text) = Ask(HttpMethod.Put, "/jobs/" + job + "/" + n, buf, want));
-                    if (code == 404) return false;
-                    if (code != 200) throw Refused(text);
-                    at += want; Say($"Sending {at * 100 / size}%", $"sending {at * 100 / size}%");
-                }
+                    int want = (int)Math.Min(piece, size - n * piece), got = 0;
+                    lock (f) { f.Position = n * piece; while (got < want) { int r = f.Read(buf, got, want - got); if (r <= 0) throw new Stop("The file is gone"); got += r; } }
+                    var (c, t) = Ask(HttpMethod.Put, "/jobs/" + job + "/" + n, buf, want);
+                    if (c != 200 && c != 404) throw Refused(t);
+                    if (c == 200) { long at = Interlocked.Add(ref sent, want) * 100 / size; Say($"Sending {at}%", $"sending {at}%"); }
+                    return c;
+                });
+                if (code == 404) return false;
+                double up = clock.Elapsed.TotalSeconds, down = 0; long next = 1; // the first piece comes last, see below
+                using (new FileStream(part, FileMode.Create, FileAccess.Write)) { }
 
                 while (true)
                 {
@@ -359,23 +362,38 @@ namespace QuestShade
                     if (state == "failed") throw Refused(text);
                     if (state == "waiting") { int ahead = (int)Number(text, "ahead"); Say(ahead > 0 ? $"Waiting, {ahead} in front of you" : "Next in line", "waiting"); }
                     else { int at = (int)(Number(text, "at") * 100); Say($"DLSS 5 is working {at}%", $"working {at}%"); }
+                    // What is finished already comes back while the rest is still being made. Only the first piece changes until the end.
+                    long ready = state == "working" && !photo && !_recording ? (long)Number(text, "ready") : 0; int size1 = (int)Number(text, "piece");
+                    if (ready >= next && size1 > 0 && size1 <= 8000000 && ready * size1 < 4000000000 && Free(part) > 600000000 + (ready - next + 1) * size1)
+                    {
+                        double t = clock.Elapsed.TotalSeconds; piece = size1;
+                        code = Pieces(job, wide, next, ready + 1, size1, (n, buf) => Fetch("/jobs/" + job + "/" + n, part, buf, n * size1, size1));
+                        if (code == 404) return false;
+                        if (code != 200) throw new Stop("It didn't come back whole");
+                        next = ready + 1; down += clock.Elapsed.TotalSeconds - t; continue;
+                    }
                     asked++;     // long videos don't need an answer every few seconds
-                    for (int k = 0; k < (photo ? 4 : asked < 60 ? 10 : 24) && !Stopped; k++) Thread.Sleep(250);
+                    for (int k = 0; k < (photo ? 3 : asked < 40 ? 6 : 20) && !Stopped; k++) Thread.Sleep(250);
                 }
 
                 long total = (long)Number(text, "size"); int back = (int)Number(text, "piece");
                 if (total < 1000 || total > 4000000000 || back < 1) throw new Stop("The server gave a strange answer");
-                long free = long.MaxValue; try { free = new DriveInfo(Path.GetDirectoryName(part)).AvailableFreeSpace; } catch { }
-                if (free < total * 2 + 300000000) throw new Stop("Not enough space left on your headset");
-                using (var o = new FileStream(part, FileMode.Create, FileAccess.Write))
-                    for (long at = 0, n = 0; at < total; n++)
-                    {
-                        Wait(job);
-                        Turn(() => code = Fetch("/jobs/" + job + "/" + n, o, at, (int)Math.Min(back, total - at)));
-                        if (code == 404) return false;
-                        if (code != 200) throw new Stop("It didn't come back whole");
-                        at = o.Length; Say($"Getting it back {at * 100 / total}%", $"getting {at * 100 / total}%");
-                    }
+                if (back > 8000000 || (next > 1 && (back != piece || next * back > total))) throw new Stop("The server gave a strange answer");
+                long here = (next - 1) * back, early = here, free = Free(part);
+                if (free != long.MaxValue && free + here < total * 2 + 300000000) throw new Stop("Not enough space left on your headset");
+                double began = clock.Elapsed.TotalSeconds;
+                int Get(long n, byte[] buf)
+                {
+                    int want = (int)Math.Min(back, total - n * back), c = Fetch("/jobs/" + job + "/" + n, part, buf, n * back, want);
+                    if (c == 200) { long at = Interlocked.Add(ref here, want) * 100 / total; Say($"Getting it back {at}%", $"getting {at}%"); }
+                    return c;
+                }
+                code = Pieces(job, wide, next, (total + back - 1) / back, back, Get);
+                if (code == 200) code = Pieces(job, 1, 0, 1, back, Get);
+                if (code == 404) return false;
+                if (code != 200 || new FileInfo(part).Length != total) throw new Stop("It didn't come back whole");
+                double all = clock.Elapsed.TotalSeconds; down += all - began;
+                Mod.Log.Msg($"DLSS 5: sent {size / 1000000f:0.0} MB in {up:0.0} s, got {total / 1000000f:0.0} MB in {down:0.0} s ({early * 100 / total}% of it while it was still working), {all:0.0} s in all");
                 over = true; return true;
             }
             finally
@@ -386,9 +404,43 @@ namespace QuestShade
             }
         }
 
+        private static long Free(string file) { try { return new DriveInfo(Path.GetDirectoryName(file)).AvailableFreeSpace; } catch { return long.MaxValue; } }
+
+        // Pieces from..to-1, several at the same time, in any order. 200, or the first answer that wasn't.
+        private static int Pieces(string job, int wide, long from, long to, int size, Func<long, byte[], int> one)
+        {
+            long next = from; int bad = 0; Exception broke = null; var me = _me; var gate = new object();
+            void Run()
+            {
+                _me = me;
+                while (true)
+                {
+                    long n; lock (gate) { if (broke != null || bad != 0 || next >= to) return; n = next++; }
+                    try
+                    {
+                        Wait(job); int c = 0;
+                        Turn(() =>
+                        {
+                            if (!Bufs.TryTake(out var buf) || buf.Length < size) buf = new byte[size];
+                            try { c = one(n, buf); } finally { Bufs.Add(buf); }
+                        });
+                        if (c != 200) lock (gate) if (bad == 0) bad = c;
+                    }
+                    catch (Exception e) { lock (gate) broke ??= e; }
+                }
+            }
+            var more = new Thread[(int)Math.Max(0, Math.Min(wide, to - from) - 1)];
+            for (int k = 0; k < more.Length; k++) { more[k] = new Thread(Run) { IsBackground = true, Name = "QuestShade DLSS 5 lane" }; more[k].Start(); }
+            Run(); foreach (var t in more) t.Join();
+            if (broke != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(broke).Throw();
+            return bad == 0 ? 200 : bad;
+        }
+
         // Never while you record: that is when every bit of the headset counts.
         private static void Wait(string job)
         {
+            if (Stopped) throw new Stop("Stopped");
+            if (!_recording) return;
             int n = 0; string full = _me?.Long, brief = _me?.Short;
             while (_recording && !Stopped)
             {
@@ -428,17 +480,20 @@ namespace QuestShade
             return (code, text);
         });
 
-        private static int Fetch(string path, FileStream o, long at, int want) => Try(() =>
+        private static int Fetch(string path, string file, byte[] buf, long at, int want) => Try(() =>
         {
-            o.SetLength(at); o.Position = at; // a try that broke off half way starts clean
             using var r = new HttpRequestMessage(HttpMethod.Get, Server + path);
             using var a = Http.SendAsync(r, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
             int code = (int)a.StatusCode;
             if (code == 404) return code;
             if (code != 200) throw new Exception("server answered " + code);
+            int got = 0;
             using (var s = a.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
-            using (var late = new CancellationTokenSource(120000)) s.CopyToAsync(o, 1 << 16, late.Token).GetAwaiter().GetResult();
-            if (o.Length != at + want) throw new Exception("a piece came back short");
+            using (var late = new CancellationTokenSource(120000))
+                while (got < want) { int k = s.ReadAsync(buf, got, want - got, late.Token).GetAwaiter().GetResult(); if (k <= 0) break; got += k; }
+            if (got != want) throw new Exception("a piece came back short");
+            // Whole or not at all, each at its own place. Several of these write into the file at the same time.
+            using (var o = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 1)) { o.Position = at; o.Write(buf, 0, want); }
             return 200;
         });
 

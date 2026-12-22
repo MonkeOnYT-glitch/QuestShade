@@ -2,7 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 
 // Headset <-> relay <-> PC. The PC calls out to here, so it never has to be open to the internet and nobody learns its address.
 // Secrets: PC_KEY (only the PC has it), SALT (turns an internet address into a number that can't be turned back).
-const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, MAX_WAITING = 40;
+const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 40;
+// Pieces of video take turns over four lanes, each with its own connection to the PC: one connection alone only gets a third of the PC's internet.
+const LANES = 4, lane = k => (k ? "lane" + k : "main");
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 const sha = async s => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -24,14 +26,21 @@ export function route(method, path) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    const relay = env.RELAY.get(env.RELAY.idFromName("main"));
-    if (url.pathname === "/pc") return relay.fetch(req);
+    const relay = k => env.RELAY.get(env.RELAY.idFromName(lane(k)));
+    const pc = url.pathname.match(/^\/pc(?:\/([1-3]))?$/);
+    if (pc) return relay(+(pc[1] || 0)).fetch(req);
     const r = route(req.method, url.pathname);
     if (!r) return json({ error: "Not found" }, 404);
     if (r.body && !(+req.headers.get("Content-Length") <= r.body)) return json({ error: "Too big" }, 413);
     const who = hex(await sha(env.SALT + "|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20);
     const h = new Headers({ "X-Ask": JSON.stringify({ op: r.op, job: r.job, n: r.n, who }) });
-    return relay.fetch(new Request("https://relay/ask", { method: "POST", headers: h, body: r.body ? req.body : null }));
+    const ask = (k, body) => relay(k).fetch(new Request("https://relay/ask", { method: "POST", headers: h, body }));
+    const k = r.n === undefined ? 0 : r.n % LANES;
+    if (!k) return ask(0, r.body ? req.body : null);
+    const body = r.body ? await req.arrayBuffer() : null;
+    if (body && body.byteLength > MAX_PIECE) return json({ error: "Too big" }, 413);
+    const a = await ask(k, body);
+    return a.headers.get("X-Nobody") ? ask(0, body) : a;      // that lane isn't connected right now: the main one always works
   },
 };
 
@@ -44,7 +53,7 @@ export function pack(note, bytes) {
 }
 export function unpack(buf) {
   const len = new DataView(buf).getUint32(0, true);
-  return { note: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))), bytes: buf.slice(4 + len) };
+  return { note: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))), bytes: new Uint8Array(buf, 4 + len) };
 }
 
 export class Relay extends DurableObject {
@@ -53,9 +62,9 @@ export class Relay extends DurableObject {
   pc() { return this.ctx.getWebSockets("pc").find(s => s.readyState === 1); }
 
   async fetch(req) {
-    if (new URL(req.url).pathname === "/pc") return this.connect(req);
+    if (new URL(req.url).pathname.startsWith("/pc")) return this.connect(req);
     const pc = this.pc();
-    if (!pc) return json({ error: "off" }, 503);
+    if (!pc) { const a = json({ error: "off" }, 503); a.headers.set("X-Nobody", "1"); return a; }
     if (this.waiting.size >= MAX_WAITING) return json({ error: "busy" }, 429);
     const ask = JSON.parse(req.headers.get("X-Ask"));
     let body = null;
@@ -66,7 +75,7 @@ export class Relay extends DurableObject {
     }
     const id = this.next++;
     const answer = new Promise(done => {
-      const t = setTimeout(() => { this.waiting.delete(id); done(null); }, WAIT_MS);
+      const t = setTimeout(() => { this.waiting.delete(id); done(null); }, ask.op === "put" || ask.op === "get" ? WAIT_PIECE_MS : WAIT_MS);
       this.waiting.set(id, a => { clearTimeout(t); this.waiting.delete(id); done(a); });
     });
     try { pc.send(pack({ ...ask, id }, body)); } catch { this.waiting.get(id)?.(null); }
