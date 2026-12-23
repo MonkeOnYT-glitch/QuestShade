@@ -44,7 +44,11 @@ export default {
       try { return await relay.fetch(new Request("https://relay/ask", { method: "POST", headers: h, body })); }
       catch (e) {
         console.log("relay: " + e.message);      // Cloudflare's own free limit for today. It starts over at midnight UTC
-        if (/free tier|exceeded/i.test(e.message)) return json({ error: "Cloudflare usage hit. It resets at midnight UTC", full: 86400 - Math.floor(Date.now() / 1000) % 86400 }, 429);
+        if (/free tier|exceeded/i.test(e.message)) {
+          // Cloudflare can be late with its reset (2026-12-22: still closed after midnight UTC). In the first hours of the day: look again in 15 minutes, not tomorrow.
+          const day = Math.floor(Date.now() / 1000) % 86400;
+          return json({ error: "Cloudflare usage hit. It resets at midnight UTC", full: day < 6 * 3600 ? 900 : 86400 - day }, 429);
+        }
         throw e;
       }
     };
