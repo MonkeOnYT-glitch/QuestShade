@@ -453,7 +453,7 @@ namespace QuestShade
                     new Action<ScriptableRenderContext, Camera>(OnBeginCamera)));
             RenderPipelineManager.add_endCameraRendering(
                 DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
-                    new Action<ScriptableRenderContext, Camera>((ctx, cam) => { Frames.CameraEnd(); try { WideFov.End(cam); } catch { } })));
+                    new Action<ScriptableRenderContext, Camera>((ctx, cam) => { HeadFix.Back(); Frames.CameraEnd(); try { WideFov.End(cam); } catch { } })));
         }
 
         private void Hook(Config cfg)
@@ -525,6 +525,8 @@ namespace QuestShade
 
         private void BeginCamera(Camera cam)
         {
+            HeadFix.Back();
+            if (cam != null && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer) HeadFix.LensBegin();
             try { ShadowMap.BeginCamera(cam); } catch { }
             try { BeginV2(cam); } catch { }
             try

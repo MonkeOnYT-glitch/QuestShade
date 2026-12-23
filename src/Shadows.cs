@@ -352,6 +352,7 @@ namespace QuestShade
             }
             var copy = Skin(name, src, mesh, subs, _shade, _none);
             copies.Add(copy.gameObject);
+            if (to == _bodyCasts && HeadFix.On) copy.forceMatrixRecalculationPerRender = true; // drawn once, with the head on the neck
             to.Add(MakeCast(copy, subs));
         }
         private static void Let(List<Caster> list)

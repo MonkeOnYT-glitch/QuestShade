@@ -16,7 +16,7 @@ namespace QuestShade
         public float CamLightPower = 1f, Steady = 0f, GunShake = 0.5f;
         public float GunCamUp = 0.07f, GunCamBack = 0.14f, GunCamSide = 0f;
         // Headset
-        public bool HeadsetEffects = true, HeadsetDof, HideSelf;
+        public bool HeadsetEffects = true, HeadsetDof, HideSelf, HeadOnNeck = true;
         public float HeadsetBlur = 0f, HeadsetDirt = 0f, HeadsetZoom = 1f, HeadsetGlow = 1f;
         public Overlay OverlayHeadset = Overlay.Off, OverlayCamera = Overlay.Off;
         public float OverlayStrength = 0.7f;
@@ -64,6 +64,7 @@ namespace QuestShade
             HeadsetEffects = ini.Bool("General", "HeadsetEffects", true);
             HeadsetDof = ini.Bool("General", "HeadsetDepthOfField", false);
             HideSelf = ini.Bool("General", "HideOwnBody", false);
+            HeadOnNeck = ini.Bool("Camera", "HeadOnNeck", true);
             HeadsetBlur = _blurMigrated ? 0f : Mathf.Clamp01(ini.Float("General", "HeadsetMotionBlur", 0f));
             HeadsetDirt = Mathf.Clamp(ini.Float("General", "HeadsetLensDirt", 0f), 0f, 2f);
             HeadsetZoom = Mathf.Clamp(ini.Float("General", "HeadsetZoom", 1f), 0.5f, 3.3f);

@@ -95,20 +95,27 @@ def _times(y, g, low):
     y[:] = cv2.convertScaleAbs(cv2.max(v, float(low)))
 
 
+LIGHT_UP, LIGHT_DOWN, MADE = 0.26, 0.45, 0.18       # on skin: this much brighter / darker at most (natural log), and this much of the lines, folds and spots it paints on it
+
+
 def tone(y, cb, cr, own, low):
-    """Skin keeps its tone, changes y, cb and cr in place. With all of its light DLSS 5 makes everybody pale: brown hands came back white. The darker the skin in the clip,
-    the less it may brighten and the more of its own colour stays. Shadows, shine and shape on it are still DLSS 5's."""
+    """People stay who they are, changes y, cb and cr in place. DLSS 5 paints a new face over the old one: frown lines, bags under the eyes, deep folds, pale studio light.
+    That is what looks like AI. Skin (with the eyes, brows and lips in it) keeps the clip's own picture and colour, and only takes the broad, soft part of the new light.
+    The darker the skin in the clip, the less it may brighten: with all of that light brown hands came back white."""
     oy, ob, or_ = own; H, W = y.shape; h, w = cb.shape; sw, sh = max(8, w // 3), max(8, h // 3)
     down = lambda a: cv2.resize(a, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32); up = lambda a, s: cv2.resize(a, s, interpolation=cv2.INTER_LINEAR)
     n, o, b, r = down(y) - low, down(oy) - low, down(ob) - 128, down(or_) - 128; m = np.hypot(b, r)
     is_skin = _step(r, 5, 11) * _step(-b, 0, 5) * (1 - _step(-b - r * 1.25, 0, 10)) * (1 - _step(m, 62, 80)) * _step(o, 14, 28)
-    brown = is_skin * (1 - _step(o, 95, 145)) * _step(m / (o + 8), 0.19, 0.29)
-    near = lambda a: cv2.GaussianBlur(a, (0, 0), max(1.0, sw * 0.012)); full = near(is_skin) + 1e-3; dark = near(brown) / full
-    d = near((np.log(n + LOOSE) - np.log(o + LOOSE)) * is_skin) / full; most = 0.3 - 0.24 * dark; g = np.exp((np.minimum(d, most) - d) * is_skin)
-    stay = is_skin * (0.25 + 0.6 * dark); lift = np.clip((n * g + 7) / (o + 7), 0.6, 1.5)
     if not is_skin.any(): return
-    _times(y, g, low); k = up(stay, (w, h)); f = up(lift, (w, h)); gc = up(g, (w, h))
-    for a, q in ((cb, ob), (cr, or_)): v = cv2.multiply(cv2.subtract(a, 128, dtype=cv2.CV_32F), gc); t = cv2.multiply(cv2.subtract(q, 128, dtype=cv2.CV_32F), f); v += k * (t - v); v += 128.5; a[:] = np.clip(v, low, 255 - low, out=v)
+    brown = is_skin * (1 - _step(o, 95, 145)) * _step(m / (o + 8), 0.19, 0.29)
+    size = max(1.0, sw * 0.013); near = lambda a: cv2.GaussianBlur(a, (0, 0), size); full = near(is_skin) + 1e-3; dark = near(brown) / full
+    hole = np.ones((max(3, round(sw * 0.03)) | 1,) * 2, np.uint8); face = cv2.GaussianBlur(cv2.morphologyEx(is_skin, cv2.MORPH_CLOSE, hole), (0, 0), max(0.8, sw * 0.0025))    # eyes, brows and lips too
+    d = near((np.log(n + LOOSE) - np.log(o + LOOSE)) * is_skin) / full; most = LIGHT_UP * (1 - 0.8 * dark)
+    g = np.exp(np.where(d > 0, _soft(d, most), _soft(d, LIGHT_DOWN)))
+    k = up(face, (W, H)); mine = cv2.multiply(cv2.subtract(oy, low, dtype=cv2.CV_32F), up(g, (W, H))); mine += low
+    mine -= y; mine *= k * (1 - MADE); mine += y; mine += 0.5; y[:] = np.clip(mine, low, 235 if low else 255, out=mine)
+    k = up(face * (0.8 + 0.15 * dark), (w, h)); gc = up(np.sqrt(g), (w, h))
+    for a, q in ((cb, ob), (cr, or_)): v = cv2.subtract(a, 128, dtype=cv2.CV_32F); t = cv2.multiply(cv2.subtract(q, 128, dtype=cv2.CV_32F), gc); t -= v; t *= k; v += t; v += 128.5; a[:] = np.clip(v, low, 255 - low, out=v)
 
 
 def camera(y, cb, cr, low, much):

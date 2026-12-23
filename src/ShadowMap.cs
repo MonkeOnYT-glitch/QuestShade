@@ -200,7 +200,7 @@ namespace QuestShade
             if (!_on || cam == null || _cfg == null) return;
             bool head = _head != null && cam.Pointer == _head.Pointer;
             bool lens = !head && _lens != null && _cfg.ShadowMapCamera && cam.Pointer == _lens.Pointer;
-            if ((head || lens) && !_drawn) DrawNow();
+            if ((head || lens) && !_drawn) { bool moved = HeadFix.ToNeck(); try { DrawNow(); } finally { if (moved) HeadFix.HeadBack(); } }
             Shader.SetGlobalVector(OriginId, new Vector4(_originXYZ.x, _originXYZ.y, _originXYZ.z, head || lens ? _dark : 0f));
             Shader.SetGlobalVector(FLPosId, new Vector4(_flPos.x, _flPos.y, _flPos.z, head || lens ? _flStrength : 0f));
             WallShadows.BeginCamera(head || lens ? _dark : 0f);

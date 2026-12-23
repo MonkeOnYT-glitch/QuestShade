@@ -367,6 +367,8 @@ namespace QuestShade
         private bool BodyMode => Mode == CamMode.Chest || Mode == CamMode.PoliceCam || Mode == CamMode.FirstPerson || Mode == CamMode.Helmet || Mode == CamMode.HelmetView || Mode == CamMode.Shoulder;
         // Helmet view keeps your head drawn so the edge of your helmet shows in the shot, like a real side-mounted helmet cam.
         private bool HidesHead => BodyMode && Mode != CamMode.HelmetView;
+        // Views from outside, where a head beside its neck shows. The ones worn on the body hide your head.
+        public bool ShowsYou => Open && !BodyMode;
 
         public Func<Transform> ChestProvider;
         private bool _chestLogged;
