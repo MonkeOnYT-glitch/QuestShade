@@ -70,3 +70,54 @@ def detail(ny, oy, low):
     o -= up(oh); fine = n - up(nh); nh -= soft(nh); oh -= soft(oh)        # two sizes of detail: 1 to 2 dots, 2 to 6 dots
     add = up(lost(down(o * o), down(fine * o))) * o + up(lost(oh * oh, nh * oh) * oh)
     return np.clip(np.exp(n + _soft(add, MOST)) - LOOSE + low + 0.5, low, 235 if low else 255).astype(np.uint8)
+
+
+def _camera():
+    """For every pair of the two colours: what a camera would have made of it, and how much darker it gets. Games paint grass and sky in colours no lens ever saw."""
+    cb, cr = np.meshgrid(np.arange(256, dtype=np.float32) - 128, np.arange(256, dtype=np.float32) - 128, indexing="ij"); m = np.hypot(cb, cr) + 1e-3
+    hue = np.degrees(np.arctan2(cr, cb)) % 360           # skin and wood 110 to 160, red 100, grass 200 to 235, cyan 270 to 320, blue 320 to 360
+    near = lambda at, wide: np.exp(-0.5 * (((hue - at + 180) % 360 - 180) / wide) ** 2)
+    grass, sky = near(217, 24), np.maximum(near(300, 28), near(340, 20))
+    most = 58 - 36 * grass - 10 * sky                     # no colour gets stronger than about this
+    k = (1 + (m / most) ** 4) ** -0.25; over = 1 - k; b, r = cb * k, cr * k
+    r += grass * 0.45 * np.abs(r) + sky * 0.4 * np.abs(r)      # grass leans to olive, the sky from cyan to blue
+    return (b + 128).reshape(-1), (r + 128).reshape(-1), (1 - (0.42 * grass + 0.04 * sky) * over).astype(np.float32).reshape(-1), (grass * np.clip((m - 6) / 10, 0, 1)).astype(np.float32).reshape(-1)
+
+
+_CAM = None
+
+
+def _times(y, g, low):
+    """Brightness times g (small, soft), in place. Black stays black."""
+    H, W = y.shape; g = cv2.resize(g, (W, H), interpolation=cv2.INTER_LINEAR) if g.shape != y.shape else g
+    v = cv2.multiply(y, g, dtype=cv2.CV_32F)
+    if low: cv2.scaleAdd(g, -float(low), v, dst=v); v += low
+    y[:] = cv2.convertScaleAbs(cv2.max(v, float(low)))
+
+
+def tone(y, cb, cr, own, low):
+    """Skin keeps its tone, changes y, cb and cr in place. With all of its light DLSS 5 makes everybody pale: brown hands came back white. The darker the skin in the clip,
+    the less it may brighten and the more of its own colour stays. Shadows, shine and shape on it are still DLSS 5's."""
+    oy, ob, or_ = own; H, W = y.shape; h, w = cb.shape; sw, sh = max(8, w // 3), max(8, h // 3)
+    down = lambda a: cv2.resize(a, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32); up = lambda a, s: cv2.resize(a, s, interpolation=cv2.INTER_LINEAR)
+    n, o, b, r = down(y) - low, down(oy) - low, down(ob) - 128, down(or_) - 128; m = np.hypot(b, r)
+    is_skin = _step(r, 5, 11) * _step(-b, 0, 5) * (1 - _step(-b - r * 1.25, 0, 10)) * (1 - _step(m, 62, 80)) * _step(o, 14, 28)
+    brown = is_skin * (1 - _step(o, 95, 145)) * _step(m / (o + 8), 0.19, 0.29)
+    near = lambda a: cv2.GaussianBlur(a, (0, 0), max(1.0, sw * 0.012)); full = near(is_skin) + 1e-3; dark = near(brown) / full
+    d = near((np.log(n + LOOSE) - np.log(o + LOOSE)) * is_skin) / full; most = 0.3 - 0.24 * dark; g = np.exp((np.minimum(d, most) - d) * is_skin)
+    stay = is_skin * (0.25 + 0.6 * dark); lift = np.clip((n * g + 7) / (o + 7), 0.6, 1.5)
+    if not is_skin.any(): return
+    _times(y, g, low); k = up(stay, (w, h)); f = up(lift, (w, h)); gc = up(g, (w, h))
+    for a, q in ((cb, ob), (cr, or_)): v = cv2.multiply(cv2.subtract(a, 128, dtype=cv2.CV_32F), gc); t = cv2.multiply(cv2.subtract(q, 128, dtype=cv2.CV_32F), f); v += k * (t - v); v += 128.5; a[:] = np.clip(v, low, 255 - low, out=v)
+
+
+def camera(y, cb, cr, low, much):
+    """Changes brightness y and the two colours (same size or half) in place."""
+    global _CAM
+    if _CAM is None: _CAM = _camera()
+    tob, tor, dark, green = _CAM; at = cb.astype(np.uint16) << 8 | cr; few = at[::8, ::8]; k = y.shape[0] // cb.shape[0]; lit = y[::8 * k, ::8 * k] > low + 40
+    much *= 1 - _step(float((green[few] * lit).sum() / max(lit.sum(), few.size * 0.02)), 0.78, 0.9)       # all of it green = night vision, that has to stay green
+    if much <= 0.01: return
+    own = np.arange(65536); own = (own >> 8, own & 255)          # the tables for this frame, so every dot is only looked up
+    for a, to, o in ((cb, tob, own[0]), (cr, tor, own[1])): a[:] = np.clip(o + (to - o) * much + 0.5, low, 255 - low).astype(np.uint8).take(at)
+    _times(y, (1 + (dark - 1) * much).astype(np.float32).take(at), low)

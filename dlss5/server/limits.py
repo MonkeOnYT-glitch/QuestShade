@@ -16,7 +16,7 @@ LOOKS = {  # style, strength (does nothing above 1), light, detail, skin (only R
     "Realistic": (2, 0.70, 0.90, 0.40, 0.8),   # real life: the lighting of the strong ones, but soft. Little detail, that's what makes wrinkles and a sharpened look
 }
 NORMAL = (0.55, 0.85)            # of all light and detail only about this much gets through, and at least this much of the clip's own colours stays
-REALISTIC = (1.8, 4)             # the new light mostly gets through, and "Keep my colours" to the power of this: 0.7 keeps a quarter, 1 still keeps all
+REALISTIC = (1.0, 1.1, 0.1, 0.45)     # strength, light, detail, skin: what the numbers in LOOKS (the headset sends those) really stand for
 USUAL, PASSES, COLOURS = "Strong", 2, 0.7    # colours: how much of the clip's own colours stay, DLSS 5 likes to wash them out
 
 
@@ -33,7 +33,12 @@ def settings(d):
     # Dark things stay dark and bright ones bright (light.py). The stronger the light somebody picks, the more it may change. Off for who wants all of DLSS 5: "Keep my colours" at 0.
     l, c = float(_num(d, "light", l, 0, 3)), float(_num(d, "colours", COLOURS, 0, 1)); calm = max(1.0, l) if c > 0 else 0.0
     if look == "Normal" and c > 0: calm, c = max(0.2, NORMAL[0] * l), max(c, NORMAL[1])
-    if look == "Realistic" and c > 0: calm, c = max(0.2, REALISTIC[0] * l), c ** REALISTIC[1]
-    return dict(calm=calm, look=look, style=style, lossless=d.get("lossless") is not False, passes=int(_num(d, "passes", PASSES, 1, 3)), intensity=float(_num(d, "intensity", i, 0, 1)),
-                light=l, detail=float(_num(d, "detail", e, 0, 3)), skin=float(_num(d, "skin", k, 0, 3)), colours=c, faces=d.get("faces") is True,       # faces keep the game's own light, only for who asks
+    i, e, k = float(_num(d, "intensity", i, 0, 1)), float(_num(d, "detail", e, 0, 3)), float(_num(d, "skin", k, 0, 3)); camera = 0.0
+    if look == "Realistic":
+        # Not the game's colours but a camera's (light.py): "Keep my colours" at its usual 0.7 or lower = all of that, at 1 = none of it and the clip's own colours.
+        # All of DLSS 5's light gets through (calm 0), light.tone looks after skin.
+        calm, camera = 0.0, min(1.0, (1 - c) / 0.3); c = 1 - camera
+        i, l, e, k = (min(top, x * r / u) for x, r, u, top in zip((i, l, e, k), REALISTIC, LOOKS[look][1:], (1.0, 3.0, 3.0, 3.0)))
+    return dict(camera=camera, calm=calm, look=look, style=style, lossless=d.get("lossless") is not False, passes=int(_num(d, "passes", PASSES, 1, 3)), intensity=i,
+                light=l, detail=e, skin=k, colours=c, faces=d.get("faces") is True,       # faces keep the game's own light, only for who asks
                 room=int(_num(d, "room", BIGGEST, 50_000_000, BIGGEST)))     # how big a file the headset has space for

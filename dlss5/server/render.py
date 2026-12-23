@@ -210,6 +210,10 @@ def photo(src, f, s):
     done = light_photo(done, rgba[..., :3], s["calm"])
     if s["colours"] > 0: done = tint_photo(done, rgba[..., :3], s["colours"])
     if s["faces"]: done = faces_photo(done, rgba[..., :3])
+    if s["camera"] > 0:
+        y, cr, cb = (np.ascontiguousarray(x) for x in cv2.split(cv2.cvtColor(done, cv2.COLOR_RGB2YCrCb))); oy, r, b = cv2.split(cv2.cvtColor(rgba[..., :3], cv2.COLOR_RGB2YCrCb))
+        light.tone(y, cb, cr, (oy, b, r), 0); light.camera(y, cb, cr, 0, s["camera"])
+        done = cv2.cvtColor(cv2.merge([y, cr, cb]), cv2.COLOR_YCrCb2RGB)
     ok, png = cv2.imencode(".png", cv2.cvtColor(done, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 3])
     if not ok: raise RuntimeError("couldn't write the photo")
     f.write(png.tobytes())
@@ -280,6 +284,7 @@ def video(src, dst, s):
         def cut(at): return [both[at:at + n].reshape(h, w), both[at + n:at + n * 5 // 4].reshape(h // 2, w // 2), both[at + n * 5 // 4:at + n * 3 // 2].reshape(h // 2, w // 2)]
         new = cut(0)
         for one in ahead.at(float(pts * v.time_base)) if ahead else (): own = cut(n * 3 // 2); faces.keep(new[0], own[0], new[1:], own[1:], one, 16.0)
+        if s["camera"] > 0: light.tone(*new, cut(n * 3 // 2), 16); light.camera(*new, 16, s["camera"])
         f = av.VideoFrame(w, h, "yuv420p")
         for p, a in zip(f.planes, new):
             if p.line_size != a.shape[1]: b = np.zeros((p.height, p.line_size), np.uint8); b[:, :a.shape[1]] = a; a = b
@@ -356,7 +361,7 @@ if __name__ == "__main__":
         WAITING = worker(not sys.argv[1].endswith(".png"))     # before anything of the video is opened, and it has no rights either once this returns
         lowrights.drop()   # from here on: no writing anywhere, except into the one file the server opened for us
         with os.fdopen(msvcrt.open_osfhandle(int(sys.argv[2]), os.O_BINARY | os.O_RDWR), "r+b") as f:
-            r = (photo if sys.argv[1].endswith(".png") else video)(sys.argv[1], f, limits.settings(json.loads(sys.argv[3])))
+            r = (photo if sys.argv[1].endswith(".png") else video)(sys.argv[1], f, json.loads(sys.argv[3]))      # server.py already put them through limits.settings, a second time would change them again
         say(done=True, **r)
     except Bad as e:
         say(error=str(e)); sys.exit(2)

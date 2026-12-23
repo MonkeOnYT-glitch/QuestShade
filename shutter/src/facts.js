@@ -201,7 +201,7 @@ The result is saved next to the normal clip in the gallery, with -DLSS5 at the e
 Only clips made after turning it on are sent by themselves. For the last one before that: More DLSS 5 settings > Send my last video again.
 The DLSS 5 version of a video is 1080p, the normal clip stays 720p.
 Too strong or looks weird: set Look to Normal, or Passes to 1, or lower Strength %. Too weak: Look on Strong or Extreme, or more Passes.
-Want it to look like real life: set Look to Realistic (new in 2.0.41).
+Want it to look like real life: set Look to Realistic (new in 2.0.41). It also turns neon grass and sky into real camera colours. To keep the game's own colours with it, set Keep my colours to 1.
 It can make small things up, so faces and details may not look exactly like the game.
 Faces look wrong, old or not like the character: turn on "Don't reconstruct face lighting" (new in 2.0.41). Cartoon and robot faces may not be recognised by it.
 Slow: it depends on the player's Wi-Fi and on how many people are sending. Leave Lossless off, that's 5 times bigger.
