@@ -36,8 +36,8 @@ def settings(d):
     i, e, k = float(_num(d, "intensity", i, 0, 1)), float(_num(d, "detail", e, 0, 3)), float(_num(d, "skin", k, 0, 3)); camera = 0.0
     if look == "Realistic":
         # Not the game's colours but a camera's (light.py): "Keep my colours" at its usual 0.7 or lower = all of that, at 1 = none of it and the clip's own colours.
-        # All of DLSS 5 (calm 0), then light.tone takes its studio light off faces and light.film makes the picture dim, soft and nearly grey.
-        calm = 0.0; camera = min(1.0, (1 - c) / 0.3); c = 1 - camera
+        # Half the guard (calm 0.5: no smudges, no glowing outlines), light.tone takes the studio light off faces, light.film adds depth.
+        calm = 0.5; camera = min(1.0, (1 - c) / 0.3); c = 1 - camera
         i, l, e, k = (min(top, x * r / u) for x, r, u, top in zip((i, l, e, k), REALISTIC, LOOKS[look][1:], (1.0, 3.0, 3.0, 3.0)))
     return dict(camera=camera, calm=calm, look=look, style=style, lossless=d.get("lossless") is not False, passes=int(_num(d, "passes", PASSES, 1, 3)), intensity=i,
                 light=l, detail=e, skin=k, colours=c, faces=d.get("faces") is True,       # faces keep the game's own light, only for who asks

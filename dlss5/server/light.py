@@ -72,14 +72,14 @@ def detail(ny, oy, low):
     return np.clip(np.exp(n + _soft(add, MOST)) - LOOSE + low + 0.5, low, 235 if low else 255).astype(np.uint8)
 
 
-DIM, CALM = 0.74, 0.5       # film: how bright a bright scene still is, and how much of the colour stays (skin keeps more)
+DEEP, CALM = 1.22, 0.86      # film: how much deeper the middle gets (1 = not at all), and how much of the colour stays (skin keeps more)
 
 
 def film(y, cb, cr, low, much, mean=None):
-    """The light and colours of the picture this look was made after: dim, soft, matt, nearly grey, only skin stays warm. Changes y, cb and cr in place. mean: how bright
+    """The light and colours of the picture this look was made after: deep and soft. White stays white and colours stay colours: dimming everything only looked grey. Changes y, cb and cr in place. mean: how bright
     the clip is around now (0 to 1). A dark room isn't made any darker."""
     x = np.clip((np.arange(256, dtype=np.float32) - low) / (219 if low else 255), 0, 1); d = much * float(_step(mean, 0.12, 0.42))
-    f = x + (DIM * x ** 1.12 * (1 - 0.1 * x) + 0.012 - x) * d
+    f = x + (x ** DEEP - x) * d
     y[:] = cv2.LUT(y, np.clip(f * (219 if low else 255) + low + 0.5, 0, 255).astype(np.uint8))
 
 
@@ -91,9 +91,9 @@ def _camera():
     grass, sky = near(217, 24), np.maximum(near(300, 28), near(340, 20))
     most = 58 - 36 * grass - 10 * sky                     # no colour gets stronger than about this
     k = (1 + (m / most) ** 4) ** -0.25; over = 1 - k; b, r = cb * k, cr * k
-    r += grass * 0.45 * np.abs(r) + sky * 0.4 * np.abs(r)      # grass leans to olive, the sky from cyan to blue
-    b -= 0.24 * near(88, 17) * np.minimum(m, 24) * np.clip((m - 3) / 5, 0, 1)      # skin in coloured light goes back from pink to skin
-    stay = CALM + (0.84 - CALM) * near(122, 26) * (1 - np.clip((m - 40) / 25, 0, 1)); b *= stay; r *= stay; b -= 1.2; r += 0.8      # almost grey, a touch warm
+    b += sky * 0.1 * np.abs(r); r += grass * 0.45 * np.abs(r) + sky * 0.36 * np.abs(r)      # grass leans to olive, the sky from cyan to blue
+    b -= 0.32 * near(88, 17) * np.minimum(m, 24) * np.clip((m - 3) / 5, 0, 1)      # skin in coloured light goes back from pink to skin
+    stay = CALM + (0.94 - CALM) * near(122, 26) + (1.05 - CALM) * sky * (1 - np.clip((m - 40) / 25, 0, 1)); b *= stay; r *= stay; b -= 0.6; r += 0.4      # a touch warm
     return (b + 128).reshape(-1), (r + 128).reshape(-1), (1 - (0.42 * grass + 0.04 * sky) * over).astype(np.float32).reshape(-1), (grass * np.clip((m - 6) / 10, 0, 1)).astype(np.float32).reshape(-1)
 
 
