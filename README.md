@@ -29,7 +29,8 @@ BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it:
 - No daily limit per person. Five of yours can be worked on at once, the rest wait their turn
 - The free Cloudflare plan in the middle has a daily limit for everybody together. If it is ever used up, the page says when it resets, and clips that send themselves wait for that
 - Videos come back in 1080p: the server first makes them bigger with normal DLSS, then DLSS 5 works on the bigger picture
-- Looks: Normal (natural, the usual one), Faithful, Natural, Strong and Extreme
+- Looks: Normal (natural, the usual one), Realistic (soft real-life light and skin), Faithful, Natural, Strong and Extreme
+- "Don't reconstruct face lighting" (off by default): the server finds faces and gives them back the game's own light. The rest of the picture still gets DLSS 5
 - Strength goes from 0 to 200%, 100% is normal for the look you picked
 - Small files by default that look the same as lossless ones. Lossless is under More DLSS 5 settings, about 5 times bigger and much slower to get back
 - Videos travel in four pieces at a time, and the finished part already comes back while the rest is still being made

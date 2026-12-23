@@ -94,8 +94,9 @@ QuestShade
     Queue for later = button, only there when the server is off or used up for the day
     Send my last video = button, only there when "Send new ones by itself" is off
     Send my last photo = button, only there when "Send new ones by itself" is off
-    Look = Normal (the usual one, most natural), Faithful, Natural, Strong or Extreme (the strongest)
+    Look = Normal (the usual one, most natural), Realistic (soft real-life light and skin), Faithful, Natural, Strong or Extreme (the strongest)
     Strength % = 0 to 200, 100 = normal
+    Don't reconstruct face lighting = on/off, off by default, on = faces keep the game's own light and look, the rest still gets DLSS 5
     Stop sending = button
     More DLSS 5 settings
       Send my last video again = button
@@ -105,7 +106,7 @@ QuestShade
       Passes = 1 to 3, more = stronger
       Light = 0 to 3
       Detail = 0 to 3
-      Skin = 0 to 3, only for Strong and Extreme
+      Skin = 0 to 3, only for Realistic, Strong and Extreme
   More
     Slow-mo = Off, A little, More or Full
     Filmmaking
@@ -199,7 +200,9 @@ The result is saved next to the normal clip in the gallery, with -DLSS5 at the e
 Only clips made after turning it on are sent by themselves. For the last one before that: More DLSS 5 settings > Send my last video again.
 The DLSS 5 version of a video is 1080p, the normal clip stays 720p.
 Too strong or looks weird: set Look to Normal, or Passes to 1, or lower Strength %. Too weak: Look on Strong or Extreme, or more Passes.
-It can make small things up, so faces and details may not look exactly like the game. Cartoon and robot faces may not be recognised.
+Want it to look like real life: set Look to Realistic (new in 2.0.41).
+It can make small things up, so faces and details may not look exactly like the game.
+Faces look wrong, old or not like the character: turn on "Don't reconstruct face lighting" (new in 2.0.41). Cartoon and robot faces may not be recognised by it.
 Slow: it depends on the player's Wi-Fi and on how many people are sending. Leave Lossless off, that's 5 times bigger.
 Videos up to 30 minutes, up to 5 of yours at once. There is no daily limit per person.
 There is one daily limit for everybody together (the free Cloudflare plan). If it's used up the menu says "Cloudflare usage hit" and when it resets (midnight UTC). Clips wait and go by themselves after that while the game is open.
@@ -219,6 +222,7 @@ FIXED IN (so updating helps)
 2.0.34: clouds made the game lag all the time in 2.0.33.
 2.0.36: DLSS 5 videos come back about 4 times faster.
 2.0.40: the black frame at the start of videos.
+2.0.41: new DLSS 5 look Realistic, and face protection is now a switch ("Don't reconstruct face lighting"), off by default.
 
 NOT POSSIBLE (say "you can't" only for things in this part)
 Not possible: DLSS 5 or DLSS live in the headset, or for more fps.

@@ -53,6 +53,8 @@ namespace QuestShade
                 cfg.SaveMenuSettings(); _redraw = true;
             });
             p.CreateInt("Strength % (100 = normal)", Green, Mathf.RoundToInt(cfg.DlssStrength * 100f), 10, 0, 200, v => { cfg.DlssStrength = v / 100f; cfg.SaveMenuSettings(); });
+            p.CreateBool("Don't reconstruct face lighting", Color.white, cfg.DlssKeepFaces, v => { cfg.DlssKeepFaces = v; cfg.SaveMenuSettings(); });
+            Text("On = faces keep the game's own light, the rest still gets DLSS 5", Soft);
             p.CreateFunction("Stop sending", Color.white, () => Dlss5.Cancel());
 
             var m = _more; m.RemoveAll();
@@ -62,7 +64,7 @@ namespace QuestShade
             m.CreateInt("Passes (more = stronger)", Color.white, cfg.DlssPasses, 1, 1, 3, v => { cfg.DlssPasses = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Light", Color.white, cfg.DlssLight, 0.1f, 0f, 3f, v => { cfg.DlssLight = v; cfg.SaveMenuSettings(); });
             m.CreateFloat("Detail", Color.white, cfg.DlssDetail, 0.1f, 0f, 3f, v => { cfg.DlssDetail = v; cfg.SaveMenuSettings(); });
-            m.CreateFloat("Skin (Strong and Extreme)", Color.white, cfg.DlssSkin, 0.1f, 0f, 3f, v => { cfg.DlssSkin = v; cfg.SaveMenuSettings(); });
+            m.CreateFloat("Skin (Realistic, Strong, Extreme)", Color.white, cfg.DlssSkin, 0.1f, 0f, 3f, v => { cfg.DlssSkin = v; cfg.SaveMenuSettings(); });
             p.CreatePageLink(m);
         }
 
