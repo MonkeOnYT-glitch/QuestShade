@@ -144,6 +144,17 @@ class Job:
         self.src.touch(); self.have = set(); self.state = "sending"; self.error = None; self.r = None; self.heard = time.time(); self.began = 0
         self.pieces = -(-self.size // limits.PIECE)
 
+    @classmethod
+    def back(cls, folder):
+        """One that was finished before the server restarted. None = it wasn't."""
+        try: who = (folder / "done").read_text(encoding="utf8")
+        except OSError: return None
+        dst = next((f for f in (folder / "out.mp4", folder / "out.png") if f.exists()), None)
+        if dst is None: return None
+        j = cls.__new__(cls); j.photo = dst.suffix == ".png"; j.id = folder.name; j.who = who or folder.name; j.size = dst.stat().st_size; j.settings = {}
+        j.dir, j.src, j.dst = folder, folder / ("in" + dst.suffix), dst; j.have = set(); j.pieces = 0; j.state = "done"; j.error = None; j.r = None; j.heard = time.time(); j.began = 0
+        return j
+
     got = property(lambda j: len(j.have))
     kind = property(lambda j: "photo" if j.photo else "video")
     long = property(lambda j: not j.photo and j.size > LONG)
@@ -322,6 +333,7 @@ class Server:
             if j.id not in self.jobs: show("one was cancelled"); return
             j.src.unlink(missing_ok=True); j.heard = max(j.heard, time.time() - 60)
             if info:
+                (j.dir / "done").write_text(str(j.who or ""), encoding="utf8")       # a restart keeps this one, see clear()
                 j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"], j.who)
                 show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
                      f"{'lossless' if info['lossless'] else 'compressed'}, took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
@@ -390,16 +402,26 @@ class Server:
         try: await ws.send(b)
         except Exception: pass        # the connection went, the headset asks again
 
+    def clear(self):
+        """A restart keeps what is finished until the headset has it. Everything else goes."""
+        JOBS.mkdir(parents=True, exist_ok=True); self.jobs = {}
+        for d in list(JOBS.iterdir()):
+            j = Job.back(d) if d.is_dir() else None
+            if j: self.jobs[j.id] = j
+            else: shutil.rmtree(d, ignore_errors=True)
+        if self.jobs: show(f"{len(self.jobs)} finished before the restart, still here to be picked up")
+
     async def main(self):
-        if JOBS.exists(): shutil.rmtree(JOBS, ignore_errors=True)          # nothing survives a restart
-        JOBS.mkdir(parents=True, exist_ok=True)
+        self.clear()
         side = [asyncio.create_task(self.work()), asyncio.create_task(self.tidy()), asyncio.create_task(self.guard()), asyncio.create_task(self.watch()), asyncio.create_task(ear.listen(URL, KEY_FILE.read_text().strip(), HOME, show)), *(asyncio.create_task(self.lane(k)) for k in range(1, LANES))]
         try: await self.talk()
         finally:
             for t in side: t.cancel()
             for j in list(self.jobs.values()):
                 if j.r: j.r.kill()
-            self.keep(); await asyncio.sleep(0.3); shutil.rmtree(JOBS, ignore_errors=True)
+            self.keep(); await asyncio.sleep(0.3)
+            for d in list(JOBS.iterdir()):
+                if not (d / "done").exists(): shutil.rmtree(d, ignore_errors=True)
 
     async def watch(self):
         """The icon next to the clock, and keeping the PC from falling asleep by itself while the server is on (the screen still may)."""
