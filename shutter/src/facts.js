@@ -103,7 +103,7 @@ QuestShade
       Send my last photo again = button
       Lossless = on/off, off by default, files 5 times bigger and much slower, only useful for editing
       Keep my colours = 0 to 1, lower = more of the DLSS 5 effect
-      Passes = 1 to 3, more = stronger
+      Passes = 1 to 3, more = stronger (Realistic looks the same at 1 and 2)
       Light = 0 to 3
       Detail = 0 to 3
       Skin = 0 to 3, only for Strong and Extreme
