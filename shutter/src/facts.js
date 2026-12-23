@@ -1,34 +1,233 @@
-// What Shutter may say. Anything not in here he must not claim. Menu names come from src/BoneMenuUi.Menu.cs and BoneMenuUi.V2.cs.
+// What Shutter may say. Anything not in here he must not claim. One fact per line, only how it works NOW: he copies the line he used,
+// and brain.js checks that it's really in here. Old version history confuses him, so fixes only go in FIXED IN.
+// MENU is the real menu, in order (src/BoneMenuUi.Menu.cs, .V2.cs, .Dlss5.cs, PresetEditorUi.cs). brain.js refuses menu paths that aren't in it:
+// two spaces per level, the name first, then " = " and what it does.
+export const MENU = `
+QuestShade
+  Open / close camera = button
+  Camera
+    Take photo = button
+    Record / stop = button, starts and stops a video
+    Put in left hand = button
+    Put in right hand = button
+    Where the camera sits = pick one: In your hand, Selfie, First person, Third person, Helmet cam, Chest cam, Police bodycam, On your gun
+    Zoom (field of view) = the FOV of photos, videos, clips and streams. 10 to 150, higher = wider. 60 is normal in your hand, 100 for the ones you wear like first person. The police bodycam never goes under 115
+    Motion blur = on/off, for what the camera films
+    Screen on your wrist = on/off
+    Film Timeline mod by itself = on/off
+    Overlay
+      Overlay = Off, War, Concussed, NightVision, Frost, Underwater, OldFilm, Blood, Bodycam or GoPro, on what the camera films
+      Date + time = Off, PoliceBodycam or AllModes
+      Name on the GoPro one = text
+      Number on the bodycam one = text
+    Camera settings
+      Video fps = 15 to 60, normal is 60. Lower costs less fps while recording
+      Vertical video (9:16) = on/off, for TikTok and Shorts
+      Microphone = on/off, your voice in videos
+      Photo timer (s) = 0 to 10
+      Steady (less shake) = 0 to 1
+      Gunshots shake the camera = 0 to 2, 0 = off
+      Fisheye = 0 to 1
+      Camera light = on/off
+  Livestream
+    Go live / end stream = button, only there after the stream is set up
+    Patch here = sets the stream up in the headset
+    Use my phone or PC instead = gives a code to type in on the website's Go live page
+    Stream status = button
+    Chat on your wrist = on/off, YouTube, Twitch and TikTok chat
+  Presets (the look)
+    Presets on = turns all looks on/off
+    Built-in presets = Bodycam, CCTV, Cinematic, Clean Cam, Found Footage, Natural, Night Ops, Night Vision, Noir, Punchy, Vivid, Warm
+    Your presets = the ones you made, got or imported
+    Edit preset
+      Light: brightness, contrast
+      Colour: saturation, warmth
+      Lens: sharpness, glow
+      Retro: CRT, scanlines, grain
+      Copy a different preset... = start your own from another one
+      New blank preset = button
+      Share publicly = puts your preset in the preset browser
+      Reset to original = button
+      Delete this preset = button
+    Preset browser = presets other players shared, click one to get it
+    Extra glow = 0 to 10
+    ReShade imports = shows what was imported and why a file was skipped or failed
+      Reload = button, looks for new files
+  Your view (headset)
+    Presets show in your headset = on/off
+    Field of view = the FOV you see in the headset, 100 = normal, higher can warp and lag. Never changes photos or videos
+    Glow = 0 to 6, 0 = off
+    Motion blur = 0 to 1, 0 = off
+    Blur far things = on/off, depth of field in the headset, off by default because it costs fps
+    Lens dirt = 0 to 2
+    Overlay = Off, War, Concussed, NightVision, Frost, Underwater, OldFilm or Blood
+    Hurt effects = on/off, red pulse when you get hurt
+    Hide your own body = on/off, only in the headset, the camera still films your body
+  World (shadows, blood)
+    Shadows = on/off
+    Shadow darkness = 0.1 to 1
+    Shadow quality = Low, Medium, High or Ultra
+    Soft shadow edges = on/off, costs fps
+    Walls cast shadows too = on/off
+    Guess the sun if a map has none = on/off
+    Lamps cast shadows and light = on/off
+    Blood
+      Custom blood = on/off
+      Glow = 0 to 5
+      Pick a colour = list of colours
+      Colour code = your own colour, like #26E6FF
+      Your own texture = your own .png files from UserData/QuestShade/Blood, restart the game after adding one
+    Wet floors = 0 to 1, 0 = off, costs fps
+    Clouds = 0 to 1, 0 = off, costs fps
+    Nullbodies
+      Glowing Nullbodies = on/off
+      Colour code = your own colour
+  Performance
+    Max FPS = button, turns off the heavy things (shadows, wet floors, clouds, lamp light, flashlight beams)
+    Balanced = button
+    Best looking = button
+    Dynamic performance = on/off, lowers things by itself when the game gets slow
+    Smooth head turning = on/off, 72 Hz when the game is slow
+  DLSS 5 (new)
+    Use DLSS 5 = on/off, off by default
+    Send new ones by itself = on/off, sends every new video and photo
+    Queue for later = button, only there when the server is off or used up for the day
+    Send my last video = button, only there when "Send new ones by itself" is off
+    Send my last photo = button, only there when "Send new ones by itself" is off
+    Look = Normal (the usual one, most natural), Faithful, Natural, Strong or Extreme (the strongest)
+    Strength % = 0 to 200, 100 = normal
+    Stop sending = button
+    More DLSS 5 settings
+      Send my last video again = button
+      Send my last photo again = button
+      Lossless = on/off, off by default, files 5 times bigger and much slower, only useful for editing
+      Keep my colours = 0 to 1, lower = more of the DLSS 5 effect
+      Passes = 1 to 3, more = stronger
+      Light = 0 to 3
+      Detail = 0 to 3
+      Skin = 0 to 3, only for Strong and Extreme
+  More
+    Slow-mo = Off, A little, More or Full
+    Filmmaking
+      Record a camera move = record how the camera moves and play it again
+      Timeline = film and render clips made with the separate Timeline mod
+    Join the QuestShade Discord = button
+    More camera settings
+      Flip camera = button
+      Hide / show camera = button, hides the camera body, it keeps recording
+      Let go = it falls = on/off, normally the camera floats when you let go
+      Floating screen = on/off
+      Wrist screen: right wrist = on/off
+      Camera can see menus = on/off
+      Record button works any time = on/off
+      Game sound in videos = on/off
+      Third person: distance = 0.3 to 6
+      Third person: height = -1 to 3
+      Camera light brightness = 0.2 to 3
+    More look settings
+      Brighten very dark maps = 0 to 1
+      Flashlight beams = on/off
+      Flashlight boost = 0 to 2
+      Other players' shadows = on/off
+      Reflections = 0 to 3
+      Eyes adjust to the dark = on/off
+      Overlay strength = 0 to 1
+`;
+
 export const FACTS = `
-WHAT IT IS: QuestShade is a free BONELAB mod for Meta Quest standalone (made by MonkeOnYT). It adds ReShade-style looks (presets), shadows, headset effects, and a camera for photos, videos and livestreams. Versions 2.0 and up are Quest only; there is no 2.0 version for PC/Steam.
-NEEDS: MelonLoader (LemonLoader on Quest) + BoneLib.
-INSTALL: easiest is the installer on the website (run on a PC with the Quest plugged in). By hand: put QuestShade.dll in /sdcard/MelonLoader/com.StressLevelZero.BONELAB/Mods/ . Optional: QuestShadeUpdater.dll in the Plugins folder. Only download from the website or GitHub, it is not on Thunderstore.
-WEBSITE: https://monkeonyt-glitch.github.io/QuestShade/
-DOWNLOAD: https://github.com/MonkeOnYT-glitch/QuestShade/releases/latest
-UPDATES: the GitHub version updates itself; fully restart BONELAB to get it. QuestShade is NOT on Thunderstore (checked 22 December 2026), only on the website and GitHub. Turn off with AutoUpdate = false in UserData/QuestShade/QuestShade.ini . Betas are posted in <#1569084693112950945> and are for testers.
+ABOUT
+QuestShade is a free BONELAB mod for Meta Quest, made by MonkeOnYT: ReShade-style looks (presets), shadows, headset effects, and a camera for photos, videos and livestreams.
+It needs MelonLoader (LemonLoader on Quest) and BoneLib.
+Version 2.0 and newer is for Quest standalone only. There is no 2.0 version for PC or Steam (PCVR).
+It changes how the game looks and adds the camera. It has nothing that changes avatars (size, height, models), guns, NPC behaviour or maps.
+QuestShade works in Fusion lobbies: effects, camera and microphone.
+Website: https://monkeonyt-glitch.github.io/QuestShade/
+Download: https://github.com/MonkeOnYT-glitch/QuestShade/releases/latest
+QuestShade is NOT on Thunderstore. It is only on the website and on GitHub.
 
-MENU (BoneMenu > QuestShade >):
-- Open / close camera
-- Camera: Take photo, Record / stop, Put in left/right hand; "Where the camera sits" (in your hand, selfie, first person, third person, helmet cam, chest cam, police bodycam, on your gun; since 2.0.39 the ones you wear, like first person, stay on your avatar when you ragdoll); Zoom (field of view) = the FOV of photos, videos and streams, 10 to 150, higher = wider, 60 is normal for the hand camera and 100 for the worn ones like first person (each of the two keeps its own number; the police bodycam never goes under 115); Motion blur; Screen on your wrist; Film Timeline mod by itself; Overlay (and date + time, GoPro name, bodycam number); "Camera settings": Video fps (15 to 60), Vertical video (9:16), Microphone, Photo timer, Steady (less shake), Gunshots shake the camera, Fisheye, Camera light
-- Livestream: "Patch here" sets up the stream, or "Use my phone or PC" gives a code for the website; Go live / end stream; Chat on your wrist (YouTube, Twitch, TikTok). Streams to YouTube, Twitch, Kick, TikTok or any RTMP server.
-- Presets (the look): "Presets on" switch turns all looks off/on, Built-in presets, Your presets, preset editor, public preset browser, Extra glow, ReShade imports (put a .ini in UserData/QuestShade/ReShade, then Reload; no .fx files needed)
-- Your view (headset): Presets show in your headset, Field of view (100 = normal, higher can warp and lag; ONLY what you see in the headset, never photos or videos), Glow, Motion blur, Blur far things (this is depth of field; how MUCH it blurs is not in the menu: close BONELAB, set BlurStrength in UserData/QuestShade/QuestShade.ini, 1 = normal, 0 = none, 3 = most, it changes both the headset and the photos and videos of presets that have depth of field), Lens dirt, Overlay, Hurt effects, Hide your own body (headset only: it never changes what the camera films, so it is never the reason for missing hands or body on camera)
-- World: Shadows (since 2.0.38 NPCs still cast them on the ground but not on their own body, because it made weird dark patches on them), Shadow darkness, Shadow quality, Soft shadow edges (costs fps), Walls cast shadows too, Guess the sun if a map has none, Lamps cast shadows and light, Wet floors, Clouds, Blood (custom colour, glow, own .png in UserData/QuestShade/Blood), Nullbodies (glow)
-- Performance: Max FPS / Balanced / Best looking, Dynamic performance, Smooth head turning (72 Hz when slow)
-- DLSS 5 (new): optional, OFF by default, sends finished videos and photos to a server (NOT local). Use DLSS 5, Send new ones by itself (on as soon as you turn DLSS 5 on), Look (Normal, Faithful, Natural, Strong, Extreme; Normal is new in 2.0.35), Passes (1 to 3), Stop sending; More DLSS 5 settings: Send my last video again, Send my last photo again, Lossless, Keep my colours, Strength, Light, Detail, Skin
-- Filmmaking: Record a camera move, Timeline (needs the Timeline mod)
-- More: Slow-mo; More camera settings (flip camera, hide camera, third person distance and height, camera can see menus, game sound in videos, let go = it falls); More look settings (brighten very dark maps, flashlight beams and boost, other players' shadows, reflections, eyes adjust to the dark)
+INSTALL AND UPDATE
+Easiest install: the PC installer from the website. It runs on a Windows PC with the Quest plugged in by USB, not on the headset.
+Install by hand: put QuestShade.dll in /sdcard/MelonLoader/com.StressLevelZero.BONELAB/Mods/ and have BoneLib there too.
+There must be only one QuestShade file in Mods, named exactly QuestShade.dll. A file like "QuestShade (2).dll" is a second download and never updates itself: delete it or rename it.
+QuestShade updates itself: it downloads the new version while you play, and fully restarting BONELAB switches to it.
+QuestShadeUpdater.dll in the Plugins folder is optional, it installs updates when the game starts.
+To turn off updates: AutoUpdate = false in QuestShade.ini.
+To uninstall: delete QuestShade.dll from the Mods folder.
+If QuestShade isn't in BoneMenu: check that BoneLib is in Mods, that there is only one QuestShade.dll, and restart the game. After a crash QuestShade can turn itself off for one launch.
+The settings file is /sdcard/MelonLoader/com.StressLevelZero.BONELAB/UserData/QuestShade/QuestShade.ini. Close BONELAB before changing it.
+Betas are for testers and are posted in <#1569084693112950945>.
 
-CAMERA: squeeze grip on a handle to grab it, tap trigger for a photo, hold trigger to record, let go and it floats. Photos and videos go to the Quest gallery (Oculus/Screenshots and Oculus/VideoShots). Since 2.0.33 videos are recorded in 720p on every headset, on purpose: 1080p recording took the game from about 45 to 25 fps, and there is no setting for 1080p. They are saved as soon as you stop. Since 2.0.40 videos are 60 fps unless you change Camera > Camera settings > Video fps, and the black frame at the very start is gone. The headset does NO upscaling. Only with DLSS 5 on: the server turns the DLSS 5 version into 1080p (normal DLSS first, then DLSS 5 on the bigger picture), the normal clip stays 720p. How strong DLSS 5 is: DLSS 5 page > Strength %, 0 to 200, 100 is normal (since 2.0.33), Look changes the style (Normal, since 2.0.35, is the most natural one and the usual one for new installs; who had another look keeps it until they switch), Passes is under More DLSS 5 settings. 2.0.33 also fixes clouds that kept flickering on and off. 2.0.34 makes clouds a lot lighter: in 2.0.33 having Clouds on made the game lag all the time, so anybody with lag on 2.0.33 should update. It also fixes the updater downloading the same update again at every start. 2.0.35 makes shadows, clouds, glow and the video effects a lot cheaper with the same look, records with exact frame times (older versions rounded them, which made videos stutter), uses a higher bit rate, and keeps the pop-up messages out of videos. Its fps was not measured on a headset yet, so do not promise a number.
-FUSION: effects, camera and mic work in Fusion lobbies.
+CONTROLS
+Click both thumbsticks together = open / close the camera.
+Hold the right stick click = presets on/off. Double click the right stick = next preset.
+With the camera out: double click the left stick = photo. Hold the left stick click = switch where the camera sits (hand, selfie, first person and so on).
+With the camera out: hold right grip + right stick click = start / stop recording. Hold left grip + left stick click = hide the camera, it keeps recording.
+Holding the camera: squeeze grip on a handle to grab it, tap trigger = photo, hold trigger = start / stop recording. Let go and it floats in the air.
 
-LAG: 1) Performance > Max FPS. 2) World > turn off Shadows or lower Shadow quality, and turn off Soft shadow edges. 3) Wet floors, clouds and the night vision overlay cost a lot. 4) Close the camera when not filming. Recording lag: update to 2.0.31 (out now): videos are encoded on their own thread and 90 Hz headsets drop to 72 Hz while recording. It has not been measured on a headset yet, so do not promise a number. Still laggy: Camera > Camera settings, set Video fps to 30 or 24 (since 2.0.40 60 is the normal setting, set once for everybody, and it costs more fps while recording), and send MelonLoader/Latest.log from a session with about 30 seconds of recording (2.0.29 and newer log a "Perf: whole frame" line that shows what is slow). If a RECORDING breaks or crashes on 2.0.29 or newer: set EncoderThread = false under [Camera] in QuestShade.ini and send the log. Void G114 is a heavy map even without recording.
+PHOTOS AND VIDEOS
+Photos and videos go to the Quest gallery (Oculus/Screenshots and Oculus/VideoShots) as soon as you stop.
+Videos are 720p on every headset, on purpose: 1080p made the game lag too much. There is no setting for 1080p.
+Videos are 60 fps by default since 2.0.40. Lower it with QuestShade > Camera > Camera settings > Video fps.
+To switch to first person, third person, chest cam and so on: QuestShade > Camera > Where the camera sits.
+The cameras you wear, like first person and helmet cam, stay on your avatar's head or body when you ragdoll (since 2.0.39). This is only for what the camera films, the headset view stays the same.
+FOV: there are two separate settings, so if somebody does not say which one they mean, always give both. For photos, videos and clips it's QuestShade > Camera > Zoom (field of view). For what you see in the headset it's QuestShade > Your view (headset) > Field of view.
+Blur / depth of field in photos and videos comes from the preset. How strong it is: BlurStrength in QuestShade.ini, 1 = normal, 0 = none, 3 = most. That isn't in the menu. It changes the headset blur too.
+Depth of field in the headset: turn on QuestShade > Your view (headset) > Blur far things. How strong: also BlurStrength in QuestShade.ini.
+Motion blur strength for videos: MotionBlurStrength in QuestShade.ini, 0 to 1, normal is 0.5. On/off is QuestShade > Camera > Motion blur.
+Livestreams go to YouTube, Twitch, Kick, TikTok or any RTMP server. Set it up in QuestShade > Livestream.
 
-DLSS 5 (new since 2.0.30): makes a FINISHED video or photo look more realistic (faces, hands, guns, materials). It does not change what you see while playing and gives no fps. The headset sends the clip to our server (one PC with an NVIDIA card), gets it back and saves it next to the normal clip with -DLSS5 at the end of the name; the normal clip is always kept. Fully optional, nothing is sent unless you turn it on. The clip is deleted from the server afterwards; it only keeps a 5 character code made from the internet address to count how many people use it (thousands of addresses share each code, so it can't be traced back to anyone). Videos up to 30 minutes, up to 5 of yours at once (3 on versions before 2.0.34). No daily limit per person any more since 22 December 2026 (on the server, needs no update): send as many as they want. There is only one daily limit for everybody together, from the free Cloudflare plan. If it is ever used up, 2.0.37 and newer say "Cloudflare usage hit. It will reset at" and the time (midnight UTC, shown in the player's own time), and clips that send themselves wait for that and then go by themselves if the game is open. Nothing is wrong with their game. How to (2.0.32 or newer): BoneMenu > QuestShade > DLSS 5 (new) > turn on Use DLSS 5. From then on EVERY new QuestShade video and photo is sent by itself, nothing to press; keep the game open until it says done. If the server is off or busy it tries again by itself a few times. Clips recorded before turning it on are not sent. To choose each clip yourself, turn off Send new ones by itself. On 2.0.30 and 2.0.31 you have to press Send my last video. Faces are kept looking like themselves since 22 December 2026 (needs no update, it is on the server); cartoon or robot faces may not be recognised. Looks weird or too strong: update to 2.0.35 and set Look to Normal, or Passes to 1. Since 22 December 2026 no look paints dirt into skies and smooth walls any more (on the server, needs no update). File too big, slow to come back, or it won't play: turn off Lossless under More DLSS 5 settings. It is off by default since 2.0.36 (the update turns it off once for everybody): files are about 5 times smaller and look the same, lossless is only for editing. 2.0.36 also sends and gets back 4 pieces at a time and starts getting the result while the server still works on it, which is about 1.5 to 2.5 times faster on a fast connection. Slow internet or Wi-Fi of the player still limits it. Since 2.0.34 the page says "MonkeOnYT's PC is down right now. Check back later." when the server PC is off, and then shows a green Queue for later button: queued clips stay on the headset, also after a restart, and send themselves when the PC is back (the game has to be open). Nothing is wrong with their game. Since 22 December 2026 the server also keeps the lighting without glowing edges, pale shine on dark skin or everything looking wet (needs no update). It was tested through the real server from a PC, not on a headset yet, so if it fails ask for MelonLoader/Latest.log. It is not made or supported by NVIDIA.
+PRESETS AND LOOKS
+ReShade presets: put the .ini or .txt file (not a .zip, not ReShade.ini) in UserData/QuestShade/ReShade, then QuestShade > Presets (the look) > ReShade imports > Reload. No .fx files needed. That page also says why a file was skipped or failed.
+Brightness, contrast, saturation, warmth, sharpness, glow, grain and more are in QuestShade > Presets (the look) > Edit preset. It always changes the preset you have on.
+To share a preset: Edit preset > Share publicly, or post the file in <#1569084749769613454>.
+NPCs cast shadows on the ground and walls but not on their own body (since 2.0.38), because that made weird dark patches on them.
 
-CRASHES: BONELAB got a hotfix in December 2026 (1.3590 on Quest). QuestShade had two crash bugs of its own, both fixed in 2.0.31. (1) 2.0.22 to 2.0.30: a check of the things around you could close the game when a level opens, seen most when Void G114 opens. It did not happen to everybody. (2) 2.0.26 to 2.0.29, only on the hotfix: after ONE early crash the next launch crashed too, again and again (a few seconds in, or before the menu, with any mod's name last in the log). So FIRST tell them to update to 2.0.31: download it and replace QuestShade.dll (the auto updater may not get its turn if the game dies too early). There must be only ONE QuestShade file in Mods, named exactly QuestShade.dll; "QuestShade (2).dll" is a second download, never updates itself, and should be deleted or renamed. One player who crashed before says the game runs again since the fix (22 December 2026; it froze for a few seconds while loading, waiting helped). Do not promise it for everybody. If they still crash on 2.0.31: (1) does the game start with ONLY QuestShade taken out of the Mods folder? (2) after the crash start the game ONE more time, then send MelonLoader/Latest.log: that log says where the launch before it died. On Quest it's /sdcard/MelonLoader/com.StressLevelZero.BONELAB/MelonLoader/Latest.log . If that log says QuestShade is OFF for that launch, start once more and send that one too.
+LAG
+For more fps: QuestShade > Performance > Max FPS. It can't remove lag that comes from BONELAB itself or other mods.
+Shadows, soft shadow edges, wet floors, clouds and the night vision overlay cost the most fps. Close the camera when you're not filming.
+Lag only while recording: update to the newest version, then set QuestShade > Camera > Camera settings > Video fps to 30 or 24.
+If it still lags: send MelonLoader/Latest.log from a session with about 30 seconds of recording.
+If recording crashes or breaks videos: set EncoderThread = false under [Camera] in QuestShade.ini and send the log.
+Void G114 is a heavy map even without recording.
 
-CHANNELS: help <#1569084792027480075>, bug reports <#1569084793256280084>, suggestions <#1569084794376036575>, private ticket with staff <#1572591591556649111>, downloads <#1569084680794284076>, changelog <#1569084709726593055>, share presets <#1569084749769613454>.
-FOV: two separate settings. For photos, videos and clips: QuestShade > Camera > Zoom (field of view). For what you see in the headset: QuestShade > Your view (headset) > Field of view. If somebody asks about FOV without saying which, give both.
-NOT POSSIBLE / NOT IN (say "you can't" ONLY for things on this line; for anything else you don't find here, say you aren't sure): DLSS for more fps or live in the headset (needs an NVIDIA card; the DLSS 5 page only works on finished videos and photos), gore mods, real ray tracing, several lamp shadows at once (too heavy).
+DLSS 5
+DLSS 5 makes a FINISHED video or photo look more realistic (faces, hands, guns, light). It never changes what you see in the headset and gives no fps.
+It is not live because it needs a strong NVIDIA graphics card, and sending every frame to a PC and back is too slow for VR.
+It is optional and off by default. It sends the clip to our server, it does NOT run on the headset. It's free and for everyone on Quest.
+How to use it: QuestShade > DLSS 5 (new) > turn on Use DLSS 5. From then on every new QuestShade video and photo is sent by itself. Keep the game open until it says done.
+The result is saved next to the normal clip in the gallery, with -DLSS5 at the end of the name. The normal clip is always kept.
+Only clips made after turning it on are sent by themselves. For the last one before that: More DLSS 5 settings > Send my last video again.
+The DLSS 5 version of a video is 1080p, the normal clip stays 720p.
+Too strong or looks weird: set Look to Normal, or Passes to 1, or lower Strength %. Too weak: Look on Strong or Extreme, or more Passes.
+It can make small things up, so faces and details may not look exactly like the game. Cartoon and robot faces may not be recognised.
+Slow: it depends on the player's Wi-Fi and on how many people are sending. Leave Lossless off, that's 5 times bigger.
+Videos up to 30 minutes, up to 5 of yours at once. There is no daily limit per person.
+There is one daily limit for everybody together (the free Cloudflare plan). If it's used up the menu says "Cloudflare usage hit" and when it resets (midnight UTC). Clips wait and go by themselves after that while the game is open.
+"MonkeOnYT's PC is down right now. Check back later." means the server is off. Press Queue for later: the clip sends itself when the server is back and the game is open.
+Privacy: the server deletes the clip after the headset got it back, or after a while if nobody picks it up. It only keeps a 5 character code made from the internet address to count people, which can't be traced back to anyone.
+The number of players "shading right now" on the website is anonymous. CountMe = false in QuestShade.ini turns it off.
+DLSS 5 in QuestShade isn't made or supported by NVIDIA.
+
+CRASHES
+QuestShade works with the BONELAB hotfix from December 2026 (1.3590) and with the version before it.
+If the game crashes with a version older than 2.0.31: download the newest QuestShade.dll and replace the old one by hand, because the game may close before the updater is done.
+If it still crashes on the newest version: 1) check if the game starts with only QuestShade.dll taken out of Mods. 2) After the crash start the game one more time, then send Latest.log. That log says where the launch before it died.
+The log is a text file: /sdcard/MelonLoader/com.StressLevelZero.BONELAB/MelonLoader/Latest.log. You can attach it in Discord right here.
+
+FIXED IN (so updating helps)
+2.0.31: two QuestShade crashes (when a level opens, and again and again after one crash).
+2.0.34: clouds made the game lag all the time in 2.0.33.
+2.0.36: DLSS 5 videos come back about 4 times faster.
+2.0.40: the black frame at the start of videos.
+
+NOT POSSIBLE (say "you can't" only for things in this part)
+Not possible: DLSS 5 or DLSS live in the headset, or for more fps.
+Not possible: real ray tracing, it is too heavy for a Quest.
+Not possible: several lamp shadows at once, too heavy.
+Not possible: 1080p recording on the headset.
+QuestShade has no gore mods, only custom blood colours and textures.
+Friends, dates of updates and what comes next: you don't know these.
+
+CHANNELS
+Help: <#1569084792027480075>. Bug reports: <#1569084793256280084>. Suggestions: <#1569084794376036575>. Private ticket with staff: <#1572591591556649111>. Downloads: <#1569084680794284076>. Changelog: <#1569084709726593055>. Share presets: <#1569084749769613454>.
 `;

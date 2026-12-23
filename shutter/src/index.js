@@ -18,7 +18,7 @@ export default {
   async fetch(req, env) {
     if (env.TEST !== "1") return new Response("not found", { status: 404 }); // only on a PC, with wrangler dev
     const b = await req.json();
-    return Response.json(await think(env, b.kind, b.turns, b.releases ?? await releases(), b.log ? logFacts(b.log) : ""));
+    return Response.json(await think({ AI: env.AI, TRY_MODEL: b.model, TRY_EFFORT: b.effort }, b.kind, b.turns, b.releases ?? await releases(), b.log ? logFacts(b.log, b.newest) : "", b.learned));
   },
 };
 const stub = env => env.SHUTTER.get(env.SHUTTER.idFromName("one"));
@@ -161,17 +161,36 @@ export class Shutter extends DurableObject {
       if (loud && await this.count("full" + q.uid, 1)) await this.reply(q, `I've hit my limit of answers for today, sorry! I'm back after midnight UTC. You can also post in <#${FORUMS.help}>.`);
       return;
     }
+    const boss = await this.owner();
+    if (q.uid === boss && loud && await this.learn(q, msgs.find(m => m.id === q.id))) return;
     if (loud) await this.api("POST", `/channels/${q.ch}/typing`);
+    const rel = await this.releases();
+    // Their log: on this message, on the one they reply to, or one they sent here before ("look at my last message").
+    const isLog = a => /\.(log|txt)$/i.test(a.filename) && a.size < 12e6, mine = msgs.filter(m => m.author.id === q.uid), it = msgs.find(m => m.id === q.id);
+    const file = q.log || (kind === "chat" ? null : [...(it?.referenced_message?.attachments || []), ...mine.reverse().flatMap(m => m.attachments || [])].find(isLog)?.url);
     let log = "";
-    if (q.log && /^https:\/\/cdn\.discordapp\.com\//.test(q.log)) { const r = await fetch(q.log); if (r.ok) log = logFacts(await r.text()); }
-    const turns = msgs.map(m => ({ who: m.author.id === BOT ? "Shutter" : m.author.username, text: (m.content || "").slice(0, 900) + (m.attachments || []).map(a => ` [file: ${a.filename}]`).join("") })).filter(t => t.text);
-    const a = await think(this.env, kind, turns, await this.releases(), log);
+    if (file && /^https:\/\/cdn\.discordapp\.com\//.test(file)) { const r = await fetch(file); if (r.ok) log = logFacts(await r.text(), (rel.match(/Newest normal version: v?(\d+\.\d+\.\d+)/) || [])[1]); }
+    let a;
+    try { a = await think(this.env, kind, turnsOf(msgs, q.id, boss), rel, log, await this.ctx.storage.get("learned") || []); }
+    catch (e) { // the AI is down or used up: say so once in a while instead of staying silent
+      console.log("think: " + e);
+      if (loud && await this.count("down" + q.uid, 1, 3 * 3600_000)) await this.reply(q, `I can't answer right now, sorry! Please post in <#${FORUMS.help}> so somebody sees it.`);
+      return;
+    }
     await this.spend(a.neurons);
-    console.log(`${kind} -> ${a.action}, ${a.neurons} neurons`);
+    console.log(`${kind} -> ${a.action}, ${a.neurons} neurons${a.why ? ", stopped: " + a.why : ""}`);
     if (a.action !== "skip" && !(kind === "chat" && a.action === "human")) await this.reply(q, a.text);
     const where = q.kind === "dm" ? "in a DM to me" : `https://discord.com/channels/${GUILD}/${q.ch}/${q.id}`;
-    if (log) await this.note(`📄 **${q.name}** sent a log ${where}`);
+    if (q.log && log) await this.note(`📄 **${q.name}** sent a log ${where}`);
     else if (a.action === "human" && kind !== "chat") await this.note(`🙋 **${q.name}** needs a person ${where}`);
+  }
+
+  // "@Shutter remember: ..." and "@Shutter forget" from the owner, nobody else.
+  async learn(q, m) {
+    const t = (m?.content || "").replace(/<@!?\d+>/g, "").trim(), add = t.match(/^remember(?: that)?\b[:,]?\s+([\s\S]{5,300})$/i), list = await this.ctx.storage.get("learned") || [];
+    if (add) { await this.ctx.storage.put("learned", [...list, add[1].replace(/\s+/g, " ").trim()].slice(-30)); await this.reply(q, "Got it, I'll remember that."); return true; }
+    if (/^forget (that|it|the last one)[.!]?$/i.test(t)) { const gone = list.pop(); await this.ctx.storage.put("learned", list); await this.reply(q, gone ? `Okay, forgot this: ${gone}` : "There's nothing to forget."); return true; }
+    return false;
   }
 
   reply(q, content) { return this.api("POST", `/channels/${q.ch}/messages`, { content, flags: 4, allowed_mentions: { parse: [], replied_user: true }, message_reference: { message_id: q.id, fail_if_not_exists: false } }); }
@@ -200,6 +219,14 @@ export class Shutter extends DurableObject {
     }
     return null;
   }
+}
+
+// Discord's messages -> what he reads: who replied to what, how old it is, and which one to answer.
+export function turnsOf(msgs, id, owner, now = Date.now()) {
+  const name = u => u.id === BOT ? "Shutter" : u.username;
+  const text = m => (m.content || "").replace(new RegExp(`<@!?${BOT}>`, "g"), "").trim().slice(0, 900) + (m.attachments || []).map(a => ` [file: ${a.filename}]`).join("");
+  return msgs.map(m => ({ who: name(m.author), owner: m.author.id === owner, text: text(m), age: (now - Date.parse(m.timestamp)) / 1000, mark: m.id === id,
+    to: m.referenced_message ? { who: name(m.referenced_message.author), text: text(m.referenced_message) || "(no text)" } : undefined })).filter(t => t.text || t.mark);
 }
 
 // Newest version and newest beta with their notes, so nobody has to teach him after a release.
