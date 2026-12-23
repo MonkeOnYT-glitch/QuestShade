@@ -131,9 +131,9 @@ constexpr D3D12_RESOURCE_STATES kRead = static_cast<D3D12_RESOURCE_STATES>(D3D12
 static const char kLight[] = R"(
 Texture2D<float4> fresh : register(t0), own : register(t1);
 RWBuffer<unorm float> bytes : register(u0);
-RWStructuredBuffer<float4> H : register(u1), S : register(u2); RWStructuredBuffer<float> G : register(u3);
+RWStructuredBuffer<float4> H : register(u1), S : register(u2); RWStructuredBuffer<float> G : register(u3); RWStructuredBuffer<float2> D : register(u4);
 cbuffer C : register(b0) { int2 full, hs, ss; int k; float strength, colours, kr, kb; };
-static const float UP_DARK = 0.34, UP = 0.8, DOWN = 1.2, FINE = 0.45, SHINE = 0.35, OVER = 0.45, LOOSE = 7, DOWN_SKY = 0.25, MADE_UP = 0.85;
+static const float UP_DARK = 0.34, UP = 0.8, DOWN = 1.2, FINE = 0.45, SHINE = 0.35, OVER = 0.45, LOOSE = 7, DOWN_SKY = 0.25, MADE_UP = 0.85, NOISE = 0.016, GRAIN = 2, MOST = 0.6;
 float3 Yuv(float3 c) { float y = kr * c.r + (1 - kr - kb) * c.g + kb * c.b; return float3(16 + 219 * y, 128 + 112 * (c.b - y) / (1 - kb), 128 + 112 * (c.r - y) / (1 - kr)); }
 float Log(float y) { return log(max(y - 16, 0) + LOOSE); }
 float Soft(float x, float a) { float t = x / max(a, 1e-4); return x / sqrt(1 + t * t); }
@@ -192,47 +192,81 @@ float3 Two(Texture2D<float4> t, int2 id) { return (Yuv(t[id * 2].rgb) + Yuv(t[id
     if (want > 0) want = Soft(want, max(v.w - o, 0) + OVER * strength * (1 - 0.9 * v.z));
     G[At(id.xy, hs)] = exp(want - d);
 }
+// From here on: detail() in light.py. DLSS 5 wipes out fine lines, cloth and letters, this puts back what is missing of the clip's own.
+float Bright(int2 p, float mine)
+{
+    float y = Yuv(fresh[p].rgb).x; if (strength <= 0) return y;
+    float2 g = (p + 0.5) / 2 - 0.5, f = frac(g); int2 at = (int2)floor(g);
+    float2 u = lerp(float2(G[At(at, hs)], H[At(at, hs)].z), float2(G[At(at + int2(1, 0), hs)], H[At(at + int2(1, 0), hs)].z), f.x),
+           w = lerp(float2(G[At(at + int2(0, 1), hs)], H[At(at + int2(0, 1), hs)].z), float2(G[At(at + int2(1, 1), hs)], H[At(at + int2(1, 1), hs)].z), f.x), m = lerp(u, w, f.y);
+    y = clamp((y - 16 + LOOSE) * m.x - LOOSE + 16, 16, 235); return y + max(mine - y, 0) * m.y;
+}
+float2 Up(int part, int2 p)
+{
+    float2 g = (p + 0.5) / 2 - 0.5, f = frac(g); int2 at = (int2)floor(g); int from = hs.x * hs.y * part;
+    return lerp(lerp(D[from + At(at, hs)], D[from + At(at + int2(1, 0), hs)], f.x), lerp(D[from + At(at + int2(0, 1), hs)], D[from + At(at + int2(1, 1), hs)], f.x), f.y);
+}
+[numthreads(8, 8, 1)] void Logs(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= hs)) return;
+    float2 sum = 0; for (int q = 0; q < 4; ++q) { int2 p = id.xy * 2 + int2(q & 1, q >> 1); float o = Yuv(own[p].rgb).x; float2 v = float2(Log(o), Log(Bright(p, o))); D[hs.x * hs.y * 4 + At(p, full)] = v; sum += v; }
+    D[At(id.xy, hs)] = sum / 4;
+}
+[numthreads(8, 8, 1)] void Lines(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= hs)) return;
+    int size = hs.x * hs.y, i = At(id.xy, hs); float2 fine = 0, soft = 0; float all = 0;
+    for (int q = 0; q < 4; ++q)
+    {
+        int2 p = id.xy * 2 + int2(q & 1, q >> 1); float2 v = D[size * 4 + At(p, full)] - Up(0, p); fine += float2(v.x * v.x, v.x * v.y) / 4;
+    }
+    for (int y = -3; y <= 3; ++y) for (int x = -3; x <= 3; ++x) { float w = exp((x * x + y * y) / -4.5); soft += w * D[At(id.xy + int2(x, y), hs)]; all += w; }
+    D[size + i] = fine; D[size * 2 + i] = D[i] - soft / all;
+}
+[numthreads(8, 8, 1)] void Missing(int3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= hs)) return;
+    int size = hs.x * hs.y, i = At(id.xy, hs); float2 a = 0, b = 0; float all = 0;
+    for (int y = -6; y <= 6; y += 2) for (int x = -6; x <= 6; x += 2)
+    { int j = At(id.xy + int2(x, y), hs); float w = exp((x * x + y * y) / -12.5); float2 m = D[size * 2 + j]; a += w * D[size + j]; b += w * float2(m.x * m.x, m.x * m.y); all += w; }
+    a /= all; b /= all; float n = NOISE + GRAIN * 49 * exp(-2 * D[i].x); n *= n;
+    D[size * 3 + i] = float2(saturate(1 - a.y / (a.x + 1e-7)) * a.x / (a.x + n), saturate(1 - b.y / (b.x + 1e-7)) * b.x / (b.x + n) * D[size * 2 + i].x);
+}
 void Put(int at, float v) { bytes[at] = v / 255; }
 [numthreads(8, 8, 1)] void Last(int3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= hs)) return;
-    int area = full.x * full.y, half_ = At(id.xy, hs); float3 n = 0, o = 0; float ny = 0, shines = H[half_].z;
+    int area = full.x * full.y, half_ = At(id.xy, hs); float3 n = 0, o = 0; float ny = 0;
     for (int q = 0; q < 4; ++q)
     {
-        int2 p = id.xy * 2 + int2(q & 1, q >> 1); float3 a = Yuv(fresh[p].rgb), b = Yuv(own[p].rgb); float y = a.x;
-        if (strength > 0)
-        {
-            float2 g = (p + 0.5) / 2 - 0.5, f = frac(g); int2 at = (int2)floor(g);
-            float2 u = lerp(float2(G[At(at, hs)], H[At(at, hs)].z), float2(G[At(at + int2(1, 0), hs)], H[At(at + int2(1, 0), hs)].z), f.x),
-                   w = lerp(float2(G[At(at + int2(0, 1), hs)], H[At(at + int2(0, 1), hs)].z), float2(G[At(at + int2(1, 1), hs)], H[At(at + int2(1, 1), hs)].z), f.x), m = lerp(u, w, f.y);
-            y = clamp((y - 16 + LOOSE) * m.x - LOOSE + 16, 16, 235); y += max(b.x - y, 0) * m.y;
-        }
+        int2 p = id.xy * 2 + int2(q & 1, q >> 1); float3 a = Yuv(fresh[p].rgb), b = Yuv(own[p].rgb); float2 v = D[hs.x * hs.y * 4 + At(p, full)], lost = Up(3, p);
+        float y = clamp(exp(v.y + Soft(lost.x * (v.x - Up(0, p).x) + lost.y, MOST)) - LOOSE + 16, 16, 235);
         Put(p.y * full.x + p.x, y); Put(area * 3 / 2 + p.y * full.x + p.x, b.x); ny += y / 4; n += a / 4; o += b / 4;
     }
     float2 c = clamp(128 + (1 - colours) * (n.yz - 128) + colours * clamp((ny - 9) / (o.x - 9), 0.4, 1.6) * (o.yz - 128), 16, 240);
     Put(area + half_, c.x); Put(area * 5 / 4 + half_, c.y); Put(area * 5 / 2 + half_, o.y); Put(area * 11 / 4 + half_, o.z);
 }
 )";
-struct LightStep { bool on = false; ID3D12RootSignature *root = nullptr; ID3D12PipelineState *p[6] = {}; ID3D12DescriptorHeap *heap = nullptr; ID3D12Resource *bytes = nullptr, *half = nullptr, *small_ = nullptr, *gain = nullptr; struct { int v[7]; float f[4]; } c = {}; };
+struct LightStep { bool on = false; ID3D12RootSignature *root = nullptr; ID3D12PipelineState *p[9] = {}; ID3D12DescriptorHeap *heap = nullptr; ID3D12Resource *bytes = nullptr, *half = nullptr, *small_ = nullptr, *gain = nullptr, *detail = nullptr; struct { int v[7]; float f[4]; } c = {}; };
 static bool StartLight(LightStep &l, UINT w, UINT hgt, float strength, float colours, uint32_t matrix, ID3D12Resource *fresh, ID3D12Resource *own)
 {
     const float z = (std::min)(1.0f, 480.0f / (std::max)(w, hgt)); const int sw = (std::max)(8, int(w * z + 0.5f)), sh = (std::max)(8, int(hgt * z + 0.5f)), hw = w / 2, hh = hgt / 2;
     const bool hd = matrix == 1; l.c = { { int(w), int(hgt), hw, hh, sw, sh, (std::max)(3, int((std::max)(sw, sh) / 40.0f + 0.5f)) | 1 }, { strength, colours, hd ? 0.2126f : 0.299f, hd ? 0.0722f : 0.114f } };
     D3D12_DESCRIPTOR_RANGE r[2] = {}; r[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; r[0].NumDescriptors = 2; r[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; r[1].NumDescriptors = 1; r[1].OffsetInDescriptorsFromTableStart = 2;
-    D3D12_ROOT_PARAMETER p[5] = {}; p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[0].DescriptorTable = { 2, r };
-    for (UINT i = 1; i < 4; ++i) { p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; p[i].Descriptor.ShaderRegister = i; }
-    p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[4].Constants = { 0, 0, 13 };
-    D3D12_ROOT_SIGNATURE_DESC d = {}; d.NumParameters = 5; d.pParameters = p; ID3DBlob *b = nullptr, *e = nullptr;
+    D3D12_ROOT_PARAMETER p[6] = {}; p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[0].DescriptorTable = { 2, r };
+    for (UINT i = 1; i < 5; ++i) { p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; p[i].Descriptor.ShaderRegister = i; }
+    p[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[5].Constants = { 0, 0, 13 };
+    D3D12_ROOT_SIGNATURE_DESC d = {}; d.NumParameters = 6; d.pParameters = p; ID3DBlob *b = nullptr, *e = nullptr;
     using Fn = HRESULT(WINAPI *)(const D3D12_ROOT_SIGNATURE_DESC *, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
     const auto make = reinterpret_cast<Fn>(GetProcAddress(LoadLibraryW(L"d3d12.dll"), "D3D12SerializeRootSignature"));
     if (!make || FAILED(make(&d, D3D_ROOT_SIGNATURE_VERSION_1, &b, &e)) || FAILED(h.dev->CreateRootSignature(0, b->GetBufferPointer(), b->GetBufferSize(), __uuidof(ID3D12RootSignature), reinterpret_cast<void **>(&l.root)))) return false;
-    const char *names[6] = { "Half", "Small", "Fit", "Spread", "Want", "Last" };
-    for (int i = 0; i < 6; ++i) if (!(l.p[i] = Shader(l.root, names[i], kLight))) return false;
+    const char *names[9] = { "Half", "Small", "Fit", "Spread", "Want", "Logs", "Lines", "Missing", "Last" };
+    for (int i = 0; i < 9; ++i) if (!(l.p[i] = Shader(l.root, names[i], kLight))) return false;
     const auto buffer = [](UINT64 size, ID3D12Resource **t) {
         D3D12_HEAP_PROPERTIES hp = {}; hp.Type = D3D12_HEAP_TYPE_DEFAULT; D3D12_RESOURCE_DESC q = {}; q.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; q.Width = size; q.Height = 1; q.DepthOrArraySize = 1; q.MipLevels = 1;
         q.SampleDesc.Count = 1; q.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR; q.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         return SUCCEEDED(h.dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &q, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), reinterpret_cast<void **>(t))); };
-    if (!buffer(UINT64(w) * hgt * 3, &l.bytes) || !buffer(UINT64(hw) * hh * 16, &l.half) || !buffer(UINT64(sw) * sh * 48, &l.small_) || !buffer(UINT64(hw) * hh * 4, &l.gain)) return false;
+    if (!buffer(UINT64(w) * hgt * 3, &l.bytes) || !buffer(UINT64(hw) * hh * 16, &l.half) || !buffer(UINT64(sw) * sh * 48, &l.small_) || !buffer(UINT64(hw) * hh * 4, &l.gain) || !buffer(UINT64(hw) * hh * 32 + UINT64(w) * hgt * 8, &l.detail)) return false;
     D3D12_DESCRIPTOR_HEAP_DESC hd2 = {}; hd2.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd2.NumDescriptors = 3; hd2.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(h.dev->CreateDescriptorHeap(&hd2, __uuidof(ID3D12DescriptorHeap), reinterpret_cast<void **>(&l.heap)))) return false;
     D3D12_CPU_DESCRIPTOR_HANDLE at = l.heap->GetCPUDescriptorHandleForHeapStart(); const UINT step = h.dev->GetDescriptorHandleIncrementSize(hd2.Type);
@@ -244,9 +278,9 @@ static bool StartLight(LightStep &l, UINT w, UINT hgt, float strength, float col
 static void DoLight(LightStep &l, ID3D12Resource *back)
 {
     h.list->SetDescriptorHeaps(1, &l.heap); h.list->SetComputeRootSignature(l.root); h.list->SetComputeRootDescriptorTable(0, l.heap->GetGPUDescriptorHandleForHeapStart());
-    ID3D12Resource *u[3] = { l.half, l.small_, l.gain }; for (UINT i = 0; i < 3; ++i) h.list->SetComputeRootUnorderedAccessView(i + 1, u[i]->GetGPUVirtualAddress());
-    h.list->SetComputeRoot32BitConstants(4, 11, &l.c, 0);
-    for (int i = 0; i < 6; ++i)
+    ID3D12Resource *u[4] = { l.half, l.small_, l.gain, l.detail }; for (UINT i = 0; i < 4; ++i) h.list->SetComputeRootUnorderedAccessView(i + 1, u[i]->GetGPUVirtualAddress());
+    h.list->SetComputeRoot32BitConstants(5, 11, &l.c, 0);
+    for (int i = 0; i < 9; ++i)
     {
         const bool tiny = i >= 1 && i <= 3; const int *s = l.c.v + (tiny ? 4 : 2);
         if (l.c.f[0] <= 0 && i > 0 && i < 5) continue;

@@ -55,3 +55,18 @@ def keep(ny, oy, oc, low, strength=1.0):
     if float(top.max()) > 200:
         m = cv2.resize(cv2.convertScaleAbs(_step(top, 200, 235), alpha=255), (W, H), interpolation=cv2.INTER_LINEAR); out = cv2.add(out, cv2.multiply(cv2.subtract(oy, out), m, scale=1 / 255))
     return out
+
+
+NOISE, GRAIN, MOST = 0.016, 2.0, 0.6     # weaker than NOISE is only the recording's own noise and isn't brought back, in dark places GRAIN more of it. Nothing changes more than MOST (natural log)
+
+
+def detail(ny, oy, low):
+    """DLSS 5 wipes out fine detail: on the strong looks only half of the clip's own is left. In every small neighbourhood this looks how much of the clip's own lines, cloth,
+    scratches and letters is still in the new brightness, and adds what is missing. The new light stays."""
+    H, W = oy.shape; w, h = W // 2, H // 2; lut = np.log(np.maximum(np.arange(256, dtype=np.float32) - low, 0) + LOOSE); n, o = cv2.LUT(ny, lut), cv2.LUT(oy, lut)
+    down = lambda a: cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA); up = lambda a: cv2.resize(a, (W, H), interpolation=cv2.INTER_LINEAR)
+    soft = lambda a: cv2.GaussianBlur(a, (7, 7), 1.5); near = lambda a: cv2.GaussianBlur(a, (13, 13), 2.5)
+    nh, oh = down(n), down(o); grain = (NOISE + GRAIN * (LOOSE * np.exp(-oh)) ** 2) ** 2; lost = lambda oo, no: np.clip(1 - near(no) / (near(oo) + 1e-7), 0, 1) * near(oo) / (near(oo) + grain)
+    o -= up(oh); fine = n - up(nh); nh -= soft(nh); oh -= soft(oh)        # two sizes of detail: 1 to 2 dots, 2 to 6 dots
+    add = up(lost(down(o * o), down(fine * o))) * o + up(lost(oh * oh, nh * oh) * oh)
+    return np.clip(np.exp(n + _soft(add, MOST)) - LOOSE + low + 0.5, low, 235 if low else 255).astype(np.uint8)

@@ -167,7 +167,8 @@ def tint_photo(new, old, keep):
 
 def light_photo(new, old, strength):
     n, o = (cv2.split(cv2.cvtColor(x, cv2.COLOR_RGB2YCrCb)) for x in (new, old))
-    return cv2.cvtColor(cv2.merge([light.keep(n[0], o[0], (o[2], o[1]), 0.0, strength), n[1], n[2]]), cv2.COLOR_YCrCb2RGB)
+    y = light.keep(n[0], o[0], (o[2], o[1]), 0.0, strength) if strength else n[0]
+    return cv2.cvtColor(cv2.merge([light.detail(y, o[0], 0.0), n[1], n[2]]), cv2.COLOR_YCrCb2RGB)
 
 
 def faces_photo(new, old):
@@ -206,7 +207,7 @@ def photo(src, f, s):
         for i in range(limits.PHOTO_STEPS): out = d.take(i); say(at=round((i + 1) / (limits.PHOTO_STEPS + 1), 3))
     finally: d.close()
     done = np.frombuffer(out, np.uint8).reshape(h, w, 4)[..., :3]
-    if s["calm"]: done = light_photo(done, rgba[..., :3], s["calm"])
+    done = light_photo(done, rgba[..., :3], s["calm"])
     if s["colours"] > 0: done = tint_photo(done, rgba[..., :3], s["colours"])
     if s["faces"]: done = faces_photo(done, rgba[..., :3])
     ok, png = cv2.imencode(".png", cv2.cvtColor(done, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 3])
