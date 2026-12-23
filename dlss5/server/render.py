@@ -210,10 +210,6 @@ def photo(src, f, s):
     done = light_photo(done, rgba[..., :3], s["calm"])
     if s["colours"] > 0: done = tint_photo(done, rgba[..., :3], s["colours"])
     if s["faces"]: done = faces_photo(done, rgba[..., :3])
-    if s["camera"] > 0:
-        y, cr, cb = (np.ascontiguousarray(x) for x in cv2.split(cv2.cvtColor(done, cv2.COLOR_RGB2YCrCb))); oy, r, b = cv2.split(cv2.cvtColor(rgba[..., :3], cv2.COLOR_RGB2YCrCb))
-        light.tone(y, cb, cr, (oy, b, r), 0); light.camera(y, cb, cr, 0, s["camera"]); light.film(y, cb, cr, 0, s["camera"], float(oy.mean()) / 255)
-        done = cv2.cvtColor(cv2.merge([y, cr, cb]), cv2.COLOR_YCrCb2RGB)
     ok, png = cv2.imencode(".png", cv2.cvtColor(done, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 3])
     if not ok: raise RuntimeError("couldn't write the photo")
     f.write(png.tobytes())
@@ -279,15 +275,11 @@ def video(src, dst, s):
         return go
     ahead = faces.Ahead(RUN, look(), w, h) if s["faces"] else None
 
-    mean = [None]
     def finish(x, pts):
         both = np.frombuffer(x, np.uint8); n = w * h
         def cut(at): return [both[at:at + n].reshape(h, w), both[at + n:at + n * 5 // 4].reshape(h // 2, w // 2), both[at + n * 5 // 4:at + n * 3 // 2].reshape(h // 2, w // 2)]
         new = cut(0)
         for one in ahead.at(float(pts * v.time_base)) if ahead else (): own = cut(n * 3 // 2); faces.keep(new[0], own[0], new[1:], own[1:], one, 16.0)
-        if s["camera"] > 0:
-            own = cut(n * 3 // 2); now = (float(own[0][::4, ::4].mean()) - 16) / 219; mean[0] = now if mean[0] is None else mean[0] + (now - mean[0]) * 0.03      # slowly, like an eye: a gunshot doesn't dim the video
-            light.tone(*new, own, 16); light.camera(*new, 16, s["camera"]); light.film(*new, 16, s["camera"], mean[0])
         f = av.VideoFrame(w, h, "yuv420p")
         for p, a in zip(f.planes, new):
             if p.line_size != a.shape[1]: b = np.zeros((p.height, p.line_size), np.uint8); b[:, :a.shape[1]] = a; a = b
