@@ -201,6 +201,19 @@ namespace QuestShade
             return head ? rig.m_head : rig.m_chest;
         }
 
+        // The body is switched off: what every ragdoll mod does (ShutdownRig = all of it, RagdollRig = the legs give way). Sitting in a seat isn't that.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static bool BodyLimp()
+        {
+            var rig = BoneLib.Player.PhysicsRig;
+            if (rig == null) return false;
+            var torso = rig.torso;
+            if (rig.shutdown || (torso != null && torso.shutdown)) return true;
+            if (rig.ballLocoEnabled || rig._legsKinematic) return false;
+            var rm = BoneLib.Player.RigManager;
+            return rm != null && rm.activeSeat == null;
+        }
+
         private static readonly System.Collections.Generic.List<(Renderer r, bool was)> _hidden = new System.Collections.Generic.List<(Renderer, bool)>();
 
         private static int _avId;
