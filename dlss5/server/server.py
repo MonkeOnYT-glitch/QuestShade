@@ -21,6 +21,7 @@ JOBS = Path(os.environ.get("DLSS5_JOBS", r"C:\QSBuild\dlss5\jobs"))
 HOME = Path(os.environ.get("DLSS5_HOME", r"C:\QSBuild\dlss5"))          # the log, the counter and the off switch live here
 ASKS = HOME / "asks.json"             # how much of today's Cloudflare usage is gone
 QUEUE, ASKS_PER_DAY = 20, 90_000      # nobody has a daily limit. This one is for everybody together: Cloudflare is free up to 100,000 a day, and the website and Shutter need some too
+MORE, MORE_ASKS = 2, 2_500             # after that stop: whoever had something in line or being made may still send this many, as long as all of it together stays under this many requests
 MOST, EACH = 6, 5                      # videos at the same time while a game runs, if the graphics card has the memory for it (see at_once). And how many of those one person can have
 OTHERS = 3000                          # other programs use more graphics memory (MB) than this = treated like a game
 LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
@@ -162,7 +163,7 @@ class Job:
 
 class Server:
     def __init__(self):
-        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kept = 0; self.wake = asyncio.Event()
+        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kept = 0; self.late = None; self.wake = asyncio.Event()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
         self.linked = False; self.ws = None; self.lanes = {}; self.turn = asyncio.Lock(); self.loop = asyncio.get_running_loop()
 
@@ -203,24 +204,29 @@ class Server:
             try: o = json.loads(ASKS.read_text(encoding="utf8")); self.asks = int(o["asks"]) if o["day"] == d else 0
             except (OSError, ValueError, TypeError, KeyError): self.asks = 0
         else: self.asks = 0
-        self.day = d; self.kept = self.asks
+        self.day = d; self.kept = self.asks; self.late = None
 
     def keep(self):
         self.kept = self.asks
         try: write(ASKS, json.dumps(dict(day=self.day, asks=self.asks)))
         except OSError: pass
 
-    def full(self):
-        """Seconds until there is room again, 0 = there is."""
-        return 86400 - int(time.time()) % 86400 if self.asks > ASKS_PER_DAY else 0
+    def full(self, who=None, pieces=0):
+        """Seconds until there is room again, 0 = there is. Everything that is already here gets finished anyway, this is only about new ones."""
+        if self.asks <= ASKS_PER_DAY: return 0
+        if self.late is None:                                              # the stop was hit just now: who was in the middle of something?
+            self.late = {j.who: MORE for j in list(self.jobs.values()) if j.state in ("sending", "waiting", "working") or time.time() - j.heard < 120}
+            show(f"the daily stop is hit, {len(self.late)} people may still send {MORE} more each")
+        if self.late.get(who, 0) > 0 and self.asks + 3 * pieces <= ASKS_PER_DAY + MORE_ASKS: return 0      # a piece goes in, comes back, and some questions in between
+        return 86400 - int(time.time()) % 86400
 
     # ---- what headsets can ask ----
     def answer(self, q, data):
         """-> (status, note, bytes)"""
         self.today(); self.asks += 1
         if self.asks - self.kept >= 100: self.keep()
-        op = q.get("op")
-        if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), people=self.people(), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES, **(dict(full=self.full()) if self.full() else {})), b""
+        op = q.get("op"); left = self.full(q.get("who"))
+        if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), people=self.people(), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES, **(dict(full=left) if left else {})), b""
         if op == "new": return self.new(q)
         j = self.jobs.get(q.get("job"))
         if j is None: return 404, dict(error="gone"), b""
@@ -242,10 +248,11 @@ class Server:
             if time.time() - own[0].heard < 30: return 409, dict(error=f"{EACH} of yours are being worked on already"), b""
             self.drop(own.pop(0))                                          # the headset forgot about that one
         if sum(j.state != "done" for j in self.jobs.values()) >= QUEUE: return 429, dict(error="Too many people are waiting, try again in a few minutes"), b""
-        if left := self.full(): return 429, dict(error=f"Cloudflare usage hit. It will reset in {left // 3600} h {left % 3600 // 60} min", full=left), b""
+        if left := self.full(who, -(-want["size"] // limits.PIECE)): return 429, dict(error=f"Cloudflare usage hit. It will reset in {left // 3600} h {left % 3600 // 60} min", full=left), b""
         coming = sum(j.size - j.got * limits.PIECE + (0 if j.photo else j.settings["room"]) for j in self.jobs.values() if j.state in ("sending", "waiting", "working"))
         if shutil.disk_usage(JOBS).free - coming < MIN_FREE: return 503, dict(error="The server is out of space"), b""
         j = Job(who, want); self.jobs[j.id] = j
+        if self.asks > ASKS_PER_DAY: self.late[who] -= 1; show(f"one more after the stop, {self.asks - ASKS_PER_DAY} of {MORE_ASKS} extra requests used")
         return 200, dict(id=j.id, piece=limits.PIECE, wide=LANES), b""
 
     def put(self, j, n, data):

@@ -206,7 +206,7 @@ It can make small things up, so faces and details may not look exactly like the 
 Faces look wrong, old or not like the character: turn on "Don't reconstruct face lighting" (new in 2.0.41). Cartoon and robot faces may not be recognised by it.
 Slow: it depends on the player's Wi-Fi and on how many people are sending. Leave Lossless off, that's 5 times bigger.
 Videos up to 30 minutes, up to 5 of yours at once. There is no daily limit per person.
-There is one daily limit for everybody together (the free Cloudflare plan). If it's used up the menu says "Cloudflare usage hit" and when it resets (midnight UTC). Clips wait and go by themselves after that while the game is open.
+There is one daily limit for everybody together (the free Cloudflare plan). If it's used up the menu says "Cloudflare usage hit" and when it resets (midnight UTC). Clips that are already in line still get finished, and those players can usually still send up to 2 more. All others wait and go by themselves after that while the game is open.
 "MonkeOnYT's PC is down right now. Check back later." means the server is off. Press Queue for later: the clip sends itself when the server is back and the game is open.
 Privacy: the server deletes the clip after the headset got it back, or after a while if nobody picks it up. It only keeps a 5 character code made from the internet address to count people, which can't be traced back to anyone.
 The number of players "shading right now" on the website is anonymous. CountMe = false in QuestShade.ini turns it off.
