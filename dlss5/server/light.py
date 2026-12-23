@@ -72,6 +72,17 @@ def detail(ny, oy, low):
     return np.clip(np.exp(n + _soft(add, MOST)) - LOOSE + low + 0.5, low, 235 if low else 255).astype(np.uint8)
 
 
+DIM, CALM = 0.74, 0.5       # film: how bright a bright scene still is, and how much of the colour stays (skin keeps more)
+
+
+def film(y, cb, cr, low, much, mean=None):
+    """The light and colours of the picture this look was made after: dim, soft, matt, nearly grey, only skin stays warm. Changes y, cb and cr in place. mean: how bright
+    the clip is around now (0 to 1). A dark room isn't made any darker."""
+    x = np.clip((np.arange(256, dtype=np.float32) - low) / (219 if low else 255), 0, 1); d = much * float(_step(mean, 0.12, 0.42))
+    f = x + (DIM * x ** 1.12 * (1 - 0.1 * x) + 0.012 - x) * d
+    y[:] = cv2.LUT(y, np.clip(f * (219 if low else 255) + low + 0.5, 0, 255).astype(np.uint8))
+
+
 def _camera():
     """For every pair of the two colours: what a camera would have made of it, and how much darker it gets. Games paint grass and sky in colours no lens ever saw."""
     cb, cr = np.meshgrid(np.arange(256, dtype=np.float32) - 128, np.arange(256, dtype=np.float32) - 128, indexing="ij"); m = np.hypot(cb, cr) + 1e-3
@@ -81,6 +92,8 @@ def _camera():
     most = 58 - 36 * grass - 10 * sky                     # no colour gets stronger than about this
     k = (1 + (m / most) ** 4) ** -0.25; over = 1 - k; b, r = cb * k, cr * k
     r += grass * 0.45 * np.abs(r) + sky * 0.4 * np.abs(r)      # grass leans to olive, the sky from cyan to blue
+    b -= 0.24 * near(88, 17) * np.minimum(m, 24) * np.clip((m - 3) / 5, 0, 1)      # skin in coloured light goes back from pink to skin
+    stay = CALM + (0.84 - CALM) * near(122, 26) * (1 - np.clip((m - 40) / 25, 0, 1)); b *= stay; r *= stay; b -= 1.2; r += 0.8      # almost grey, a touch warm
     return (b + 128).reshape(-1), (r + 128).reshape(-1), (1 - (0.42 * grass + 0.04 * sky) * over).astype(np.float32).reshape(-1), (grass * np.clip((m - 6) / 10, 0, 1)).astype(np.float32).reshape(-1)
 
 
@@ -95,27 +108,29 @@ def _times(y, g, low):
     y[:] = cv2.convertScaleAbs(cv2.max(v, float(low)))
 
 
-LIGHT_UP, LIGHT_DOWN, MADE = 0.26, 0.45, 0.18       # on skin: this much brighter / darker at most (natural log), and this much of the lines, folds and spots it paints on it
+LIGHT_UP, LIGHT_DOWN, OWN = 0.06, 0.7, 0.3        # on skin: this much brighter / darker at most (natural log), and this much of the clip's own picture mixed back in
 
 
 def tone(y, cb, cr, own, low):
-    """People stay who they are, changes y, cb and cr in place. DLSS 5 paints a new face over the old one: frown lines, bags under the eyes, deep folds, pale studio light.
-    That is what looks like AI. Skin (with the eyes, brows and lips in it) keeps the clip's own picture and colour, and only takes the broad, soft part of the new light.
-    The darker the skin in the clip, the less it may brighten: with all of that light brown hands came back white."""
+    """People in the light they stood in, changes y, cb and cr in place. The skin DLSS 5 makes is what looks real, the bright studio light it puts on every face is what looks
+    like AI. So its skin stays and the extra light goes: on average a face is no brighter than in the clip, darker sides may get darker.
+    The darker the skin in the clip, the more of its own colour stays: with all of that light brown hands came back white."""
     oy, ob, or_ = own; H, W = y.shape; h, w = cb.shape; sw, sh = max(8, w // 3), max(8, h // 3)
     down = lambda a: cv2.resize(a, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32); up = lambda a, s: cv2.resize(a, s, interpolation=cv2.INTER_LINEAR)
     n, o, b, r = down(y) - low, down(oy) - low, down(ob) - 128, down(or_) - 128; m = np.hypot(b, r)
     is_skin = _step(r, 5, 11) * _step(-b, 0, 5) * (1 - _step(-b - r * 1.25, 0, 10)) * (1 - _step(m, 62, 80)) * _step(o, 14, 28)
+    nb, nr = down(cb) - 128, down(cr) - 128            # a face in coloured light doesn't look like skin in the clip, but DLSS 5 knew what it was
+    is_skin = np.maximum(is_skin, _step(nr, 6, 12) * _step(-nb, 1, 6) * (1 - _step(np.hypot(nb, nr), 45, 60)) * _step(r, 2, 6) * (1 - _step(np.abs(b), 14, 24)) * _step(o, 20, 34) * _step(np.log(n + LOOSE) - np.log(o + LOOSE), 0.1, 0.35))
     if not is_skin.any(): return
     brown = is_skin * (1 - _step(o, 95, 145)) * _step(m / (o + 8), 0.19, 0.29)
     size = max(1.0, sw * 0.013); near = lambda a: cv2.GaussianBlur(a, (0, 0), size); full = near(is_skin) + 1e-3; dark = near(brown) / full
     hole = np.ones((max(3, round(sw * 0.03)) | 1,) * 2, np.uint8); face = cv2.GaussianBlur(cv2.morphologyEx(is_skin, cv2.MORPH_CLOSE, hole), (0, 0), max(0.8, sw * 0.0025))    # eyes, brows and lips too
-    d = near((np.log(n + LOOSE) - np.log(o + LOOSE)) * is_skin) / full; most = LIGHT_UP * (1 - 0.8 * dark)
-    g = np.exp(np.where(d > 0, _soft(d, most), _soft(d, LIGHT_DOWN)))
-    k = up(face, (W, H)); mine = cv2.multiply(cv2.subtract(oy, low, dtype=cv2.CV_32F), up(g, (W, H))); mine += low
-    mine -= y; mine *= k * (1 - MADE); mine += y; mine += 0.5; y[:] = np.clip(mine, low, 235 if low else 255, out=mine)
-    k = up(face * (0.8 + 0.15 * dark), (w, h)); gc = up(np.sqrt(g), (w, h))
-    for a, q in ((cb, ob), (cr, or_)): v = cv2.subtract(a, 128, dtype=cv2.CV_32F); t = cv2.multiply(cv2.subtract(q, 128, dtype=cv2.CV_32F), gc); t -= v; t *= k; v += t; v += 128.5; a[:] = np.clip(v, low, 255 - low, out=v)
+    d = near((np.log(n + LOOSE) - np.log(o + LOOSE)) * is_skin) / full; most = LIGHT_UP * (1 - 0.8 * dark) + 1e-3
+    now = np.where(d > 0, _soft(d, most), _soft(d, LIGHT_DOWN)); g = np.exp(now); less = np.exp(now - d)
+    k = up(face, (W, H)); mine = cv2.multiply(cv2.subtract(oy, low, dtype=cv2.CV_32F), up(g * OWN, (W, H))); mine += cv2.multiply(cv2.subtract(y, low, dtype=cv2.CV_32F), up(less * (1 - OWN), (W, H))); mine += low
+    mine -= y; mine *= k; mine += y; mine += 0.5; y[:] = np.clip(mine, low, 235 if low else 255, out=mine)
+    k = up(face * (0.35 + 0.55 * dark), (w, h)); gc = up(np.sqrt(g), (w, h)); fade = up(1 + (np.sqrt(less) - 1) * face, (w, h))
+    for a, q in ((cb, ob), (cr, or_)): v = cv2.multiply(cv2.subtract(a, 128, dtype=cv2.CV_32F), fade); t = cv2.multiply(cv2.subtract(q, 128, dtype=cv2.CV_32F), gc); t -= v; t *= k; v += t; v += 128.5; a[:] = np.clip(v, low, 255 - low, out=v)
 
 
 def camera(y, cb, cr, low, much):
