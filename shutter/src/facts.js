@@ -94,7 +94,7 @@ QuestShade
     Queue for later = button, only there when the server is off or used up for the day
     Send my last video = button, only there when "Send new ones by itself" is off
     Send my last photo = button, only there when "Send new ones by itself" is off
-    Look = Normal (the usual one, most natural), Realistic (soft real-life light and skin), Faithful, Natural, Strong or Extreme (the strongest)
+    Look = Normal (the usual one, most natural), Realistic (real-life light, skin and colours), Faithful, Natural, Strong or Extreme (the strongest)
     Strength % = 0 to 200, 100 = normal
     Don't reconstruct face lighting = on/off, off by default, on = faces keep the game's own light and look, the rest still gets DLSS 5
     Stop sending = button
@@ -223,6 +223,7 @@ FIXED IN (so updating helps)
 2.0.34: clouds made the game lag all the time in 2.0.33.
 2.0.36: DLSS 5 videos come back about 4 times faster.
 2.0.40: the black frame at the start of videos.
+2.0.42: your head and hair sit on your neck in the in-game camera and in your shadow (they used to be pushed away from it). Nothing changes in the headset. If the Head Offset Fixer mod is installed, QuestShade leaves the camera to it and only fixes the shadow. Off switch: HeadOnNeck = false under [Camera] in QuestShade.ini. The DLSS 5 look Realistic also got better, that part runs on the server so 2.0.41 has it too.
 2.0.41: new DLSS 5 look Realistic, and face protection is now a switch ("Don't reconstruct face lighting"), off by default.
 
 NOT POSSIBLE (say "you can't" only for things in this part)
