@@ -526,10 +526,11 @@
       after.src = a; before.src = b; after.alt = ALT[s] + ", with DLSS 5"; before.alt = ALT[s] + ", normal";
     }));
     const live = document.getElementById("dlive");
-    const busy = n => n > 0 ? "Processing " + n.toLocaleString() + (n === 1 ? " person's" : " people's") + " videos right now" : "Server is on · nothing processing right now";
+    const count = (n, what) => n.toLocaleString() + " " + what + (n === 1 ? "" : "s");
+    const busy = j => { const n = +j.people || 0; return [n > 0 ? "Processing " + n.toLocaleString() + (n === 1 ? " person's" : " people's") + " videos right now" : "Nothing processing right now", count(+j.videos || 0, "video") + " done", count(+j.photos || 0, "photo") + " done"].join(" · "); };
     const look = () => fetch("https://questshade-dlss5.questshade.workers.dev/v1/status").then(r => r.json()).then(j => {
       live.classList.toggle("off", !j.on || j.full > 0);
-      live.textContent = j.full > 0 ? "Cloudflare usage hit, resets at " + new Date(Math.round((Date.now() + j.full * 1000) / 6e4) * 6e4).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : j.on ? "people" in j ? busy(+j.people || 0) : "Server is on" : "Server is off right now";
+      live.textContent = j.full > 0 ? "Cloudflare usage hit, resets at " + new Date(Math.round((Date.now() + j.full * 1000) / 6e4) * 6e4).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : j.on ? busy(j) : "Server is off right now";
       live.hidden = false;
     }).catch(() => {});
     look();
