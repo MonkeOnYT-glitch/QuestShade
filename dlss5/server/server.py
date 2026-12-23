@@ -167,14 +167,20 @@ class Server:
                     if ws: asyncio.ensure_future(ws.close())
         self.loop.call_soon_threadsafe(go)
 
-    def state(self):
-        if not self.on: return "Off"
-        if not self.linked: return "Connecting"
-        now = self.working(); n = sum(bool(j.r and j.r.paused) for j in now); return (f"Working on {len(now)}" + (f", {n} paused for a game" if n else "")) if now else "On"
-
     def people(self):
         """How many different people have a video being worked on or in line right now (the website shows it)."""
         return len({j.who for j in list(self.jobs.values()) if not j.photo and j.state in ("waiting", "working")})
+
+    def title(self):
+        n = sum(bool(j.r and j.r.paused) for j in self.working())
+        head = "DLSS 5: " + ("off" if not self.on else "connecting" if not self.linked else f"on, {n} paused for a game" if n else "on")
+        return "\n".join([head, *self.stats()])[:127]      # Windows takes no more, and the icon would stop
+
+    def stats(self):
+        """The three lines on the icon next to the clock."""
+        now = self.working(); p = sum(j.photo for j in now); v = len(now) - p; line = len(self.line)
+        kinds = [f"{n} {what}{'s' * (n != 1)}" for n, what in ((v, "video"), (p, "photo")) if n]
+        return [f"Processing now: {', '.join(kinds) or 'nothing'}" + (f" ({line} waiting)" if line else ""), f"Videos done: {self.count.n['videos']:,}", f"Photos done: {self.count.n['photos']:,}"]
 
     def working(self): return [j for j in list(self.jobs.values()) if j.state == "working"]
 
@@ -400,7 +406,7 @@ class Server:
         icon = tray(self); was = None; awake = None
         while True:
             if awake != self.on: awake = self.on; ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if awake else 0x80000000)
-            now = f"DLSS 5 server: {self.state()}\n{self.count.text()}"
+            now = self.title()
             if icon and now != was: was = now; icon.title = now; icon.icon = icon.pictures[self.on]; icon.update_menu()
             await asyncio.sleep(2)
 
@@ -412,9 +418,14 @@ def tray(server):
         i = Image.new("RGBA", (64, 64)); d = ImageDraw.Draw(i); d.rounded_rectangle((2, 2, 61, 61), 14, fill=color); d.text((32, 33), "5", fill="white", anchor="mm", font_size=50, stroke_width=2, stroke_fill="white"); return i
     item = pystray.MenuItem
     icon = pystray.Icon("questshade-dlss5", picture((90, 170, 30, 255)), "DLSS 5 server", pystray.Menu(
-        item(lambda i: f"{server.state()}. {server.count.text()}", None, enabled=False),
-        item("Server on", lambda i, m: server.switch(not server.on), checked=lambda i: server.on, default=True),
-        item("Show the log", lambda i, m: os.startfile(HOME / "server.log"))))
+        *(item(lambda i, n=n: server.stats()[n], None, enabled=False) for n in range(3)), pystray.Menu.SEPARATOR,
+        item("Show the log", lambda i, m: os.startfile(HOME / "server.log")),
+        item(lambda i: "Turn the server off (throws away what's on it)" if server.on else "Turn the server on", lambda i, m: server.switch(not server.on))))
+    # Any click only opens the menu. A normal click used to switch the server off, and that threw away everybody's videos (2026-12-22).
+    try:
+        from pystray._util import win32
+        icon._message_handlers[win32.WM_NOTIFY] = lambda w, l: icon._on_notify(w, win32.WM_RBUTTONUP if l == win32.WM_LBUTTONUP else l)
+    except (ImportError, AttributeError): pass      # then a normal click does nothing
     icon.pictures = {True: picture((90, 170, 30, 255)), False: picture((110, 110, 110, 255))}
     icon.run_detached(); return icon
 
