@@ -13,7 +13,7 @@ LOOKS = {  # style, strength (does nothing above 1), light, detail, skin (only S
     "Normal": (0, 1.00, 1.00, 1.00, 1.0),      # the natural one: see NORMAL below
     "Faithful": (0, 0.70, 0.75, 0.75, 1.0), "Natural": (1, 1.00, 1.00, 1.00, 1.0),
     "Strong": (2, 1.00, 1.40, 1.50, 1.0), "Extreme": (2, 1.00, 2.00, 2.00, 1.5),
-    "Realistic": (0, 0.70, 0.90, 0.40, 0.8),   # NVIDIA's softest style at full strength and nothing on top, see REALISTIC. The user picked it from a comparison
+    "Realistic": (1, 0.70, 0.90, 0.40, 0.8),   # the user's own RenoDX settings from BONELAB on PC: style Natural, everything at full, no mask, one pass. See REALISTIC
 }
 NORMAL = (0.55, 0.85)            # of all light and detail only about this much gets through, and at least this much of the clip's own colours stays
 REALISTIC = (1.0, 1.0, 1.0, 1.0)     # strength, light, detail, skin: what the numbers in LOOKS (the headset sends those) really stand for
@@ -31,13 +31,14 @@ def settings(d):
     look = d.get("look"); look = look if look in LOOKS else USUAL
     style, i, l, e, k = LOOKS[look]
     # Dark things stay dark and bright ones bright (light.py). The stronger the light somebody picks, the more it may change. Off for who wants all of DLSS 5: "Keep my colours" at 0.
-    l, c = float(_num(d, "light", l, 0, 3)), float(_num(d, "colours", COLOURS, 0, 1)); calm = max(1.0, l) if c > 0 else 0.0
+    l, c = float(_num(d, "light", l, 0, 3)), float(_num(d, "colours", COLOURS, 0, 1)); calm = max(1.0, l) if c > 0 else 0.0; passes = int(_num(d, "passes", PASSES, 1, 3))
     if look == "Normal" and c > 0: calm, c = max(0.2, NORMAL[0] * l), max(c, NORMAL[1])
     i, e, k = float(_num(d, "intensity", i, 0, 1)), float(_num(d, "detail", e, 0, 3)), float(_num(d, "skin", k, 0, 3))
     if look == "Realistic":
         # DLSS 5 and nothing else: no guard, no colour work. "Keep my colours" only does something above its usual 0.7.
-        calm = 0.0; c = max(0.0, (c - COLOURS) / (1 - COLOURS))
+        # The headset's usual 2 passes are 1 here and 3 are 2: a second one makes faces old.
+        calm = 0.0; passes = max(1, passes - 1); c = max(0.0, (c - COLOURS) / (1 - COLOURS))
         i, l, e, k = (min(top, x * r / u) for x, r, u, top in zip((i, l, e, k), REALISTIC, LOOKS[look][1:], (1.0, 3.0, 3.0, 3.0)))
-    return dict(calm=calm, look=look, style=style, lossless=d.get("lossless") is not False, passes=int(_num(d, "passes", PASSES, 1, 3)), intensity=i,
+    return dict(calm=calm, look=look, style=style, lossless=d.get("lossless") is not False, passes=passes, intensity=i,
                 light=l, detail=e, skin=k, colours=c, faces=d.get("faces") is True,       # faces keep the game's own light, only for who asks
                 room=int(_num(d, "room", BIGGEST, 50_000_000, BIGGEST)))     # how big a file the headset has space for
