@@ -64,7 +64,7 @@
 
   .hero-inner { position: relative; z-index: 4; text-align: center; padding: 0 16px; }
   .logo { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 20px 60px rgba(255,138,30,.45); animation: rise .9s cubic-bezier(.2,.8,.2,1) both; }
-  h1 { font: 700 clamp(52px, 11vw, 124px)/.92 var(--display); letter-spacing: -.035em; margin: 22px 0 14px;
+  h1 { font: 700 clamp(52px, 11vw, 124px)/.92 var(--display); letter-spacing: -.035em; margin: 22px 0 calc(14px - .14em); padding-bottom: .14em; /* room for the tail of the Q */
     background: linear-gradient(180deg, #fff 30%, #ffd9ad 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
     filter: drop-shadow(0 6px 30px rgba(0,0,0,.6)); animation: rise .9s .08s cubic-bezier(.2,.8,.2,1) both; }
   .tag { font-size: clamp(17px, 2.3vw, 21px); color: #e9e9ee; max-width: 600px; margin: 0 auto 32px; text-shadow: 0 2px 14px #000; animation: rise .9s .16s cubic-bezier(.2,.8,.2,1) both; }
@@ -138,8 +138,6 @@
   .faq summary:hover { color: var(--amber); }
   .faq p { margin: 0; padding: 0 22px 18px; color: var(--dim); max-width: 760px; }
   .newtag { display: inline-block; margin-top: 18px; padding: 7px 16px; border-radius: 999px; border: 1px solid rgba(255,138,30,.5); background: rgba(11,11,13,.55); backdrop-filter: blur(8px); font-size: 14px; text-decoration: none; animation: rise .9s cubic-bezier(.2,.8,.2,1) both; }
-  @media (max-width: 600px) { .hero-inner { padding-top: 52px; } .logo { width: 68px; height: 68px; border-radius: 16px; } .newtag { margin-top: 12px; } .hero h1 { margin-top: 14px; } .hero .btn { padding: 13px 22px; } }
-  @media (max-width: 600px) and (max-height: 740px) { .hud.tl { display: none; } }
   .newtag b { color: var(--orange); }
   .newtag:hover { background: rgba(255,138,30,.18); }
 
@@ -217,6 +215,52 @@
   .reveal { opacity: 0; transform: translateY(24px); transition: opacity .8s cubic-bezier(.2,.8,.2,1), transform .8s cubic-bezier(.2,.8,.2,1); }
   .reveal.in { opacity: 1; transform: none; }
   @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; transition: none; } }
+
+  #signing { padding-top: 96px; }
+  .steps + .lede { margin-top: 28px; }
+  .pmore { display: none; }
+
+  /* Phones. The top part grows with its text instead of cutting it off, and long lists are shorter. */
+  @media (max-width: 639px) {
+    .hero { height: auto; min-height: 100svh; }
+    .hero .bar, .hero .hud, .hero .corner, .hero .logo { display: none; }
+    .hero-inner { width: 100%; padding: 92px 20px 44px; }
+    .newtag { margin-top: 0; }
+    h1 { margin-top: 18px; }
+    .tag { margin-bottom: 26px; }
+    .btns { flex-direction: column; align-items: stretch; max-width: 340px; margin: 0 auto; }
+    .hero .btn, .discord .btn { justify-content: center; padding: 14px 18px; }
+    .meta { margin-top: 20px; line-height: 1.8; }
+    .stats { margin-top: 0; }
+    .stat { padding: 18px 16px; }
+    .stat b { font-size: 29px; }
+    .stat span { display: block; margin-top: 6px; line-height: 1.35; }
+
+    section, #signing { padding-top: 68px; }
+    .lede { font-size: 16px; margin-bottom: 28px; }
+    .grid { gap: 10px; }
+    .card { padding: 18px 18px 18px 72px; }
+    .ico { position: absolute; left: 18px; top: 18px; width: 38px; height: 38px; margin: 0; }
+    .card h3 { font-size: 18px; }
+    .dnote { font-size: 14.5px; margin-top: -8px; }
+    .steps li { grid-template-columns: 36px 1fr; gap: 12px; padding: 16px; }
+    .gallery { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .gallery .wide { grid-column: span 2; }
+    .gallery figure { border-radius: 14px; }
+    .gallery figure:not(.wide) figcaption { left: 8px; bottom: 8px; font-size: 9.5px; letter-spacing: .06em; padding: 3px 7px; }
+
+    .psearch { flex-basis: 100%; font-size: 16px; } /* under 16 iPhones zoom in when you tap it */
+    .preset { padding: 16px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
+    .preset h3, .preset .by, .preset .nums { grid-column: 1; }
+    .preset .chips { grid-column: 1 / -1; margin-top: 8px; }
+    .preset .row { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+    .pgrid.short .preset:nth-child(n+7) { display: none; }
+    .pgrid.short + .pmore:not([hidden]) { display: block; width: 100%; margin-top: 12px; padding: 14px; }
+
+    .discord { margin-top: 68px; padding: 26px 20px; }
+    .cta { margin-top: 40px; padding: 44px 20px; }
+    footer { padding: 40px 0 calc(40px + env(safe-area-inset-bottom)); }
+  }
 </style>
 </head>
 <body>
@@ -259,7 +303,7 @@
       <a class="btn ghost" href="https://github.com/MonkeOnYT-glitch/QuestShade/releases/download/tools/QuestShadeInstaller.exe">PC installer (plug in your Quest)</a>
       <a class="btn ghost" href="#install">How to install</a>
     </div>
-    <div class="meta">Free &amp; <a href="https://github.com/MonkeOnYT-glitch/QuestShade">open source</a><span id="dls" hidden> · <b id="dln"></b> downloads</span> · MelonLoader · needs <a href="https://thunderstore.io/c/bonelab/p/bonelib/BoneLib/">BoneLib</a> · <a href="https://github.com/MonkeOnYT-glitch/QuestShade/releases">all versions</a></div>
+    <div class="meta">Free &amp; <a href="https://github.com/MonkeOnYT-glitch/QuestShade">open source</a><span id="dls" hidden>&nbsp;· <b id="dln"></b> downloads</span>&nbsp;· MelonLoader&nbsp;· needs <a href="https://thunderstore.io/c/bonelab/p/bonelib/BoneLib/">BoneLib</a>&nbsp;· <a href="https://github.com/MonkeOnYT-glitch/QuestShade/releases">all versions</a></div>
     <div class="now" id="now" hidden><b id="nown"></b> are shading right now</div>
   </div>
 </header>
@@ -267,7 +311,7 @@
 <main class="wrap">
   <div class="stats reveal">
     <div class="stat"><b>12</b><span>built-in presets</span></div>
-    <div class="stat"><b>7</b><span>camera modes</span></div>
+    <div class="stat"><b>8</b><span>camera modes</span></div>
     <div class="stat"><b>.ini</b><span>import your own ReShade</span></div>
     <div class="stat"><b>720p</b><span>video, 1080p with DLSS 5</span></div>
   </div>
@@ -373,7 +417,7 @@
   <section id="presets">
     <div class="eyebrow reveal">Community</div>
     <h2 class="reveal">Presets made by players.</h2>
-    <p class="lede reveal">Made in the headset with <b>Effects &rarr; Edit preset</b> and shared with one button. Grab one in game from <b>Effects &rarr; Preset browser</b>, or download the <code>.ini</code> here and drop it in <code>UserData/QuestShade/Presets/</code>.</p>
+    <p class="lede reveal">Made in the headset with <b>Presets (the look) &rarr; Edit preset</b> and shared with one button. Grab one in game from <b>Presets (the look) &rarr; Preset browser</b>, or download the <code>.ini</code> here and drop it in <code>UserData/QuestShade/Presets/</code>.</p>
     <div class="pbar reveal">
       <div class="tabs" role="group" aria-label="Sort presets">
         <button type="button" data-sort="new" aria-pressed="true">Newest</button>
@@ -382,6 +426,7 @@
       <input class="psearch" id="psearch" type="search" placeholder="Search presets or creators" aria-label="Search presets">
     </div>
     <div class="pgrid" id="pgrid" aria-live="polite"><div class="pstate">Loading presets&hellip;</div></div>
+    <button class="sbtn pmore" id="pmore" type="button" hidden>Show all presets</button>
   </section>
 
   <div class="discord reveal">
@@ -402,7 +447,7 @@
   </div>
 </main>
 
-  <section id="signing">
+  <section id="signing" class="wrap">
     <div class="eyebrow reveal">Code signing policy</div>
     <h2 class="reveal">Installer signing and privacy.</h2>
     <p class="lede reveal">The PC installer is built automatically from the public source on GitHub. Free code signing is provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a> (applied for; until it's approved, the installer is unsigned and Windows may warn you).</p>
@@ -441,11 +486,12 @@
 
   (function () {
     const API = "https://questshade-presets.questshade.workers.dev/api/presets";
-    const grid = document.getElementById("pgrid"), search = document.getElementById("psearch");
+    const grid = document.getElementById("pgrid"), more = document.getElementById("pmore"), search = document.getElementById("psearch");
     const tabs = document.querySelectorAll(".pbar .tabs button");
     let sort = "new", timer = 0, seq = 0;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const state = msg => grid.replaceChildren(el("div", "pstate", msg));
+    const state = msg => { more.hidden = true; grid.replaceChildren(el("div", "pstate", msg)); };
+    more.addEventListener("click", () => grid.classList.remove("short")); // phones show 6 first
     const LABELS = { "Color.Exposure": "Exposure", "Color.Contrast": "Contrast", "Color.Saturation": "Saturation", "Color.HueShift": "Hue",
       "WhiteBalance.Temperature": "Warmth", "WhiteBalance.Tint": "Tint", "Sharpen.Amount": "Sharpness", "Bloom.Intensity": "Bloom",
       "Vignette.Intensity": "Vignette", "FilmGrain.Intensity": "Grain", "ChromaticAberration.Intensity": "Fringe",
@@ -484,7 +530,8 @@
         if (!r.ok) throw 0;
         const { presets } = await r.json();
         if (my !== seq) return;
-        if (!presets.length) return state(q ? "No presets match that." : "No presets shared yet. Be the first: Effects → Edit preset → Share publicly.");
+        if (!presets.length) return state(q ? "No presets match that." : "No presets shared yet. Be the first: Presets (the look) → Edit preset → Share publicly.");
+        more.hidden = presets.length < 7; more.textContent = "Show all " + presets.length + " presets"; grid.classList.add("short");
         grid.replaceChildren(...presets.map(p => {
           const c = el("article", "preset");
           const nums = el("div", "nums"); nums.append(el("span", null, "♥ " + p.likes), el("span", null, "⬇ " + p.downloads));
