@@ -139,6 +139,7 @@ export const FACTS = `
 ABOUT
 QuestShade is a free BONELAB mod for Meta Quest, made by MonkeOnYT: ReShade-style looks (presets), shadows, headset effects, and a camera for photos, videos and livestreams.
 It needs MelonLoader (LemonLoader on Quest) and BoneLib.
+If BONELAB itself won't patch or only half patches (LemonLoader, before any mod): that is not QuestShade. Uninstall BONELAB, install it again from the Meta store, start it once without mods, then patch again with the newest LemonLoader. Keep the headset awake and have a few GB free. Old mod files do not help with this.
 Version 2.0 and newer is for Quest standalone only. There is no 2.0 version for PC or Steam (PCVR).
 It changes how the game looks and adds the camera. It has nothing that changes avatars (size, height, models), guns, NPC behaviour or maps.
 QuestShade works in Fusion lobbies: effects, camera and microphone.
