@@ -56,7 +56,7 @@ namespace QuestShade
             int w = (stream ? cfg.StreamWidth : cfg.RecordWidth) & ~15, h = (stream ? cfg.StreamHeight : cfg.RecordHeight) & ~1;
             _recFps = stream ? cfg.StreamFps : cfg.RecordFps;
             int kbps = stream ? cfg.StreamBitrateKbps : cfg.RecordBitrateKbps;
-            if (!stream && _recFps > 30) kbps = Mathf.Min(60000, kbps * _recFps / 30); // more frames need more data to stay sharp
+            if (!stream && _recFps > 30) kbps = Mathf.Min(60000, kbps * (30 + _recFps) / 60); // 60 fps: half as much again. Pictures that are closer together have less that is new in them
             // The picture is always rendered landscape; a vertical stream's encoder gets it turned upright (e.g. 1080x1920).
             bool portrait = stream && cfg.StreamVertical;
             int encW = portrait ? cfg.StreamHeight : w, encH = portrait ? cfg.StreamWidth : h;

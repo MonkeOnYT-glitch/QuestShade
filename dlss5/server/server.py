@@ -172,6 +172,10 @@ class Server:
         if not self.linked: return "Connecting"
         now = self.working(); n = sum(bool(j.r and j.r.paused) for j in now); return (f"Working on {len(now)}" + (f", {n} paused for a game" if n else "")) if now else "On"
 
+    def people(self):
+        """How many different people have a video being worked on or in line right now (the website shows it)."""
+        return len({j.who for j in list(self.jobs.values()) if not j.photo and j.state in ("waiting", "working")})
+
     def working(self): return [j for j in list(self.jobs.values()) if j.state == "working"]
 
     # Counted like Cloudflare does: a day starts at midnight UTC. Written down now and then, so a restart doesn't start over.
@@ -199,7 +203,7 @@ class Server:
         self.today(); self.asks += 1
         if self.asks - self.kept >= 100: self.keep()
         op = q.get("op")
-        if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES, **(dict(full=self.full()) if self.full() else {})), b""
+        if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), people=self.people(), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES, **(dict(full=self.full()) if self.full() else {})), b""
         if op == "new": return self.new(q)
         j = self.jobs.get(q.get("job"))
         if j is None: return 404, dict(error="gone"), b""

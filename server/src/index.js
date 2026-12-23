@@ -38,6 +38,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(discordTick(env).catch(e => console.log("discord tick failed", e)));
     ctx.waitUntil(env.DB.prepare("DELETE FROM setups WHERE created < ?1").bind(Date.now() - SETUP_MS).run().catch(e => console.log("setup cleanup failed", e)));
+    ctx.waitUntil(env.DB.prepare("DELETE FROM here WHERE until < ?1").bind(Date.now()).run().catch(e => console.log("here cleanup failed", e)));
     ctx.waitUntil(hideSlop(env).catch(e => console.log("slop cleanup failed", e)));
   },
 
@@ -47,6 +48,7 @@ export default {
     try {
       if (req.method === "POST" && parts[0] === "discord" && parts[1] === "interactions") return await interaction(req, env, ctx);
       if (parts.length === 0) return json({ ok: true, service: "QuestShade presets" });
+      if (parts[0] === "api" && parts[1] === "here" && req.method === "GET") return await here(req, env, parts[2]);
       if (parts[0] === "api" && parts[1] === "stream") return await setup(req, env, parts[2], parts[3]);
       if (parts[0] !== "api" || parts[1] !== "presets") return err(404, "Not found");
       const id = parts[2], action = parts[3];
@@ -71,6 +73,20 @@ export default {
     }
   },
 };
+
+// Players right now. The game says "here" with a number that is another one every day, the website asks for the count.
+// One internet address counts for at most 8, so nobody can make the number up. The more people play, the less often they are asked to say it.
+const HERE_SLOTS = 8;
+export const hereAgain = n => n < 40 ? 300 : n < 120 ? 600 : 900;
+async function here(req, env, id) {
+  const now = Date.now(), n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM here WHERE until > ?1").bind(now).first())?.n || 0;
+  if (id === undefined) return json({ now: n });
+  if (!/^[0-9a-f]{16}$/.test(id)) return err(400, "Bad request");
+  const who = (await sha("here|" + env.ADMIN_KEY + "|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20) + (parseInt(id.slice(0, 4), 16) % HERE_SLOTS);
+  const again = hereAgain(n);
+  await env.DB.prepare("INSERT INTO here (who, until) VALUES (?1, ?2) ON CONFLICT (who) DO UPDATE SET until = ?2").bind(who, now + (again + 90) * 1000).run();
+  return json({ again });
+}
 
 // Stream setup. The game opens a box under an id only it and the person with the code can work out, the website puts one locked
 // message in, the game takes it out once. The server can't read it and never logs it.

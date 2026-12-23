@@ -99,6 +99,7 @@ namespace QuestShade
         private int _pcmLen;
         private long _aFrames;
         private long _lastPts = -1; private int _fps = 30;
+        private StartTrim _trim = new StartTrim();
         private readonly List<(bool video, byte[] data, BufferInfo info)> _early = new List<(bool, byte[], BufferInfo)>();
 
         private const int COLOR_FormatYUV420SemiPlanar = 21;
@@ -175,7 +176,7 @@ namespace QuestShade
                 _yuvMat.SetVector("_QS_YUVLayout", new Vector4(slice, stride, stream && PortraitStream ? 1 : 0, 0));
 
                 _vTrack = _aTrack = -1; _muxStarted = _vEos = _aEos = _aEosQueued = false; _step = 0; _frames = 0; _dropped = 0;
-                _pcmLen = 0; _aFrames = 0; _early.Clear();
+                _pcmLen = 0; _aFrames = 0; _early.Clear(); _trim = new StartTrim();
                 _t0 = Time.realtimeSinceStartup; _nextBeat = 1f;
                 Recording = true;
                 if (stream)
@@ -271,7 +272,7 @@ namespace QuestShade
         public void SubmitFrame(RenderTexture src, float shotAt)
         {
             if (!Recording || src == null) return;
-            if (_pending.Count >= 4) { Interlocked.Increment(ref _dropped); return; }
+            if (_pending.Count >= (Stream == null && _fps > 30 ? 6 : 4)) { Interlocked.Increment(ref _dropped); return; }
             Step(1, "first frame -> NV12");
             Graphics.Blit(src, _yuv, _yuvMat);
             var req = AsyncGPUReadback.Request(_yuv, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
@@ -289,6 +290,19 @@ namespace QuestShade
             _pending.Enqueue((req, pts));
         }
 
+        // A stream runs already when it starts, only a video file has a first picture.
+        private unsafe void Give(AsyncGPUReadbackRequest req, long pts, bool wait)
+        {
+            IntPtr data = req.GetDataRaw(0); int size = req.layerDataSize;
+            if (Stream == null)
+            {
+                bool began = _trim.Began;
+                if (!_trim.Take((byte*)data, size, _stride, Width, Height, ref pts)) return;
+                if (!began) Mod.Log.Msg($"Recording: starts at the first good picture ({_trim.Skipped} left out, {_trim.ShiftUs / 1000} ms)");
+            }
+            Hand(data, size, pts, wait);
+        }
+
         public void Tick()
         {
             if (!Recording) return;
@@ -304,7 +318,7 @@ namespace QuestShade
                     _pending.Dequeue();
                     if (req.hasError) { Interlocked.Increment(ref _dropped); continue; }
                     Step(2, $"first readback ({req.layerDataSize} bytes) -> encoder");
-                    Hand(req.GetDataRaw(0), req.layerDataSize, pts, false);
+                    Give(req, pts, false);
                 }
                 if (_worker != null)
                 {
@@ -352,6 +366,7 @@ namespace QuestShade
         {
             if (_aEosQueued) return;
             int rate = _cap.Rate;
+            if (Stream == null && !_trim.Sound(_pcm, ref _pcmLen, rate, eos)) return;
             for (int guard = 0; guard < 16 && (_pcmLen > 0 || eos); guard++)
             {
                 long idx = (long)Ndk.AMediaCodec_dequeueInputBuffer(_audio, eos ? 50_000L : 0L);
@@ -500,10 +515,10 @@ namespace QuestShade
                 while (_pending.Count > 0)
                 {
                     var (req, pts) = _pending.Dequeue();
-                    if (req.done && !req.hasError) Hand(req.GetDataRaw(0), req.layerDataSize, pts, true);
+                    if (req.done && !req.hasError) Give(req, pts, true);
                 }
                 if (!StopWorker()) throw new Exception("the encoder stopped answering");
-                long end = (long)((Time.realtimeSinceStartup - _t0) * 1_000_000.0);
+                long end = Math.Max(0L, (long)((Time.realtimeSinceStartup - _t0) * 1_000_000.0) - _trim.ShiftUs);
                 Feed(IntPtr.Zero, 0, end, FLAG_END_OF_STREAM);
                 if (_audio != IntPtr.Zero)
                 {

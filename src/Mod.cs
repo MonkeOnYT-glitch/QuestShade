@@ -45,6 +45,7 @@ namespace QuestShade
                 if (_cfg._blurMigrated) { _cfg._blurMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Motion blur: off (new default, switch it on in Camera or Your view)"); }
                 if (_cfg._filmMigrated) { _cfg._filmMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Filming Timeline playback by itself: off (new default, switch it on in Camera)"); }
                 if (_cfg._lightMigrated) { _cfg._lightMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Camera light: off (new default, switch it on in Camera > Camera settings)"); }
+                if (_cfg._fpsMigrated) { _cfg._fpsMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Video fps: 60 (new default, change it in Camera > Camera settings)"); }
                 if (_cfg._audioMigrated) { _cfg._audioMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Game audio + mic in recordings: on (new default)"); }
                 Sharing.Init(_cfg);
                 Dlss5.Init(_cfg);
@@ -212,7 +213,7 @@ namespace QuestShade
                     try { EyeAdaptation.Hold = BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { EyeAdaptation.Hold = false; }
                     if (EyeAdaptation.Hold && !was && _cfg.EyeAdapt) Log.Msg($"Eye adaptation paused while menu '{BoneMenuUi.LastMenu}' is open");
                 }
-                Sharing.Tick(); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (_boneLib) DlssMenu.Tick();
+                Sharing.Tick(); Presence.Tick(_cfg, now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (_boneLib) DlssMenu.Tick();
                 if (Updater.Notice != null && _noticeAt < 0f) { Notify(Updater.Notice, 6f); Updater.Notice = null; }
                 if (!_justUpdatedChecked && now > 12f) { _justUpdatedChecked = true; ShowJustUpdated(); }
                 if (_noticeAt > 0f && now > _noticeAt && _startNotice != null) { Notify(_startNotice, 6f); _startNotice = null; _noticeAt = -1f; }

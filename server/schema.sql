@@ -19,3 +19,5 @@ CREATE TABLE IF NOT EXISTS reports (preset TEXT NOT NULL, client TEXT NOT NULL, 
 -- Stream setup: one-time drop box between the website and the game. d is locked in the browser; the code to open it never reaches the server.
 CREATE TABLE IF NOT EXISTS setups (id TEXT PRIMARY KEY, d TEXT, taken INTEGER NOT NULL DEFAULT 0, who TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS setups_created ON setups (created);
+-- Who is playing right now, for the number on the website. who can't be turned back into an address, and a row is deleted minutes after the player stops.
+CREATE TABLE IF NOT EXISTS here (who TEXT PRIMARY KEY, until INTEGER NOT NULL);

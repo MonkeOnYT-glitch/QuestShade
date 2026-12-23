@@ -18,7 +18,7 @@ namespace QuestShade
         public float ReloadInterval = 2f;
         public bool AllowUnsupportedOnQuest = false;
         public bool ShowToasts = true;
-        public bool AutoUpdate = true;
+        public bool AutoUpdate = true, CountMe = true;
         public string GameVersionMode = "auto"; // auto, old or hotfix: which BONELAB build to act for
         public string ShareServer = Sharing.DefaultServer, ShareAuthor = "", ShareClientId = "";
         public bool EmulateQuest;
@@ -79,11 +79,11 @@ namespace QuestShade
         public string SaveFolder = "auto";
         public CamMode DefaultMode = CamMode.Hand;
         public bool PreviewEnabled = true;
-        public int RecordWidth = 1920, RecordHeight = 1080, RecordFps = 30, RecordBitrateKbps = 35000;
+        public int RecordWidth = 1920, RecordHeight = 1080, RecordFps = 60, RecordBitrateKbps = 35000;
         public float RecordSupersample = 1.5f;
         public bool RecordGameAudio = true, RecordMic = true;
         public float GameVolume = 1f, MicVolume = 1f;
-        internal bool _audioMigrated, _micMigrated, _blurMigrated, _filmMigrated, _lightMigrated;
+        internal bool _audioMigrated, _micMigrated, _blurMigrated, _filmMigrated, _lightMigrated, _fpsMigrated;
         public int AudioBitrateKbps = 128;
         // Livestream: RTMP server + stream key from Twitch / YouTube / Kick.
         public string StreamServer = "rtmp://live.twitch.tv/app", StreamKey = "";
@@ -229,6 +229,7 @@ namespace QuestShade
             AllowUnsupportedOnQuest = ini.Bool("General", "AllowUnsupportedOnQuest", false);
             ShowToasts = ini.Bool("General", "ShowToasts", true);
             AutoUpdate = ini.Bool("General", "AutoUpdate", true);
+            CountMe = ini.Bool("General", "CountMe", true);
             GameVersionMode = ini.Str("General", "GameVersion", "auto") ?? "auto";
             ShareServer = (ini.Str("Sharing", "Server", Sharing.DefaultServer) ?? Sharing.DefaultServer).Trim().TrimEnd('/');
             ShareAuthor = ini.Str("Sharing", "Author", "") ?? "";
@@ -364,7 +365,9 @@ namespace QuestShade
             var modeStr = ini.Str("Camera", "Mode", "Hand");
             DefaultMode = Enum.TryParse<CamMode>(modeStr, true, out var dm) ? dm : CamMode.Hand;
             PreviewEnabled = ini.Bool("Camera", "Preview", true);
-            RecordFps = Mathf.Clamp(ini.Int("Camera", "RecordFps", 30), 10, 60);
+            RecordFps = Mathf.Clamp(ini.Int("Camera", "RecordFps", 60), 10, 60);
+            _fpsMigrated = !ini.HasKey("Camera", "RecordFpsDefault60"); // 2.0.40: 60 once for everyone, after that it stays how you set it
+            if (_fpsMigrated) RecordFps = 60;
             VideoRecorder.OwnThread = ini.Bool("Camera", "EncoderThread", true); // ini only: false = encode on the game's own thread, like before 2.0.29
             var br = (ini.Str("Camera", "RecordBitrate", "auto") ?? "auto").Trim();
             _wantKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, 60000) : 0;
@@ -741,7 +744,7 @@ namespace QuestShade
             SetKey("Camera", "RecordGameAudio", RecordGameAudio ? "true" : "false");
             SetKey("Camera", "AudioDefaultOn", "true");
             SetKey("Camera", "RecordMic", RecordMic ? "true" : "false");
-            SetKey("Camera", "RecordFps", RecordFps.ToString());
+            SetKey("Camera", "RecordFps", RecordFps.ToString()); SetKey("Camera", "RecordFpsDefault60", "true");
             SetKey("Camera", "MicDefaultOn", "true");
             SetKey("Camera", "PhotoTimer", PhotoTimer.ToString());
             SetKey("Camera", "FreezeOnRelease", FreezeOnRelease ? "true" : "false");
