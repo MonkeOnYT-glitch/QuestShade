@@ -22,6 +22,8 @@
       if (paid) scrollTo(0, 0);
     };
     look(); addEventListener("hashchange", look);
+    // QuestShade/#donate: opening the page with this link plays the short reel first (the script at the end of the page runs it)
+    if (/^#donate$/i.test(location.hash)) document.documentElement.classList.add("reeling");
   })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -225,6 +227,37 @@
   .donate .who { margin-top: 10px; font-size: 14px; }
 
   #completed { display: none; }
+  #reel { display: none; }
+  .reeling, .reeling body { overflow: hidden; }
+  .reeling #reel { display: block; position: fixed; inset: 0; z-index: 200; background: #0b0b0d; color: var(--text); overflow: hidden; }
+  #reel video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #reel.fit video { object-fit: contain; }
+  #reel:has(.rend:not([hidden])) video { filter: blur(26px) brightness(.45); transform: scale(1.12); }
+  #reel .rbar { position: absolute; left: 0; top: 0; height: 3px; width: 100%; background: linear-gradient(90deg, var(--amber), var(--orange)); transform: scaleX(0); transform-origin: 0 50%; }
+  #reel .rtop { position: absolute; right: max(14px, env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top)); display: flex; gap: 10px; }
+  #reel .rb { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.22); background: rgba(11,11,13,.62); color: var(--text); font: 600 15px Inter, sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #reel .rb:hover { background: rgba(40,40,46,.8); }
+  #reel .rb svg { width: 18px; height: 18px; }
+  #reel .rb:focus-visible, #reel .btn:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+  #reel .rplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 18px 30px; font-size: 18px; background: var(--orange); border-color: transparent; color: #1a0c00; }
+  #reel .rplay:hover { background: var(--amber); }
+  #reel [hidden] { display: none !important; }
+  #reel .rend { position: absolute; inset: 0; overflow-y: auto; display: grid; align-content: safe center; justify-items: center; gap: 16px; padding: 76px 22px calc(28px + env(safe-area-inset-bottom)); text-align: center;
+    background: radial-gradient(90% 60% at 50% 34%, rgba(255,138,30,.20), transparent 70%), rgba(11,11,13,.9); animation: rfade .5s ease both; }
+  #reel .rend > * { animation: rpop .7s cubic-bezier(.2,1.35,.4,1) both; }
+  #reel .rend > :nth-child(2) { animation-delay: .07s; } #reel .rend > :nth-child(3) { animation-delay: .14s; }
+  #reel .rend > :nth-child(4) { animation-delay: .22s; } #reel .rend > :nth-child(5) { animation-delay: .3s; } #reel .rend > :nth-child(6) { animation-delay: .38s; }
+  #reel .rend img { width: clamp(84px, 13vh, 124px); height: auto; border-radius: 22%; }
+  #reel .rend h2 { margin: 0; font-size: clamp(34px, 6.2vw, 68px); line-height: 1.04; letter-spacing: -.02em; text-wrap: balance; }
+  #reel .rend p { margin: 0; max-width: 34em; color: #c9c9d3; font-size: clamp(16px, 1.5vw, 19px); text-wrap: pretty; }
+  #reel .rend .btn { padding: 18px 34px; font-size: 19px; margin-top: 4px; }
+  #reel .rend .rmore { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  #reel .rend .rfine { font-size: 13.5px; line-height: 1.55; color: var(--dim); }
+  @media (max-height: 520px) { #reel .rend { gap: 9px; padding: 14px 22px; } #reel .rend img { width: 46px; } #reel .rend h2 { font-size: 27px; } #reel .rend p { font-size: 14.5px; line-height: 1.45; max-width: 44em; } #reel .rend .btn { padding: 11px 24px; font-size: 17px; margin: 0; } #reel .rend .rfine { font-size: 12px; } }
+  @keyframes rfade { from { opacity: 0; } }
+  @keyframes rpop { from { opacity: 0; transform: translateY(26px) scale(.94); } }
+  @media (prefers-reduced-motion: reduce) { #reel .rend, #reel .rend > * { animation: none; } }
+
   .thanks body > *:not(#completed) { display: none; }
   .thanks #completed { display: grid; place-items: center; align-content: center; gap: 18px; min-height: 100vh; min-height: 100svh; padding: 48px 20px; text-align: center;
     background: radial-gradient(620px 420px at 50% 38%, rgba(255,138,30,.2), transparent 70%); }
@@ -290,6 +323,24 @@
 </style>
 </head>
 <body>
+<div id="reel" role="dialog" aria-modal="true" aria-label="QuestShade in 18 seconds">
+  <video playsinline muted preload="none" aria-label="A short video of QuestShade's looks, focus, grab-and-film camera and DLSS 5 before and after"></video>
+  <div class="rbar"></div>
+  <button class="rb rplay" type="button" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>Play</button>
+  <div class="rend" hidden>
+    <img src="icon.png" alt="" width="124" height="124">
+    <h2>Help keep QuestShade going.</h2>
+    <p>It's free and it stays free. If your clips look better because of it, a donation helps keep the mod and the DLSS 5 server going.</p>
+    <a class="btn primary" href="https://www.paypal.com/donate/?hosted_button_id=2HYHBRWNGU4R6" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 5.6a5.4 5.4 0 0 0-7.7 0L12 6.7l-1.1-1.1a5.4 5.4 0 0 0-7.7 7.7L12 22l8.8-8.7a5.4 5.4 0 0 0 0-7.7z"/></svg>Donate with PayPal</a>
+    <div class="rmore"><button class="rb" type="button" data-r="again">Watch again</button><button class="rb" type="button" data-r="site">See the site</button></div>
+    <p class="rfine">Fully optional, and it doesn't unlock anything. On PayPal's page you'll see the account holder's name instead of QuestShade. That's the right one.</p>
+  </div>
+  <div class="rtop">
+    <button class="rb" type="button" data-r="sound" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg><span>Tap for sound</span></button>
+    <button class="rb" type="button" data-r="skip">Skip</button>
+  </div>
+</div>
+
 
 <section id="completed">
   <img src="icon.png" alt="" width="112" height="112">
@@ -510,6 +561,46 @@
 </footer>
 
 <script>
+  // The #donate reel: plays when the page is opened with that link. Browsers only allow it without sound at first, so there's a button for that.
+  (() => {
+    const root = document.documentElement, box = document.getElementById("reel"), v = box.querySelector("video"), bar = box.querySelector(".rbar"), end = box.querySelector(".rend");
+    const b = n => box.querySelector(`[data-r="${n}"]`), sound = b("sound"), skip = b("skip"), play = box.querySelector(".rplay"), END = 17.55;
+    const rest = () => [...document.body.children].filter(e => e !== box && e.tagName !== "SCRIPT");
+    let src = "", raf = 0, own = false, open = false;
+    const label = () => { sound.lastElementChild.textContent = v.muted ? "Tap for sound" : "Sound on"; sound.querySelector(".on").style.display = v.muted ? "none" : ""; sound.querySelector(".off").style.display = v.muted ? "" : "none"; };
+    const fit = () => { const a = innerWidth / innerHeight, w = src === "tall" ? 9 / 16 : 16 / 9; box.classList.toggle("fit", Math.min(a / w, w / a) < .78); };
+    const card = () => { cancelAnimationFrame(raf); if (!end.hidden) return; end.hidden = false; play.hidden = true; sound.hidden = true; bar.style.transform = "scaleX(0)"; skip.textContent = "Close"; end.querySelector(".btn").focus({ preventScroll: true }); };
+    const tick = () => { if (!open) return; bar.style.transform = `scaleX(${Math.min(1, v.currentTime / END)})`; if (v.currentTime >= END || v.ended) return card(); raf = requestAnimationFrame(tick); };
+    const start = muted => {
+      const want = innerHeight > innerWidth ? "tall" : "wide";
+      if (src !== want) { src = want; v.poster = `media/donate-${want}.jpg`; v.src = `media/donate-${want}.mp4`; }
+      fit(); end.hidden = true; play.hidden = true; sound.hidden = false; skip.textContent = "Skip"; v.muted = muted; try { v.currentTime = 0; } catch {} label();
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
+      const p = v.play();
+      if (p) p.catch(e => { if (open && e.name === "NotAllowedError") { sound.hidden = true; play.hidden = false; } }); // low battery mode: it waits for a tap
+    };
+    const show = () => {
+      open = true; root.classList.add("reeling"); rest().forEach(e => e.inert = true);
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) { card(); b("again").textContent = "Play the video"; } else start(true);
+    };
+    const close = () => {
+      open = false; cancelAnimationFrame(raf); v.pause(); root.classList.remove("reeling"); rest().forEach(e => e.inert = false);
+      const d = document.getElementById("donate"); d.classList.add("in"); d.scrollIntoView({ block: "center", behavior: "instant" });
+    };
+    const loud = () => { if (v.muted) { const early = v.currentTime < 4; v.muted = false; if (early) v.currentTime = 0; } else v.muted = true; label(); if (v.paused) v.play().catch(() => {}); };
+    sound.onclick = loud; v.onclick = () => { if (end.hidden && v.muted && play.hidden) loud(); };
+    play.onclick = () => start(false); b("again").onclick = () => { b("again").textContent = "Watch again"; start(false); };
+    skip.onclick = () => end.hidden ? (v.pause(), card()) : close(); b("site").onclick = close;
+    v.onerror = () => { if (open) card(); };
+    addEventListener("resize", () => { if (open) fit(); });
+    addEventListener("keydown", e => { if (open && e.key === "Escape") skip.click(); });
+    document.addEventListener("visibilitychange", () => { if (open && end.hidden && play.hidden) document.hidden ? v.pause() : v.play().catch(() => {}); });
+    // Donate links on the page itself just scroll to the box, as before. The link pasted into an open page plays the reel.
+    document.addEventListener("click", e => { if (e.target.closest('a[href="#donate"]')) { own = true; setTimeout(() => own = false, 400); } }, true);
+    addEventListener("hashchange", () => { if (/^#donate$/i.test(location.hash)) { if (!own && !open) show(); } else if (open) { open = false; cancelAnimationFrame(raf); v.pause(); root.classList.remove("reeling"); rest().forEach(e => e.inert = false); } });
+    if (root.classList.contains("reeling")) show();
+  })();
+
   const nav = document.getElementById("nav");
   const onScroll = () => nav.classList.toggle("solid", scrollY > 40);
   addEventListener("scroll", onScroll, { passive: true }); onScroll();
