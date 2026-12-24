@@ -54,7 +54,7 @@ namespace QuestShade
                 _cam.Fx = _fx;
                 _cam.SetHoverPreview(_cfg.HoverPreview);
                 _cam.Feedback += (msg, left) => { _ctl.Buzz(_cfg, left, 0.5f, 0.05f); if (msg != null) Notify(msg, 1f); };
-                _cam.ZoomChanged = f => { _cfg.SetKey("Camera", "FieldOfView", _cfg.Fov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); _cfg.SetKey("Camera", "ChestFieldOfView", _cfg.ChestFov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); Notify($"Zoom saved ({60f / f:0.0}x)", 1f); };
+                _cam.ZoomChanged = f => { _cfg.SetKey("Camera", "FieldOfView", _cfg.Fov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); _cfg.SetKey("Camera", "ChestFieldOfView", _cfg.ChestFov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); };
                 Flashlights.CameraLight = () => _cam.LightOn;
                 _ready = true;
                 Diag.Head = () => BoneMenuUi.Hmd; Diag.Avatar = () => _boneLib ? BoneMenuUi.AvatarRoot() : null;

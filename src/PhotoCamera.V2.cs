@@ -16,7 +16,7 @@ namespace QuestShade
         private void V2Failed(Exception e) { _v2Fails++; _flying = false; Mod.Log.Error($"New camera features failed{(_v2Fails >= 3 ? ", off until you restart" : "")}: {e}"); }
 
         // ---- Zoom by hand: hold the camera, squeeze the other (empty) hand's trigger, and move the hands apart / together.
-        private bool _zooming; private float _zoomD0, _zoomF0, _zoomBuzz;
+        private bool _zooming, _zoomLabel; private float _zoomD0, _zoomF0, _zoomBuzz, _zoomTextUntil, _zoomTimes = 1f;
         public bool Zooming => _zooming;
 
         private bool UsesChestFov => BodyMode;
@@ -42,6 +42,7 @@ namespace QuestShade
             float half = Mathf.Tan(_zoomF0 * 0.5f * Mathf.Deg2Rad) * _zoomD0 / d;
             float fov = Mathf.Clamp(Mathf.Atan(half) * 2f * Mathf.Rad2Deg, 10f, 130f);
             if (UsesChestFov) cfg.ChestFov = fov; else cfg.Fov = fov;
+            _zoomTimes = 0.57735f / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad); _zoomTextUntil = Time.unscaledTime + 1.2f; // the text above the camera, see UpdateLabel. 60 degrees = 1x
             if (Mathf.Abs(fov - _zoomBuzz) > 5f) { _zoomBuzz = fov; Feedback?.Invoke(null, hand != 1); }
         }
 

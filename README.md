@@ -24,9 +24,10 @@ Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap th
 BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it: QuestShade sends your clip to our server, the server runs it through DLSS 5 and sends it back. The new file lands in your gallery next to the normal one, with `-DLSS5` at the end of its name.
 
 - Nothing is sent unless you turn it on. While it is on, every new video and photo is sent by itself (turn off "Send new ones by itself" to choose each one)
-- Works on videos up to 30 minutes and on photos, up to five of yours at the same time
+- Works on videos up to 30 minutes and on photos
+- Since 2.0.44 small 3D data goes with every clip: how far away things are and where the camera, hands, guns, NPCs and players in the shot are. The server uses it for exact motion and to take away shadows that can't be real. It only runs while you record or take a photo with DLSS 5 on. Off: `Send3DData = false` under `[DLSS5]` in QuestShade.ini
 - If the server PC is off, the page says so and shows a **Queue for later** button. Queued clips send themselves when it's back
-- No daily limit per person. Five of yours can be worked on at once, the rest wait their turn
+- No daily limit per person. The server works on up to three videos at once, the rest wait their turn
 - The free Cloudflare plan in the middle has a daily limit for everybody together. If it is ever used up, the page says when it resets, and clips that send themselves wait for that
 - Videos come back in 1080p: the server first makes them bigger with normal DLSS, then DLSS 5 works on the bigger picture
 - Looks: Normal (natural, the usual one), Realistic (soft real-life light and skin), Faithful, Natural, Strong and Extreme

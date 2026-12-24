@@ -19,6 +19,7 @@ import faces
 import light
 import limits
 import lowrights
+import scene
 
 RUN = os.environ.get("DLSS5_RUN", r"C:\QSBuild\dlss5\run")
 FLOW_W = 640
@@ -61,22 +62,33 @@ def bigger(w, h):
 
 
 class Motion:
-    """How everything moved since the last frame, worked out from the picture. A game would hand this over, a video can't."""
-    def __init__(self, w, h):
-        self.w, self.h = w, h
+    """How everything moved since the last frame. With the headset's 3D data (scene.py) that's exact, without it it is guessed from the picture."""
+    def __init__(self, w, h, real=None, turn=0):
+        self.w, self.h = w, h; self.real, self.turn, self.exact = real, turn, 0
         s = min(1.0, FLOW_W / max(w, h))
         self.fw, self.fh = max(64, int(w * s) // 2 * 2), max(64, int(h * s) // 2 * 2)
         self.scale = (w / self.fw, h / self.fh); self.none = np.zeros((h, w, 2), np.float16); self.local = threading.local()
+        self.moves = scene.Moves(real, *((self.fh, self.fw) if turn % 2 else (self.fw, self.fh))) if real else None
 
     def small(self, rgba):
         return cv2.cvtColor(cv2.resize(rgba, (self.fw, self.fh), interpolation=cv2.INTER_AREA), cv2.COLOR_RGBA2GRAY)
 
-    def between(self, now, before):
-        if before is None or float(cv2.norm(now, before, cv2.NORM_L1)) / now.size / 255 > CUT: return self.none, True
+    def guess(self, now, before, start=None):
         dis = getattr(self.local, "dis", None)
         if dis is None:
             dis = self.local.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST); dis.setUseSpatialPropagation(True)
-        f = dis.calc(now, before, None); f *= np.array(self.scale, np.float32)
+        return dis.calc(now, before, None if start is None else np.clip(start, -200, 200))
+
+    def between(self, now, before, when=0, then=0):
+        """when, then: which moments of the clip these two are, in microseconds."""
+        if before is None or float(cv2.norm(now, before, cv2.NORM_L1)) / now.size / 255 > CUT: return self.none, True
+        f = None
+        if self.moves:
+            a, b = (np.ascontiguousarray(np.rot90(x, -self.turn)) for x in (now, before))      # lying down, like the headset drew it
+            f = self.moves.between(self.real.shot(when), self.real.shot(then), a, b, lambda start: self.guess(a, b, start))
+            if f is not None: f = scene.turned(f, self.turn); self.exact += 1
+        if f is None: f = self.guess(now, before)
+        f = f * np.array(self.scale, np.float32)
         # Made half precision while it's small and enlarged after that: 4 times faster than the other way around, and the same to a hundredth of a dot.
         return cv2.resize(f.astype(np.float16).view(np.uint16), (self.w, self.h), interpolation=cv2.INTER_NEAREST).view(np.float16), False
 
@@ -165,8 +177,16 @@ def tint_photo(new, old, keep):
     return out
 
 
-def light_photo(new, old, strength):
-    n, o = (cv2.split(cv2.cvtColor(x, cv2.COLOR_RGB2YCrCb)) for x in (new, old))
+def real_data(src, s):
+    """The 3D data at the end of the file, if there is any and nothing about it is odd."""
+    if not s.get("scene"): return None
+    try: return scene.Scene(src, s["scene"])
+    except (scene.Odd, OSError, struct.error, ValueError) as e: print(f"3D data left out: {e}", file=sys.stderr, flush=True); return None
+
+
+def light_photo(new, old, strength, iz=None):
+    n, o = (list(cv2.split(cv2.cvtColor(x, cv2.COLOR_RGB2YCrCb))) for x in (new, old))
+    if iz is not None: n = scene.lift(n, o[0], iz, 0)
     y = light.keep(n[0], o[0], (o[2], o[1]), 0.0, strength) if strength else n[0]
     return cv2.cvtColor(cv2.merge([light.detail(y, o[0], 0.0), n[1], n[2]]), cv2.COLOR_YCrCb2RGB)
 
@@ -207,7 +227,9 @@ def photo(src, f, s):
         for i in range(limits.PHOTO_STEPS): out = d.take(i); say(at=round((i + 1) / (limits.PHOTO_STEPS + 1), 3))
     finally: d.close()
     done = np.frombuffer(out, np.uint8).reshape(h, w, 4)[..., :3]
-    done = light_photo(done, rgba[..., :3], s["calm"])
+    real = real_data(src, s); shot = real.shot(0) if real else None; iz = shot.iz if shot else None
+    if iz is not None and real.turned: iz = np.ascontiguousarray(np.rot90(iz))
+    done = light_photo(done, rgba[..., :3], s["calm"], iz)
     if s["colours"] > 0: done = tint_photo(done, rgba[..., :3], s["colours"])
     if s["faces"]: done = faces_photo(done, rgba[..., :3])
     ok, png = cv2.imencode(".png", cv2.cvtColor(done, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 3])
@@ -239,7 +261,7 @@ def video(src, dst, s):
     # Quest marks its videos "limited range" but not which colour standard. Same choice in both directions, so nothing shifts.
     space = 1 if v.codec_context.colorspace in (1, 2) else v.codec_context.colorspace
     d = Dlss(iw, ih, s, (w, h), 1 if space == 1 else 6)              # takes a moment to start, so it starts now
-    total = v.frames or max(1, int(secs * 30)); motion = Motion(w, h)
+    total = v.frames or max(1, int(secs * 30)); real = real_data(src, s); motion = Motion(w, h, real, turn)
     stop = threading.Event(); broke = []; cv2.setNumThreads(1)       # frames are shared out over the cores instead
     todo, sent, back = queue.Queue(THREADS + 2), queue.Queue(8), queue.Queue(4)
 
@@ -275,10 +297,13 @@ def video(src, dst, s):
         return go
     ahead = faces.Ahead(RUN, look(), w, h) if s["faces"] else None
 
+    def moment(pts): return round(float(pts * v.time_base) * 1e6)
+
     def finish(x, pts):
         both = np.frombuffer(x, np.uint8); n = w * h
         def cut(at): return [both[at:at + n].reshape(h, w), both[at + n:at + n * 5 // 4].reshape(h // 2, w // 2), both[at + n * 5 // 4:at + n * 3 // 2].reshape(h // 2, w // 2)]
-        new = cut(0)
+        new = cut(0); shot = real.shot(moment(pts)) if real else None
+        if shot and shot.iz is not None: new = scene.lift(new, cut(n * 3 // 2)[0], np.ascontiguousarray(np.rot90(shot.iz, turn)), 16)
         for one in ahead.at(float(pts * v.time_base)) if ahead else (): own = cut(n * 3 // 2); faces.keep(new[0], own[0], new[1:], own[1:], one, 16.0)
         f = av.VideoFrame(w, h, "yuv420p")
         for p, a in zip(f.planes, new):
@@ -293,10 +318,10 @@ def video(src, dst, s):
             for f in c.decode(v):
                 if f.width != sw or f.height != sh: raise Bad("The picture changes size half way through")
                 if f.pts is None or (last is not None and f.pts <= last): continue
-                last = f.pts
+                then, last = last, f.pts
                 rgba = f.reformat(format="rgba", src_colorspace=space, dst_colorspace=space).to_ndarray()
                 rgba = np.ascontiguousarray(np.rot90(rgba, turn) if turn else rgba); now = motion.small(rgba)
-                put(todo, (n, f.pts, rgba, pool.submit(motion.between, now, before)))
+                put(todo, (n, f.pts, rgba, pool.submit(motion.between, now, before, moment(f.pts), moment(then or 0))))
                 before = now; n += 1
                 if n > limits.MAX_FRAMES: raise Bad("The video is too long")
             put(todo, None)
@@ -341,7 +366,7 @@ def video(src, dst, s):
         if n == 0: raise Bad("There was no picture in that video")
         out.close(); a.close()
         if ahead and ahead.why: print(f"no face finder: {ahead.why}", file=sys.stderr, flush=True)
-        return dict(frames=n, w=w, h=h, seconds=round(secs, 1), took=round(time.time() - t, 1), lossless=lossless)
+        return dict(frames=n, w=w, h=h, seconds=round(secs, 1), took=round(time.time() - t, 1), lossless=lossless, exact=round(100 * motion.exact / max(1, n - 1)))
     except RuntimeError:
         if broke: raise broke[0]
         raise

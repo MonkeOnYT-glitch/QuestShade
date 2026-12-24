@@ -92,6 +92,7 @@ namespace QuestShade
             _bezelMat.color = BezelRec;
             ApplyHidden();
             _recAccum = 1f; _recRendered = false;
+            if (!stream && cfg.Dlss) { SceneData.Bend = Fx != null ? Fx.LensBend : null; SceneData.Begin(_cam, _camData); }
             return true;
         }
 
@@ -99,7 +100,7 @@ namespace QuestShade
         {
             if (!Recording) return null;
             Dlss5.Recorded(_rec.Seconds);
-            var file = _rec.Stop();
+            var file = _rec.Stop(); SceneData.End(file);
             PhotoSaver.PublishVideo(file);
             AfterRecording();
             return file;
@@ -136,6 +137,7 @@ namespace QuestShade
             _camData.renderShadows = cfg.PhotoShadows;
             _cam.allowMSAA = cfg.PhotoMsaa > 1;
             SetFar(_fullFar);
+            if (cfg.Dlss) { SceneData.Bend = Fx != null ? Fx.LensBend : null; SceneData.PhotoBegin(_cam, _camData); }
             _cam.enabled = true;
             _captureWait = 2;
             return true;
@@ -160,12 +162,12 @@ namespace QuestShade
                     _photoGraded = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                     if (Fx.GradeAgain(_photoRT, _photoGraded)) shot = _photoGraded; else { RenderTexture.ReleaseTemporary(_photoGraded); _photoGraded = null; }
                 }
-                DrawStamp(shot);
+                DrawStamp(shot); SceneData.PhotoShot(_vertical);
                 _photoReq = AsyncGPUReadback.Request(shot, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
                 _photoW = w; _photoH = h; _photoVertical = _vertical; _photoReqTag = PhotoTag; _photoReading = true;
                 PhotoTag = null;
             }
-            catch (Exception e) { Mod.Log.Error("Photo capture failed: " + e); _photoReading = false; }
+            catch (Exception e) { Mod.Log.Error("Photo capture failed: " + e); _photoReading = false; SceneData.Fine(); }
             finally
             {
                 _cam.targetTexture = _previewRT;
@@ -182,10 +184,10 @@ namespace QuestShade
         public void PollPhoto()
         {
             if (!_photoReading) return;
-            bool done;
+            SceneData.PhotoPoll(); bool done;
             try { done = _photoReq.done; } catch { done = true; }
             if (!done) return;
-            _photoReading = false;
+            _photoReading = false; SceneData.Fine();
             try
             {
                 if (_photoReq.hasError) { Mod.Log.Error("Photo: GPU readback failed"); return; }
@@ -193,9 +195,9 @@ namespace QuestShade
                 if (_photoReq.layerDataSize < n) { Mod.Log.Error($"Photo: readback too small ({_photoReq.layerDataSize} < {n})"); return; }
                 var rgba = new byte[n];
                 Marshal.Copy(_photoReq.GetDataRaw(0), rgba, 0, n);
-                Mod.Log.Msg("Photo: encoding PNG");
-                if (_photoVertical) { rgba = TurnLeft(rgba, _photoW, _photoH); PhotoSaver.SaveAsync(rgba, _photoH, _photoW, _photoReqTag); }
-                else PhotoSaver.SaveAsync(rgba, _photoW, _photoH, _photoReqTag);
+                Mod.Log.Msg("Photo: encoding PNG"); var scene = SceneData.PhotoTake();
+                if (_photoVertical) { rgba = TurnLeft(rgba, _photoW, _photoH); PhotoSaver.SaveAsync(rgba, _photoH, _photoW, _photoReqTag, scene); }
+                else PhotoSaver.SaveAsync(rgba, _photoW, _photoH, _photoReqTag, scene);
             }
             catch (Exception e) { Mod.Log.Error("Photo readback failed: " + e.Message); }
             finally

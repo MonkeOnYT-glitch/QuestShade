@@ -149,7 +149,7 @@ namespace QuestShade
 
         private void BuildLabel(Config cfg)
         {
-            _labelKey = (-2, -1, -1, false, null, null); // a new label needs its text set again
+            _labelKey = (-2, -1, -1, false, null, null, 0); // a new label needs its text set again
             _labelWanted = cfg.CameraLabel;
             try
             {
@@ -202,13 +202,16 @@ namespace QuestShade
             Fx.SetCaptureFocus(_focus);
         }
 
-        private (int, int, int, bool, string, string) _labelKey = (-2, -1, -1, false, null, null);
+        private (int, int, int, bool, string, string, int) _labelKey = (-2, -1, -1, false, null, null, 0);
         private void UpdateLabel()
         {
-            if (_labelTmp == null || !_labelWanted || Hidden) return;
-            int hand = HoldingHand;
+            // While you zoom by hand (and a moment after) it shows how far, live. Also with the label switched off.
+            bool zoom = Time.unscaledTime < _zoomTextUntil;
+            if (zoom != _zoomLabel) { _zoomLabel = zoom; ApplyHidden(); }
+            if (_labelTmp == null || !(_labelWanted || zoom) || Hidden) return;
+            int hand = HoldingHand, times = zoom ? Mathf.RoundToInt(_zoomTimes * 10f) : 0;
             // Only rebuild the text when something it shows changed (it used to build ~6 strings every frame).
-            var key = (Recording ? (int)RecordSeconds : -1, hand, (int)Mode, MicOn, LabelExtra, ControlsHint);
+            var key = (Recording ? (int)RecordSeconds : -1, hand, (int)Mode, MicOn, LabelExtra, ControlsHint, times);
             if (key.Equals(_labelKey)) return;
             _labelKey = key;
             string line1, line2;
@@ -231,7 +234,8 @@ namespace QuestShade
             }
             if (!string.IsNullOrEmpty(LabelExtra)) line1 = LabelExtra;
             string text = line1 + "\n<size=75%>" + line2 + "</size>";
-            if (!string.IsNullOrEmpty(ControlsHint) && hand != 0 && !Recording) text += "\n<size=60%><color=#bbbbbb>" + ControlsHint + "</color></size>";
+            if (zoom) text = $"<size=150%>{times / 10}.{times % 10}x</size>" + (Recording ? "\n<size=75%>" + line1 + "</size>" : "");
+            else if (!string.IsNullOrEmpty(ControlsHint) && hand != 0 && !Recording) text += "\n<size=60%><color=#bbbbbb>" + ControlsHint + "</color></size>";
             if (text == _labelText) return;
             _labelText = text;
             try { _labelTmp.text = text; } catch { }
@@ -249,7 +253,7 @@ namespace QuestShade
         {
             if (_screenR == null) return;
             if (_hoverR != null) _hoverR.enabled = _hoverWanted && !Hidden;
-            if (_labelR != null) _labelR.enabled = _labelWanted && !Hidden;
+            if (_labelR != null) _labelR.enabled = (_labelWanted || _zoomLabel) && !Hidden;
             if (_model != null)
             {
                 foreach (var r in _modelRenderers) if (r != null) r.enabled = !Hidden;
@@ -777,11 +781,12 @@ namespace QuestShade
                         if (Fx.GradeAgain(_recRT, _gradeRT)) frame = _gradeRT;
                     }
                     DrawStamp(_recRT); if (frame != _recRT) DrawStamp(frame);
-                    { long ts = Prof.Now; _rec.SubmitFrame(frame, _recShotAt); Prof.Add("cam: frame to encoder", ts); }
+                    { long ts = Prof.Now; _rec.SubmitFrame(frame, _recShotAt, SceneData.Submit()); Prof.Add("cam: frame to encoder", ts); }
                     Diag.CheckPicture(frame, Streaming ? "stream" : "video", _cam.transform.position);
                     _recRendered = false;
                 }
                 { long tr = Prof.Now; _rec.Tick(); Prof.Add("cam: encode + send", tr); }
+                SceneData.Tick();
                 _recAccum += dt;
                 float rstep = 1f / _recFps;
                 bool rrender = _recAccum >= rstep;

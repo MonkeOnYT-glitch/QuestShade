@@ -36,7 +36,7 @@ namespace QuestShade
             Text("Sends to a server, NOT LOCAL", Warn);
             Text("Fully optional. Off unless you turn it on", Soft);
             Text("When it's on, every new video and photo is sent by itself", Warn);
-            Text("Picture and sound go to our PC, then get deleted", Soft);
+            Text("Picture, sound and 3D data go to our PC, then get deleted", Soft);
             Text("Your normal clip is kept, the DLSS 5 one comes back in 1080p", Soft);
             p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _ask = 0; _redraw = true; });
             if (!cfg.Dlss) return;

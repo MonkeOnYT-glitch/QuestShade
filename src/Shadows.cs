@@ -541,6 +541,12 @@ namespace QuestShade
             if (v) { Npcs.RemoveAll(t => t == null); if (!Npcs.Exists(t => t.GetInstanceID() == id)) Npcs.Add(root); }
             return _isNpc[id] = v;
         }
+        // For the 3D data that goes with DLSS 5 clips: what was found near you last time, closest first. avatar is only there for other players.
+        public static void Around(List<(Transform root, Transform avatar)> to, int most)
+        {
+            if (Time.unscaledTime > _nextOthers + 3f) return; // shadows are off: this list is old
+            foreach (var e in _near) if (to.Count < most && e.t != null) to.Add((e.t, e.body));
+        }
         // Every NPC that came near you; the nullbody glow looks here first instead of searching the whole game.
         internal static readonly List<Transform> Npcs = new List<Transform>();
         private static readonly List<GameObject> _others = new List<GameObject>(), _othersLens = new List<GameObject>();

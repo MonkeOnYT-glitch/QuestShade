@@ -56,8 +56,9 @@ def at_once(total):
 
 
 def at_once_alone(total):
-    """No game running: 8 GB = 5, 12 GB and more = 8. The card is busy all the time from 2 on, so more of them doesn't make each one faster, but nobody waits in line."""
-    return 8 if total >= 12000 else 5 if total >= 7500 else at_once(total)
+    """No game running: 8 GB = 3, 12 GB and more = 8. The card is busy all the time from 2 on, so more of them never helps. On 8 GB more than 3 even slowed everything down:
+    with 2 or 3 passes each they didn't fit on the card any more, and Windows kept moving their memory back and forth."""
+    return 8 if total >= 12000 else min(3, at_once(total))
 
 
 def takes(j):
@@ -305,13 +306,13 @@ class Server:
         return await asyncio.to_thread(card) - soon >= takes(j) + SPARE
 
     def look(self):
-        """A game on this PC comes first: fewer at the same time, and the ones too many stand still until it's closed."""
+        """A game on this PC comes first: fewer at the same time. The ones too many stand still until there is a place again."""
         now = [j for j in self.working() if j.r]; game = games.playing()
         if not game and self.total - card() - sum(map(takes, now)) > OTHERS: game = "something that uses the graphics card a lot"
         if (game is None) != (self.game is None): show(f"{game} is running, up to {at_once(self.total)} videos at once" if game else f"no game running, up to {at_once_alone(self.total)} videos at once")
         self.game = game; self.places = at_once(self.total) if game else at_once_alone(self.total)
         for n, j in enumerate(sorted((j for j in now if not j.photo), key=lambda j: j.began)):
-            stop = bool(game) and n >= self.places
+            stop = n >= self.places
             if j.r.paused != stop and (not stop or time.time() - j.began > 10): j.r.pause(stop)      # not while it's still starting its programs
 
     async def guard(self):
@@ -343,7 +344,7 @@ class Server:
                 (j.dir / "done").write_text(str(j.who or ""), encoding="utf8")       # a restart keeps this one, see clear()
                 j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"], j.who)
                 show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
-                     f"{'lossless' if info['lossless'] else 'compressed'}, took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
+                     f"{'lossless' if info['lossless'] else 'compressed'}, {'3D data ' + str(info['exact']) + '%, ' if info.get('exact') else ''}took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
             else: j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)
         except Exception as e:
             j.state = "failed"; j.error = "DLSS 5 couldn't do that one"; show("one failed:", repr(e))

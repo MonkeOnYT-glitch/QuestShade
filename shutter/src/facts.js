@@ -205,10 +205,11 @@ Want it to look like real life: set Look to Realistic (new in 2.0.41). It is pla
 It can make small things up, so faces and details may not look exactly like the game.
 Faces look wrong, old or not like the character: turn on "Don't reconstruct face lighting" (new in 2.0.41). Cartoon and robot faces may not be recognised by it.
 Slow: it depends on the player's Wi-Fi and on how many people are sending. Leave Lossless off, that's 5 times bigger.
-Videos up to 30 minutes, up to 5 of yours at once. There is no daily limit per person.
+Videos up to 30 minutes. The server works on up to 3 videos at once for everybody together, the rest wait in line. There is no daily limit per person.
 There is one daily limit for everybody together (the free Cloudflare plan). If it's used up the menu says "Cloudflare usage hit" and when it resets (midnight UTC). Clips that are already in line still get finished, and those players can usually still send up to 2 more. All others wait and go by themselves after that while the game is open.
 "MonkeOnYT's PC is down right now. Check back later." means the server is off. Press Queue for later: the clip sends itself when the server is back and the game is open.
-Privacy: the server deletes the clip after the headset got it back, or after a while if nobody picks it up. It only keeps a 5 character code made from the internet address to count people, which can't be traced back to anyone.
+3D data (new in 2.0.44): with each clip the headset also sends how far away things are and where the camera, hands, guns, NPCs and players in the shot are. The server uses it to know exactly how everything moved, and to take away dark shadows that can't be real (a gun held up high that looked like it was lying on the floor). It only runs while recording or taking a photo with DLSS 5 on, and turns itself off if it's too slow on that headset or the game closed right when it started. It is automatic, there is no switch in the menu. Off switch: Send3DData = false under [DLSS5] in QuestShade.ini.
+Privacy: the server deletes the clip and its 3D data after the headset got it back, or after a while if nobody picks it up. It only keeps a 5 character code made from the internet address to count people, which can't be traced back to anyone.
 The number of players "shading right now" on the website is anonymous. CountMe = false in QuestShade.ini turns it off.
 DLSS 5 in QuestShade isn't made or supported by NVIDIA.
 
@@ -223,6 +224,7 @@ FIXED IN (so updating helps)
 2.0.34: clouds made the game lag all the time in 2.0.33.
 2.0.36: DLSS 5 videos come back about 4 times faster.
 2.0.40: the black frame at the start of videos.
+2.0.44: DLSS 5 gets real 3D data (see DLSS 5), and the zoom pop-up is gone: while you zoom by hand, the text above the camera shows it live, like 1.7x.
 2.0.42: your head and hair sit on your neck in the in-game camera and in your shadow (they used to be pushed away from it). Nothing changes in the headset. If the Head Offset Fixer mod is installed, QuestShade leaves the camera to it and only fixes the shadow. Off switch: HeadOnNeck = false under [Camera] in QuestShade.ini. The DLSS 5 look Realistic also got better, that part runs on the server so 2.0.41 has it too.
 2.0.41: new DLSS 5 look Realistic, and face protection is now a switch ("Don't reconstruct face lighting"), off by default.
 

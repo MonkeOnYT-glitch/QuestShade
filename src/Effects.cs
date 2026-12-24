@@ -526,7 +526,7 @@ namespace QuestShade
         private void BeginCamera(Camera cam)
         {
             HeadFix.Back();
-            if (cam != null && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer) HeadFix.LensBegin();
+            if (cam != null && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer) { HeadFix.LensBegin(); SceneData.Frame(cam); }
             try { ShadowMap.BeginCamera(cam); } catch { }
             try { BeginV2(cam); } catch { }
             try
@@ -715,6 +715,12 @@ namespace QuestShade
 
         private float _fisheyeApplied = -1f;
         private Vector4 _presetDistort;
+        // How the camera's picture is bent, for the 3D data: fisheye strength, its zoom, old TV curve.
+        public Vector4 LensBend()
+        {
+            if (!Active || _matMono == null) return Vector4.zero;
+            var d = _matMono.GetVector(ID.Distort); return new Vector4(d.x, d.y, _matMono.GetVector(ID.Curve).x, 0);
+        }
         public void SetFisheye(float f)
         {
             if (_matMono == null || Mathf.Abs(f - _fisheyeApplied) < 0.005f) return;

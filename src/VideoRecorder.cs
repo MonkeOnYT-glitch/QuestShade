@@ -92,7 +92,7 @@ namespace QuestShade
 
         private RenderTexture _yuv;
         private Material _yuvMat;
-        private readonly Queue<(AsyncGPUReadbackRequest req, long pts)> _pending = new Queue<(AsyncGPUReadbackRequest, long)>();
+        private readonly Queue<(AsyncGPUReadbackRequest req, long pts, SceneData.Fly scene)> _pending = new Queue<(AsyncGPUReadbackRequest, long, SceneData.Fly)>();
 
         private AudioCapture _cap;
         private short[] _pcm = new short[48000];
@@ -269,10 +269,10 @@ namespace QuestShade
         // shotAt: when the frame's picture was taken (Time.unscaledTime). Every frame keeps its own time: rounded to thirtieths of a second,
         // like it was, half of them came too early or too late, and everything that moved stuttered.
         private double _clock = double.NaN;
-        public void SubmitFrame(RenderTexture src, float shotAt)
+        public void SubmitFrame(RenderTexture src, float shotAt, SceneData.Fly scene = null)
         {
-            if (!Recording || src == null) return;
-            if (_pending.Count >= (Stream == null && _fps > 30 ? 6 : 4)) { Interlocked.Increment(ref _dropped); return; }
+            if (!Recording || src == null) { SceneData.Drop(scene); return; }
+            if (_pending.Count >= (Stream == null && _fps > 30 ? 6 : 4)) { Interlocked.Increment(ref _dropped); SceneData.Drop(scene); return; }
             Step(1, "first frame -> NV12");
             Graphics.Blit(src, _yuv, _yuvMat);
             var req = AsyncGPUReadback.Request(_yuv, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
@@ -287,19 +287,20 @@ namespace QuestShade
                 if (pts < _lastPts + 5000) pts = _lastPts + 5000;
             }
             _lastPts = pts;
-            _pending.Enqueue((req, pts));
+            _pending.Enqueue((req, pts, scene));
         }
 
         // A stream runs already when it starts, only a video file has a first picture.
-        private unsafe void Give(AsyncGPUReadbackRequest req, long pts, bool wait)
+        private unsafe void Give(AsyncGPUReadbackRequest req, long pts, bool wait, SceneData.Fly scene)
         {
             IntPtr data = req.GetDataRaw(0); int size = req.layerDataSize;
             if (Stream == null)
             {
                 bool began = _trim.Began;
-                if (!_trim.Take((byte*)data, size, _stride, Width, Height, ref pts)) return;
+                if (!_trim.Take((byte*)data, size, _stride, Width, Height, ref pts)) { SceneData.Drop(scene); return; }
                 if (!began) Mod.Log.Msg($"Recording: starts at the first good picture ({_trim.Skipped} left out, {_trim.ShiftUs / 1000} ms)");
             }
+            SceneData.Time_(scene, pts);
             Hand(data, size, pts, wait);
         }
 
@@ -313,12 +314,12 @@ namespace QuestShade
                 if (_workerError != null) throw _workerError;
                 while (_pending.Count > 0)
                 {
-                    var (req, pts) = _pending.Peek();
+                    var (req, pts, scene) = _pending.Peek();
                     if (!req.done) break;
                     _pending.Dequeue();
-                    if (req.hasError) { Interlocked.Increment(ref _dropped); continue; }
+                    if (req.hasError) { Interlocked.Increment(ref _dropped); SceneData.Drop(scene); continue; }
                     Step(2, $"first readback ({req.layerDataSize} bytes) -> encoder");
-                    Give(req, pts, false);
+                    Give(req, pts, false, scene);
                 }
                 if (_worker != null)
                 {
@@ -514,8 +515,8 @@ namespace QuestShade
                 AsyncGPUReadback.WaitAllRequests();
                 while (_pending.Count > 0)
                 {
-                    var (req, pts) = _pending.Dequeue();
-                    if (req.done && !req.hasError) Give(req, pts, true);
+                    var (req, pts, scene) = _pending.Dequeue();
+                    if (req.done && !req.hasError) Give(req, pts, true, scene); else SceneData.Drop(scene);
                 }
                 if (!StopWorker()) throw new Exception("the encoder stopped answering");
                 long end = Math.Max(0L, (long)((Time.realtimeSinceStartup - _t0) * 1_000_000.0) - _trim.ShiftUs);

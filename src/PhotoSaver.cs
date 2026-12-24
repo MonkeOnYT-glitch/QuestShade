@@ -78,7 +78,7 @@ namespace QuestShade
         }
 
 
-        public static void SaveAsync(byte[] rgba, int w, int h, string tag = null)
+        public static void SaveAsync(byte[] rgba, int w, int h, string tag = null, byte[] scene = null)
         {
             var name = MediaScan.QuestName("png", DateTime.Now, tag);
             Interlocked.Increment(ref _pending);
@@ -88,7 +88,7 @@ namespace QuestShade
                 {
                     var png = Png.EncodeBottomUp(rgba, w, h, 4);
                     PublishPhoto(name, png);
-                    Dlss5.KeepPhoto(name, png);
+                    Dlss5.KeepPhoto(name, png, scene);
                 }
                 catch (Exception e) { Mod.Log.Error("Photo save failed: " + e.Message); _done.Enqueue(("Photo save failed (see log)", null)); }
                 finally { Interlocked.Decrement(ref _pending); }

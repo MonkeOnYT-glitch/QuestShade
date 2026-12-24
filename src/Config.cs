@@ -237,7 +237,7 @@ namespace QuestShade
             if (ShareClientId.Length < 16) { ShareClientId = Guid.NewGuid().ToString("N"); _pendingClientId = true; }
             Dlss = ini.Bool("DLSS5", "On", false); DlssAuto = ini.Bool("DLSS5", "SendEverything", false); DlssLossless = ini.Bool("DLSS5", "LosslessFiles", false); // was "Lossless", on for everybody up to 2.0.35: a new name, so everybody gets the small files once
             DlssLook = Enum.TryParse<Dlss5.Look>(ini.Str("DLSS5", "Look", "Normal"), true, out var dl) && Enum.IsDefined(typeof(Dlss5.Look), dl) ? dl : Dlss5.Look.Normal;
-            DlssKeepFaces = ini.Bool("DLSS5", "KeepFaceLighting", false);
+            DlssKeepFaces = ini.Bool("DLSS5", "KeepFaceLighting", false); SceneData.On = ini.Bool("DLSS5", "Send3DData", true);
             DlssPasses = Mathf.Clamp(ini.Int("DLSS5", "Passes", 2), 1, 3); var dn = Dlss5.Looks[(int)DlssLook];
             DlssStrength = Mathf.Clamp(ini.Float("DLSS5", "Strength", dn[0]), 0f, 2f); DlssLight = Mathf.Clamp(ini.Float("DLSS5", "Light", dn[1]), 0f, 3f);
             DlssDetail = Mathf.Clamp(ini.Float("DLSS5", "Detail", dn[2]), 0f, 3f); DlssSkin = Mathf.Clamp(ini.Float("DLSS5", "Skin", dn[3]), 0f, 3f); DlssColours = Mathf.Clamp(ini.Float("DLSS5", "Colours", 0.7f), 0f, 1f);

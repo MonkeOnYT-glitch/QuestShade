@@ -41,4 +41,5 @@ def settings(d):
         i, l, e, k = (min(top, x * r / u) for x, r, u, top in zip((i, l, e, k), REALISTIC, LOOKS[look][1:], (1.0, 3.0, 3.0, 3.0)))
     return dict(calm=calm, look=look, style=style, lossless=d.get("lossless") is not False, passes=passes, intensity=i,
                 light=l, detail=e, skin=k, colours=c, faces=d.get("faces") is True,       # faces keep the game's own light, only for who asks
-                room=int(_num(d, "room", BIGGEST, 50_000_000, BIGGEST)))     # how big a file the headset has space for
+                room=int(_num(d, "room", BIGGEST, 50_000_000, BIGGEST)),     # how big a file the headset has space for
+                scene=int(_num(d, "scene", 0, 0, 2_000_000_000)))            # so many bytes at the end of the file are its 3D data (scene.py)

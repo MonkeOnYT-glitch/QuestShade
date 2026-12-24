@@ -26,7 +26,7 @@ namespace QuestShade
         private class Stop : Exception { public Stop(string m) : base(m) { } }
         private class Later : Stop { public Later(string m) : base(m) { } }     // might work in a few minutes
         private sealed class Used : Later { public Used() : base(UsedText(false)) { } }     // all of today's free Cloudflare usage is gone
-        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong, Auto, Later, Done; public int Sent, Tries; public long NotBefore; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
+        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong, Auto, Later, Done; public int Sent, Tries; public long NotBefore, Scene; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
 
         private static Config _cfg;
         public const string PcDown = "MonkeOnYT's PC is down right now. Check back later.";
@@ -92,7 +92,7 @@ namespace QuestShade
         public static void Clean(string folder)
         {
             var keep = new System.Collections.Generic.HashSet<string>(); lock (Gate) foreach (var i in Files) keep.Add(Path.GetFileName(i.File));
-            try { foreach (var p in new[] { "*.dlss5", "*.dlss5part" }) foreach (var f in Directory.GetFiles(folder, p)) if (!keep.Contains(Path.GetFileName(f))) File.Delete(f); } catch { }
+            try { foreach (var p in new[] { "*.dlss5", "*.dlss5part", "*.dlss5scene" }) foreach (var f in Directory.GetFiles(folder, p)) if (!keep.Contains(Path.GetFileName(f))) File.Delete(f); } catch { }
         }
 
         // ---------- queue for later: these wait for the PC however long it takes, also after closing the game ----------
@@ -103,7 +103,7 @@ namespace QuestShade
             try
             {
                 var s = new StringBuilder();
-                foreach (var i in Files) if (i.Later) s.Append(i.Photo ? "photo" : "video").Append('|').Append(i.Copy ? 1 : 0).Append('|').Append(i.Sent).Append('|').Append(i.Name.Replace("|", "")).Append('|').Append(i.File).Append('\n');
+                foreach (var i in Files) if (i.Later) s.Append(i.Photo ? "photo" : "video").Append('|').Append(i.Copy ? 1 : 0).Append('|').Append(i.Sent).Append(':').Append(i.Scene).Append('|').Append(i.Name.Replace("|", "")).Append('|').Append(i.File).Append('\n');
                 if (s.Length > 0) File.WriteAllText(LaterList, s.ToString()); else if (File.Exists(LaterList)) File.Delete(LaterList);
             }
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't save the queue: " + e.Message); }
@@ -119,8 +119,8 @@ namespace QuestShade
                     {
                         var p = l.Split(new[] { '|' }, 5);
                         if (p.Length < 5 || !File.Exists(p[4]) || Queue.Count >= MaxWaiting) continue;
-                        int.TryParse(p[2], out int sent);
-                        var i = new Item { Photo = p[0] == "photo", Copy = p[1] == "1", Sent = sent, Tries = sent > 0 ? 1 : 0, Name = p[3], File = p[4], Later = true, NotBefore = Environment.TickCount64 + 20000 };
+                        var q = p[2].Split(':'); int.TryParse(q[0], out int sent); long scene = 0; if (q.Length > 1) long.TryParse(q[1], out scene);
+                        var i = new Item { Photo = p[0] == "photo", Copy = p[1] == "1", Sent = sent, Scene = scene, Tries = sent > 0 ? 1 : 0, Name = p[3], File = p[4], Later = true, NotBefore = Environment.TickCount64 + 20000 };
                         Files.Add(i); Queue.Add(i);
                     }
                     _queued = Queue.Count; SaveLater();
@@ -185,6 +185,7 @@ namespace QuestShade
         // Photo saver's thread: the normal video is in the gallery already and stays there. This is about the file it was copied from. True = kept here, don't delete it.
         public static bool Keep(string file, bool copy)
         {
+            long scene = SceneData.Attach(file, _on && copy);     // only ever on our own copy, never on the video in the gallery
             if (!_on) return false;
             try
             {
@@ -192,7 +193,7 @@ namespace QuestShade
                 lock (Gate)
                 {
                     if (copy) { var to = Copy(); File.Move(file, to, true); file = to; }
-                    Add(new Item { File = file, Name = name, Copy = copy, TooLong = _tooLong });
+                    Add(new Item { File = file, Name = name, Copy = copy, TooLong = _tooLong, Scene = scene });
                 }
                 return copy;
             }
@@ -200,10 +201,18 @@ namespace QuestShade
         }
 
         // Photo saver's thread too.
-        public static void KeepPhoto(string name, byte[] png)
+        public static void KeepPhoto(string name, byte[] png, byte[] scene = null)
         {
             if (!_on) return;
-            try { lock (Gate) { var to = Copy(); File.WriteAllBytes(to, png); Add(new Item { File = to, Name = Path.GetFileNameWithoutExtension(name), Copy = true, Photo = true }); } }
+            try
+            {
+                lock (Gate)
+                {
+                    var to = Copy(); File.WriteAllBytes(to, png);
+                    if (scene != null) { SceneData.Size(scene.Length).CopyTo(scene, 0); using var o = new FileStream(to, FileMode.Append, FileAccess.Write); o.Write(scene, 0, scene.Length); }
+                    Add(new Item { File = to, Name = Path.GetFileNameWithoutExtension(name), Copy = true, Photo = true, Scene = scene?.Length ?? 0 });
+                }
+            }
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't keep the photo for sending: " + e.Message); }
         }
 
@@ -267,6 +276,7 @@ namespace QuestShade
             float more = Mathf.Max(1f, c.DlssStrength);
             string set = string.Format(ci, "{{\"look\":\"{0}\",\"passes\":{1},\"intensity\":{2:0.##},\"light\":{3:0.##},\"detail\":{4:0.##},\"skin\":{5:0.##},\"lossless\":{6},\"colours\":{7:0.##},\"faces\":{8}",
                                        (Look)Mathf.Clamp((int)c.DlssLook, 0, Looks.Length - 1), c.DlssPasses, Mathf.Min(1f, c.DlssStrength), Mathf.Min(3f, c.DlssLight * more), Mathf.Min(3f, c.DlssDetail * more), Mathf.Min(3f, c.DlssSkin * more), c.DlssLossless ? "true" : "false", c.DlssColours, c.DlssKeepFaces ? "true" : "false");
+            if (i.Scene > 0) set += ",\"scene\":" + i.Scene;     // that many bytes at the end are its 3D data
             // Named after the normal one, so the two sit next to each other. Sent again with other settings = a third file, nothing is ever replaced.
             if (i.Tries == 0) i.Sent++; string name = i.Name + "-DLSS5" + (i.Sent > 1 ? "-" + i.Sent : "") + (i.Photo ? ".png" : ".mp4"), folder = i.Photo ? PhotoSaver.TempFolder : PhotoSaver.RecordFolder;
             new Thread(() => Work(i, set, Path.Combine(folder, name))) { IsBackground = true, Name = "QuestShade DLSS 5", Priority = System.Threading.ThreadPriority.BelowNormal }.Start();
