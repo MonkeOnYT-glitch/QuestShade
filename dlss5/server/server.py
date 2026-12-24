@@ -26,6 +26,8 @@ MOST, EACH = 6, 5                      # videos at the same time while a game ru
 OTHERS = 3000                          # other programs use more graphics memory (MB) than this = treated like a game
 LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
 NEED, SPARE = dict(video=1650, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
+BACK = 2 * limits.PIECE                # finished videos go back in pieces twice as big: half the requests. Every version of the mod takes up to 8 MB
+HOLD = 15                              # seconds a "how far is it?" waits for news before it gets the same answer again. Headsets ask every 1.5 s and every question costs one of the day's requests: two thirds of them were these (2026-12-24). The relay gives up after 25
 SILENT = 150                           # seconds without any progress = it hangs
 GONE = dict(sending=180, waiting=180, working=900, done=1800, failed=900)     # seconds without a word from the headset before its video is thrown away
 MIN_FREE = 25_000_000_000
@@ -139,6 +141,8 @@ class Render:
 
 
 class Job:
+    told = None                         # what the headset knows already, see news()
+
     def __init__(self, who, want):
         self.photo = want.get("kind") == "photo"; end = "png" if self.photo else "mp4"
         self.id = secrets.token_hex(16); self.who = who; self.size = want["size"]; self.settings = limits.settings(want.get("settings"))
@@ -164,7 +168,7 @@ class Job:
 
 class Server:
     def __init__(self):
-        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kept = 0; self.late = None; self.wake = asyncio.Event()
+        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kinds = Tally(); self.kept = 0; self.late = None; self.wake = asyncio.Event()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
         self.linked = False; self.ws = None; self.lanes = {}; self.turn = asyncio.Lock(); self.loop = asyncio.get_running_loop()
 
@@ -202,14 +206,14 @@ class Server:
         d = time.strftime("%Y%m%d", time.gmtime())
         if d == self.day: return
         if self.day is None:
-            try: o = json.loads(ASKS.read_text(encoding="utf8")); self.asks = int(o["asks"]) if o["day"] == d else 0
-            except (OSError, ValueError, TypeError, KeyError): self.asks = 0
-        else: self.asks = 0
+            try: o = json.loads(ASKS.read_text(encoding="utf8")); same = o["day"] == d; self.asks = int(o["asks"]) if same else 0; self.kinds = Tally(o.get("kinds") if same else None)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError): self.asks = 0; self.kinds = Tally()
+        else: show(f"yesterday: {self.asks:,} requests, {dict(self.kinds)}"); self.asks = 0; self.kinds = Tally()
         self.day = d; self.kept = self.asks; self.late = None
 
     def keep(self):
         self.kept = self.asks
-        try: write(ASKS, json.dumps(dict(day=self.day, asks=self.asks)))
+        try: write(ASKS, json.dumps(dict(day=self.day, asks=self.asks, kinds=self.kinds)))
         except OSError: pass
 
     def full(self, who=None, pieces=0):
@@ -226,7 +230,7 @@ class Server:
         """-> (status, note, bytes)"""
         self.today(); self.asks += 1
         if self.asks - self.kept >= 100: self.keep()
-        op = q.get("op"); left = self.full(q.get("who"))
+        op = q.get("op"); left = self.full(q.get("who")); self.kinds[op] += 1
         if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), people=self.people(), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES, **(dict(full=left) if left else {})), b""
         if op == "new": return self.new(q)
         j = self.jobs.get(q.get("job"))
@@ -269,19 +273,26 @@ class Server:
 
     def describe(self, j):
         d = dict(state=j.state)
-        if j.state == "waiting": d["ahead"] = max(0, len([x for x in self.line if x.photo >= j.photo and x.id != j.id and x.since < j.since]))
-        if j.state == "working": d["at"] = j.r.at if j.r else 0; d["piece"] = limits.PIECE; d["ready"] = self.ready(j)
-        if j.state == "done": d["size"] = j.dst.stat().st_size; d["piece"] = limits.PIECE
+        if j.state == "waiting": d["ahead"] = self.ahead(j)
+        if j.state == "working": d["at"] = j.r.at if j.r else 0; d["piece"] = BACK; d["ready"] = self.ready(j)
+        if j.state == "done": d["size"] = j.dst.stat().st_size; d["piece"] = BACK
         if j.error: d["error"] = j.error
-        return d
+        j.told = (j.state, d.get("ahead"), d.get("ready", 0)); return d
+
+    def ahead(self, j): return len([x for x in list(self.line) if x.photo >= j.photo and x.id != j.id and x.since < j.since])
+
+    def news(self, j):
+        """Is there anything the headset doesn't know yet? A few more finished pieces count too, it fetches several at the same time."""
+        if j.told is None or j.state != j.told[0] or j.state not in ("waiting", "working") or self.jobs.get(j.id) is not j: return True
+        return self.ahead(j) != j.told[1] if j.state == "waiting" else self.ready(j) >= j.told[2] + LANES
 
     def ready(self, j):
         """While it's still being made: pieces 1 to this one are finished. Piece 0 comes last, the length of the video gets written into it at the end."""
-        return max(0, j.r.size() // limits.PIECE - 1) if j.r and not j.photo else 0
+        return max(0, j.r.size() // BACK - 1) if j.r and not j.photo else 0
 
     def get(self, j, n):
         if j.state != "done" and not (j.state == "working" and 1 <= n <= self.ready(j)): return 409, dict(error="Bad request"), b""
-        with open(j.dst, "rb") as f: f.seek(n * limits.PIECE); b = f.read(limits.PIECE)
+        with open(j.dst, "rb") as f: f.seek(n * BACK); b = f.read(BACK)
         return (200, {}, b) if b else (404, dict(error="gone"), b"")
 
     def drop(self, j):
@@ -386,12 +397,21 @@ class Server:
     async def listen(self, ws, sends):
         # Answers are made one at a time, sending them isn't: a slow download doesn't hold up everybody else.
         async for m in ws:
-            n = struct.unpack_from("<I", m)[0]; q = json.loads(m[4:4 + n])
-            async with self.turn:
-                try: status, note, data = await asyncio.to_thread(self.answer, q, m[4 + n:])
-                except Exception as e: show("problem:", repr(e)); status, note, data = 500, dict(error="Server problem"), b""
-            head = json.dumps(dict(id=q["id"], status=status, say=note)).encode()
-            t = asyncio.create_task(self.send(ws, struct.pack("<I", len(head)) + head + data)); sends.add(t); t.add_done_callback(sends.discard)
+            n = struct.unpack_from("<I", m)[0]; q = json.loads(m[4:4 + n]); j = self.jobs.get(q.get("job")) if q.get("op") == "state" else None
+            t = asyncio.create_task(self.later(ws, q, j) if j and not self.news(j) else self.send(ws, await self.made(q, m[4 + n:]))); sends.add(t); t.add_done_callback(sends.discard)
+
+    async def made(self, q, data):
+        async with self.turn:
+            try: status, note, data = await asyncio.to_thread(self.answer, q, data)
+            except Exception as e: show("problem:", repr(e)); status, note, data = 500, dict(error="Server problem"), b""
+        head = json.dumps(dict(id=q["id"], status=status, say=note)).encode()
+        return struct.pack("<I", len(head)) + head + data
+
+    async def later(self, ws, q, j):
+        """Nothing new for this headset: its question stays open until there is, see HOLD."""
+        j.heard = time.time(); end = time.monotonic() + HOLD
+        while time.monotonic() < end and not self.news(j): await asyncio.sleep(0.5)
+        await self.send(ws, await self.made(q, b""))
 
     async def lane(self, k):
         """One more connection, only for pieces of video. If it's gone the relay uses the main one."""

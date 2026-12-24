@@ -2,14 +2,15 @@ import { DurableObject } from "cloudflare:workers";
 
 // Headset <-> relay <-> PC. The PC calls out to here, so it never has to be open to the internet and nobody learns its address.
 // Secrets: PC_KEY (only the PC has it), SALT (turns an internet address into a number that can't be turned back).
-const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 40;
+const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 80;
 // Pieces of video take turns over four lanes, each with its own connection to the PC: one connection alone only gets a third of the PC's internet.
 // All of them end in ONE relay object. Cloudflare counts how long objects are awake, together for the whole account: 13,000 GB-s a day, and one
 // that never sleeps takes 11,059. That was Shutter (he now sleeps while the PC listens for him), and with four relay objects on top everything
 // stopped at 14:35 on 2026-12-22. This one sleeps whenever nobody sends anything.
 const LANES = 4;
-// Pieces that may be in the relay's memory (128 MB) at the same time. The rest wait outside, nothing of them is read yet.
-const MAX_BIG = 8;
+// Pieces that may be in the relay's memory (128 MB) at the same time: one to the PC is there twice (2 x 4 MB), one from the PC once (8 MB). It keeps its
+// place until the headset has it, but no longer than SLOW_MS, so a slow one doesn't hold up everybody. The rest wait outside, nothing of them is read yet.
+const MAX_BIG = 9, SLOW_MS = 12_000;
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 const sha = async s => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -85,7 +86,7 @@ export function unpack(buf) {
 }
 
 export class Relay extends DurableObject {
-  waiting = new Map(); next = 1; big = 0; line = [];
+  waiting = new Map(); next = 1; big = 0; line = []; leaving = new Set();
 
   pc(k = 0) { return this.ctx.getWebSockets("pc" + k).find(s => s.readyState === 1); }
   async room() { if (this.big < MAX_BIG) this.big++; else await new Promise(go => this.line.push(go)); }
@@ -98,10 +99,11 @@ export class Relay extends DurableObject {
     const ask = JSON.parse(req.headers.get("X-Ask"));
     if (ask.op !== "put" && ask.op !== "get") return this.pass(req, ask);
     await this.room();
-    try { return await this.pass(req, ask); } finally { this.left(); }
+    let there = false; const left = () => { if (!there) { there = true; this.left(); } };
+    try { return await this.pass(req, ask, left); } finally { if (!this.leaving.delete(left)) left(); }
   }
 
-  async pass(req, ask) {
+  async pass(req, ask, left) {
     let body = null;
     if (req.body) {
       body = await req.arrayBuffer();
@@ -120,7 +122,12 @@ export class Relay extends DurableObject {
     body = null;
     const a = await answer;
     if (!a) return json({ error: "off" }, 503);
-    if (a.bytes.byteLength) return new Response(a.bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+    if (a.bytes.byteLength) {
+      const { readable, writable } = new FixedLengthStream(a.bytes.byteLength), w = writable.getWriter(), t = setTimeout(left, SLOW_MS);
+      const end = () => { clearTimeout(t); left(); };
+      this.leaving.add(left); w.write(a.bytes).then(() => w.close()).then(end, end);
+      return new Response(readable, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+    }
     return json(a.note.say ?? {}, a.note.status || 200);
   }
 
