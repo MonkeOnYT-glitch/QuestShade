@@ -14,7 +14,7 @@ namespace QuestShade
         public static Func<int> HeadsetLayer, LensLayer;
         private const int MaxNpcs = 6;
 
-        private sealed class Glow { public Transform Npc; public readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer head, SkinnedMeshRenderer lens)> Copies = new List<(SkinnedMeshRenderer, SkinnedMeshRenderer, SkinnedMeshRenderer)>(); }
+        private sealed class Glow { public Transform Npc; public bool Sparks; public readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer head, SkinnedMeshRenderer lens)> Copies = new List<(SkinnedMeshRenderer, SkinnedMeshRenderer, SkinnedMeshRenderer)>(); }
         private static readonly Dictionary<IntPtr, Glow> _glows = new Dictionary<IntPtr, Glow>();
         private static Material _matHead, _matLens;
         private static float _nextScan, _nextFull;
@@ -22,12 +22,12 @@ namespace QuestShade
         private static bool _on, _logged, _namesLogged, _stereo;
         private static Color _color;
 
-        public static void OnLevel() { _glows.Clear(); _not.Clear(); Shadows.Npcs.Clear(); _nextFull = 0f; NullColor.Sweep(); _nextScan = Time.unscaledTime + 4f; }
+        public static void OnLevel() { _glows.Clear(); _not.Clear(); Shadows.Npcs.Clear(); _nextFull = 0f; NullColor.Sweep(); NullZap.Sweep(); _nextScan = Time.unscaledTime + 4f; }
 
         public static void Tick(Config cfg, Vector3 player, bool beta)
         {
             bool want = beta && cfg.NullbodyGlow && cfg.Enabled && ShaderPack.Glow != null;
-            if (!want) { if (_on) { Clear(); NullColor.Restore(); _on = false; } return; }
+            if (!want) { if (_on) { Clear(); NullColor.Restore(); NullZap.Restore(); _on = false; } return; }
             _on = true;
             if (!Ensure(cfg)) return;
             float now = Time.unscaledTime;
@@ -60,7 +60,7 @@ namespace QuestShade
             // The headset can come on after this was made: without this, the right eye got the left eye's picture.
             bool stereo = ShaderPack.HeadsetActive;
             if (stereo != _stereo) { _stereo = stereo; ShaderPack.SetStereo(_matHead, stereo); }
-            if (_color != cfg.NullbodyColor) { _color = cfg.NullbodyColor; NullColor.Recolor(_color); _matHead.SetColor("_Color", _color); _matLens.SetColor("_Color", _color); }
+            if (_color != cfg.NullbodyColor) { _color = cfg.NullbodyColor; NullColor.Recolor(_color); NullZap.Recolor(_color); _matHead.SetColor("_Color", _color); _matLens.SetColor("_Color", _color); }
             return true;
         }
 
@@ -98,6 +98,7 @@ namespace QuestShade
                 List<IntPtr> gone = null;
                 foreach (var kv in _glows) { bool dead; try { dead = kv.Value.Npc == null; } catch { dead = true; } if (dead) (gone ??= new List<IntPtr>()).Add(kv.Key); }
                 if (gone != null) foreach (var k in gone) _glows.Remove(k);
+                foreach (var g in _glows.Values) if (!g.Sparks) g.Sparks = NullZap.Apply(g.Npc, cfg.NullbodyColor);
 
                 // Only NPCs have an AI brain: far fewer objects to look through than every pooled item in the level.
                 var found = new List<(Transform root, Poolee p, float d)>();

@@ -80,7 +80,7 @@ QuestShade
     Wet floors = 0 to 1, 0 = off, costs fps
     Clouds = 0 to 1, 0 = off, costs fps
     Nullbodies
-      Glowing Nullbodies = on/off
+      Glowing Nullbodies = on/off, off = the game's own look and spark colours
       Colour code = your own colour
   Performance
     Max FPS = button, turns off the heavy things (shadows, wet floors, clouds, lamp light, flashlight beams)
@@ -224,6 +224,7 @@ FIXED IN (so updating helps)
 2.0.34: clouds made the game lag all the time in 2.0.33.
 2.0.36: DLSS 5 videos come back about 4 times faster.
 2.0.40: the black frame at the start of videos.
+2.0.45: what sprays out of a nullbody when you hit it now has the colour picked for glowing nullbodies (always on with Glowing Nullbodies, no extra switch). Everyone else's blood stays the same, that is the Blood page.
 2.0.44: DLSS 5 gets real 3D data (see DLSS 5), and the zoom pop-up is gone: while you zoom by hand, the text above the camera shows it live, like 1.7x.
 2.0.42: your head and hair sit on your neck in the in-game camera and in your shadow (they used to be pushed away from it). Nothing changes in the headset. If the Head Offset Fixer mod is installed, QuestShade leaves the camera to it and only fixes the shadow. Off switch: HeadOnNeck = false under [Camera] in QuestShade.ini. The DLSS 5 look Realistic also got better, that part runs on the server so 2.0.41 has it too.
 2.0.41: new DLSS 5 look Realistic, and face protection is now a switch ("Don't reconstruct face lighting"), off by default.
