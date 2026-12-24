@@ -29,6 +29,9 @@ TOP = 160_000_000      # level 5.1 doesn't allow more, and the encoder refuses t
 CUT = 0.24        # this much change between two frames = a new scene, so the old one must not bleed into it
 
 
+BROKEN = 2         # how this ends if the file itself was the problem
+
+
 class Bad(Exception):
     """Something about the video the person can be told."""
 
@@ -379,12 +382,17 @@ if __name__ == "__main__":
     try:
         polite(-1)
         WAITING = worker(not sys.argv[1].endswith(".png"))     # before anything of the video is opened, and it has no rights either once this returns
+        asked = json.loads(sys.argv[3])      # server.py already put them through limits.settings, a second time would change them again
+        if asked["faces"]: faces.early(RUN)
         lowrights.drop()   # from here on: no writing anywhere, except into the one file the server opened for us
+        lowrights.lock()   # and no starting programs
         with os.fdopen(msvcrt.open_osfhandle(int(sys.argv[2]), os.O_BINARY | os.O_RDWR), "r+b") as f:
-            r = (photo if sys.argv[1].endswith(".png") else video)(sys.argv[1], f, json.loads(sys.argv[3]))      # server.py already put them through limits.settings, a second time would change them again
+            r = (photo if sys.argv[1].endswith(".png") else video)(sys.argv[1], f, asked)
         say(done=True, **r)
     except Bad as e:
-        say(error=str(e)); sys.exit(2)
+        say(error=str(e)); sys.exit(BROKEN)
+    except av.error.InvalidDataError as e:
+        print(f"{type(e).__name__}: {e}", file=sys.stderr, flush=True); say(error="That video is damaged"); sys.exit(BROKEN)
     except Exception as e:
         # the person only hears that it failed, the PC's own log gets the reason
         print(f"{type(e).__name__}: {e}", file=sys.stderr, flush=True); say(error="DLSS 5 couldn't do that one"); sys.exit(3)

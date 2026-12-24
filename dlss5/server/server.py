@@ -5,7 +5,7 @@ sends anything. The icon next to the clock shows how many it did, and turns it o
     server.py                                 be the server
     server.py --file in.mp4 out.mp4 [json]    just do one video or photo (.png) on this PC (nothing is sent anywhere)
 """
-import asyncio, ctypes, json, logging, logging.handlers, msvcrt, os, secrets, shutil, struct, subprocess, sys, threading, time
+import asyncio, ctypes, hashlib, hmac, json, logging, logging.handlers, msvcrt, os, secrets, shutil, struct, subprocess, sys, threading, time
 from collections import Counter as Tally
 from pathlib import Path
 
@@ -29,6 +29,9 @@ NEED, SPARE = dict(video=1650, photo=1500), 1500      # graphics memory (MB) one
 BACK = 2 * limits.PIECE                # finished videos go back in pieces twice as big: half the requests. Every version of the mod takes up to 8 MB
 HOLD = 15                              # seconds a "how far is it?" waits for news before it gets the same answer again. Headsets ask every 1.5 s and every question costs one of the day's requests: two thirds of them were these (2026-12-24). The relay gives up after 25
 SILENT = 150                           # seconds without any progress = it hangs
+CHATTY = ASKS_PER_DAY // 10             # questions a day from one internet address, pieces of video not counted. Nobody making videos gets near it (one takes 10 to 200), a bot does
+FAKES, AGAIN, EMPTY = 8, 8, 60         # broken or empty clips an hour before one address has to wait an hour. How often the same piece may go in or out. How many announced clips may have sent nothing yet
+STILL = 120                            # seconds without a new piece, then an upload may lose its place, but only if somebody else needs it
 GONE = dict(sending=180, waiting=180, working=900, done=1800, failed=900)     # seconds without a word from the headset before its video is thrown away
 MIN_FREE = 25_000_000_000
 LANES = 4                               # connections to the relay. Pieces of video share them, one alone only gets about a third of what the internet here can do
@@ -39,6 +42,21 @@ LOG = logging.getLogger("dlss5")
 
 def show(*a):
     LOG.info(" ".join(map(str, a)))
+
+
+_key = None
+
+
+def sign(a):
+    """The second part of a clip's name. The relay can work it out too (same secret), so made-up names stop there and never get to this PC."""
+    global _key
+    if _key is None: _key = KEY_FILE.read_text().strip().encode()
+    return hmac.new(_key, b"job|" + a.encode(), hashlib.sha256).hexdigest()[:12]
+
+
+def begins_right(photo, b):
+    """Every MP4 and every PNG starts the same way. Programs, archives and pages don't."""
+    return b[:8] == b"\x89PNG\r\n\x1a\n" and b[12:16] == b"IHDR" if photo else b[4:8] == b"ftyp" and 8 <= int.from_bytes(b[:4], "big") <= 1024
 
 
 def write(path, text):
@@ -145,9 +163,9 @@ class Job:
 
     def __init__(self, who, want):
         self.photo = want.get("kind") == "photo"; end = "png" if self.photo else "mp4"
-        self.id = secrets.token_hex(16); self.who = who; self.size = want["size"]; self.settings = limits.settings(want.get("settings"))
+        a = secrets.token_hex(10); self.id = a + sign(a); self.who = who; self.size = want["size"]; self.settings = limits.settings(want.get("settings"))
         self.dir = JOBS / self.id; self.dir.mkdir(parents=True); self.src, self.dst = self.dir / f"in.{end}", self.dir / f"out.{end}"
-        self.src.touch(); self.have = set(); self.state = "sending"; self.error = None; self.r = None; self.heard = time.time(); self.began = 0
+        self.src.touch(); self.have = set(); self.state = "sending"; self.error = None; self.r = None; self.heard = self.moved = self.born = time.time(); self.began = 0; self.seen = Tally()
         self.pieces = -(-self.size // limits.PIECE)
 
     @classmethod
@@ -158,17 +176,18 @@ class Job:
         dst = next((f for f in (folder / "out.mp4", folder / "out.png") if f.exists()), None)
         if dst is None: return None
         j = cls.__new__(cls); j.photo = dst.suffix == ".png"; j.id = folder.name; j.who = who or folder.name; j.size = dst.stat().st_size; j.settings = {}
-        j.dir, j.src, j.dst = folder, folder / ("in" + dst.suffix), dst; j.have = set(); j.pieces = 0; j.state = "done"; j.error = None; j.r = None; j.heard = time.time(); j.began = 0
+        j.dir, j.src, j.dst = folder, folder / ("in" + dst.suffix), dst; j.have = set(); j.pieces = 0; j.state = "done"; j.error = None; j.r = None; j.heard = j.moved = j.born = time.time(); j.began = 0; j.seen = Tally()
         return j
 
     got = property(lambda j: len(j.have))
+    empty = property(lambda j: j.state == "sending" and not j.have)      # announced, but nothing came yet: takes nobody's place and no room
     kind = property(lambda j: "photo" if j.photo else "video")
     long = property(lambda j: not j.photo and j.size > LONG)
 
 
 class Server:
     def __init__(self):
-        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kinds = Tally(); self.kept = 0; self.late = None; self.wake = asyncio.Event()
+        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kinds = Tally(); self.kept = 0; self.late = None; self.wake = asyncio.Event(); self.fakes = {}; self.by = Tally()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
         self.linked = False; self.ws = None; self.lanes = {}; self.turn = asyncio.Lock(); self.loop = asyncio.get_running_loop()
 
@@ -205,6 +224,7 @@ class Server:
     def today(self):
         d = time.strftime("%Y%m%d", time.gmtime())
         if d == self.day: return
+        self.by.clear()
         if self.day is None:
             try: o = json.loads(ASKS.read_text(encoding="utf8")); same = o["day"] == d; self.asks = int(o["asks"]) if same else 0; self.kinds = Tally(o.get("kinds") if same else None)
             except (OSError, ValueError, TypeError, KeyError, AttributeError): self.asks = 0; self.kinds = Tally()
@@ -225,16 +245,53 @@ class Server:
         if self.late.get(who, 0) > 0 and self.asks + 3 * pieces <= ASKS_PER_DAY + MORE_ASKS: return 0      # a piece goes in, comes back, and some questions in between
         return 86400 - int(time.time()) % 86400
 
+    # ---- against bots ----
+    def fake(self, who, why):
+        """A clip that wasn't one."""
+        now = time.time(); self.fakes = {w: t for w, t in self.fakes.items() if t[-1] > now - 3600}
+        l = self.fakes[who] = [t for t in self.fakes.get(who, ()) if t > now - 3600] + [now]
+        if len(l) == FAKES: show(f"somebody sent {FAKES} broken or empty clips ({why}), no new ones from there for an hour")
+
+    def waits(self, who):
+        """Why this address can't send anything right now, None = it can."""
+        l = self.fakes.get(who, ())
+        if len(l) >= FAKES and time.time() - l[-1] < 3600: return "Too many broken clips from you. Try again in an hour"
+        if self.by[who] > CHATTY: return "That was a lot for one day. Try again tomorrow"
+
+    def squeeze(self):
+        """Somebody needs the place: the upload that has stood still longest goes. Its headset starts over if it is still there."""
+        still = [j for j in list(self.jobs.values()) if j.state == "sending" and time.time() - j.moved > STILL]
+        if still: self.drop(min(still, key=lambda j: j.moved))
+        return bool(still)
+
+    def open(self): return [j for j in list(self.jobs.values()) if j.state in ("sending", "waiting", "working") and not j.empty]
+
+    def coming(self): return sum(j.size - j.got * limits.PIECE + (0 if j.photo else j.settings["room"]) for j in self.open())
+
+    def too_often(self, j, what, n):
+        """The same piece again and again. A bad connection needs it two or three times."""
+        j.seen[what, n] += 1
+        if j.seen[what, n] <= AGAIN: return False
+        self.fake(j.who, "the same piece over and over"); self.drop(j); return True
+
     # ---- what headsets can ask ----
     def answer(self, q, data):
         """-> (status, note, bytes)"""
+        a = self.reply(q, data)
+        # What was refused doesn't use up everybody's day, or a bot could. Only on the paid plan: the free one stops at 100,000 whatever they were.
+        if (a[0] in (400, 404, 413, 415, 429) or (a[0] == 409 and q.get("op") == "new")) and ASKS_PER_DAY > 100_000: self.asks -= 1; self.kinds["refused"] += 1
+        return a
+
+    def reply(self, q, data):
         self.today(); self.asks += 1
         if self.asks - self.kept >= 100: self.keep()
         op = q.get("op"); left = self.full(q.get("who")); self.kinds[op] += 1
         if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), people=self.people(), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES, **(dict(full=left) if left else {})), b""
+        if op not in ("put", "get"): self.by[q.get("who")] += 1
         if op == "new": return self.new(q)
         j = self.jobs.get(q.get("job"))
         if j is None: return 404, dict(error="gone"), b""
+        if self.by[q.get("who")] > 2 * CHATTY: self.drop(j); return 404, dict(error="gone"), b""
         j.heard = time.time()
         if op == "put": return self.put(j, q["n"], data)
         if op == "state": return 200, self.describe(j), b""
@@ -248,23 +305,34 @@ class Server:
         kind = "photo" if want.get("kind") == "photo" else "video"
         if want["size"] > (limits.MAX_PHOTO_BYTES if kind == "photo" else limits.MAX_BYTES): return 413, dict(error="That photo is too big" if kind == "photo" else f"That video is too big (up to {limits.MAX_SECONDS // 60} minutes)"), b""
         if not self.on: return 503, dict(error="off"), b""
-        own = sorted((j for j in self.jobs.values() if j.who == who), key=lambda j: j.heard)
+        if why := self.waits(who): return 429, dict(error=why), b""
+        own = sorted((j for j in list(self.jobs.values()) if j.who == who), key=lambda j: j.heard)
         while len(own) >= EACH:
             if time.time() - own[0].heard < 30: return 409, dict(error=f"{EACH} of yours are being worked on already"), b""
-            self.drop(own.pop(0))                                          # the headset forgot about that one
-        if sum(j.state != "done" for j in self.jobs.values()) >= QUEUE: return 429, dict(error="Too many people are waiting, try again in a few minutes"), b""
+            j = own.pop(0); self.drop(j)                                   # the headset forgot about that one
+            if j.empty: self.fake(who, "announced, never sent")
+        # A few places stay free for who has nothing here yet, so nobody can fill the whole line on their own.
+        places = QUEUE if any(j.state in ("sending", "waiting", "working") for j in own) else QUEUE + QUEUE // 2
+        while len(self.open()) >= places:
+            if not self.squeeze(): return 429, dict(error="Too many people are waiting, try again in a few minutes"), b""
         if left := self.full(who, -(-want["size"] // limits.PIECE)): return 429, dict(error=f"Cloudflare usage hit. It will reset in {left // 3600} h {left % 3600 // 60} min", full=left), b""
-        coming = sum(j.size - j.got * limits.PIECE + (0 if j.photo else j.settings["room"]) for j in self.jobs.values() if j.state in ("sending", "waiting", "working"))
-        if shutil.disk_usage(JOBS).free - coming < MIN_FREE: return 503, dict(error="The server is out of space"), b""
+        while shutil.disk_usage(JOBS).free - self.coming() < MIN_FREE:
+            if not self.squeeze(): return 503, dict(error="The server is out of space"), b""
+        nothing = [j for j in list(self.jobs.values()) if j.empty]
+        if len(nothing) >= EMPTY:                                          # the oldest one from whoever has the most of them
+            many = Tally(j.who for j in nothing); j = min(nothing, key=lambda j: (-many[j.who], j.born)); self.fake(j.who, "announced, never sent"); self.drop(j)
         j = Job(who, want); self.jobs[j.id] = j
         if self.asks > ASKS_PER_DAY: self.late[who] -= 1; show(f"one more after the stop, {self.asks - ASKS_PER_DAY} of {MORE_ASKS} extra requests used")
         return 200, dict(id=j.id, piece=limits.PIECE, wide=LANES), b""
 
     def put(self, j, n, data):
-        if n in j.have: return 200, dict(ok=True), b""                     # sent twice because an answer got lost
+        if n in j.have: return (404, dict(error="gone"), b"") if self.too_often(j, "in", n) else (200, dict(ok=True), b"")      # sent twice because an answer got lost
         if j.state != "sending" or not 0 <= n < j.pieces or len(data) != min(limits.PIECE, j.size - n * limits.PIECE): return 409, dict(error="Bad request"), b""
+        if n == 0 and not begins_right(j.photo, data):
+            self.fake(j.who, "not a video or photo"); self.drop(j); return 415, dict(error=f"That isn't a QuestShade {j.kind}"), b""
+        if shutil.disk_usage(JOBS).free < MIN_FREE // 2: return 503, dict(error="The server is out of space"), b""
         with open(j.src, "r+b") as f: f.seek(n * limits.PIECE); f.write(data)      # they come in any order
-        j.have.add(n)
+        j.have.add(n); j.moved = time.time()
         if j.got == j.pieces:
             j.state = "waiting"; j.since = time.time()
             self.line.append(j)
@@ -292,6 +360,7 @@ class Server:
 
     def get(self, j, n):
         if j.state != "done" and not (j.state == "working" and 1 <= n <= self.ready(j)): return 409, dict(error="Bad request"), b""
+        if self.too_often(j, "out", n): return 404, dict(error="gone"), b""
         with open(j.dst, "rb") as f: f.seek(n * BACK); b = f.read(BACK)
         return (200, {}, b) if b else (404, dict(error="gone"), b"")
 
@@ -353,10 +422,12 @@ class Server:
             j.src.unlink(missing_ok=True); j.heard = max(j.heard, time.time() - 60)
             if info:
                 (j.dir / "done").write_text(str(j.who or ""), encoding="utf8")       # a restart keeps this one, see clear()
-                j.state = "done"; s = j.settings; self.count.add(j.photo, info["seconds"], j.who)
+                j.state = "done"; j.moved = time.time(); s = j.settings; self.count.add(j.photo, info["seconds"], j.who)
                 show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
                      f"{'lossless' if info['lossless'] else 'compressed'}, {'3D data ' + str(info['exact']) + '%, ' if info.get('exact') else ''}took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
-            else: j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)
+            else:
+                j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)
+                if j.r.p.returncode == 2: self.fake(j.who, j.error)              # the file was the problem, see render.py
         except Exception as e:
             j.state = "failed"; j.error = "DLSS 5 couldn't do that one"; show("one failed:", repr(e))
         finally:
@@ -367,7 +438,10 @@ class Server:
         while True:
             now = time.time()
             for j in list(self.jobs.values()):
-                if now - j.heard > GONE[j.state]: self.drop(j)
+                # A finished clip isn't kept for longer because somebody keeps asking about it, and an upload can't go on forever.
+                if now - j.heard > GONE[j.state] or (j.state == "done" and now - j.moved > 3 * 3600) or (j.state == "sending" and now - j.born > 6 * 3600):
+                    if j.state == "sending" and not j.have: self.fake(j.who, "announced, never sent")
+                    self.drop(j)
             await asyncio.sleep(5)
 
     async def talk(self):

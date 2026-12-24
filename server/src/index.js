@@ -33,12 +33,16 @@ const SLOP_WORD = /slop/i;
 export const isSlop = n => { const s = String(n || "").trim().replace(/\s+/g, " "); return s.length < 3 || SLOP.test(s) || SLOP_WORD.test(s); };
 
 const MAX_INI = 6000, MAX_NAME = 40, MAX_AUTHOR = 24, SHARES_PER_HOUR = 5;
+// Against bots. The game makes up its own X-QuestShade-Client number, so a bot can have a new one every time. What counts is the internet address:
+// how often it may ask ([[ratelimits]] in wrangler.toml), presets an hour, one report per preset, likes from at most HOUSE people in one home.
+const SHARES_PER_HOME = 8, SHARES_FROM_ALL = 40, HOUSE = 4, COUNT_MS = 15_000;
 
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(discordTick(env).catch(e => console.log("discord tick failed", e)));
     ctx.waitUntil(env.DB.prepare("DELETE FROM setups WHERE created < ?1").bind(Date.now() - SETUP_MS).run().catch(e => console.log("setup cleanup failed", e)));
     ctx.waitUntil(env.DB.prepare("DELETE FROM here WHERE until < ?1").bind(Date.now()).run().catch(e => console.log("here cleanup failed", e)));
+    ctx.waitUntil(env.DB.prepare("DELETE FROM sharing WHERE created < ?1").bind(Date.now() - 3600_000).run().catch(e => console.log("sharing cleanup failed", e)));
     ctx.waitUntil(hideSlop(env).catch(e => console.log("slop cleanup failed", e)));
   },
 
@@ -47,6 +51,7 @@ export default {
     const parts = url.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
     try {
       if (req.method === "POST" && parts[0] === "discord" && parts[1] === "interactions") return await interaction(req, env, ctx);
+      if (!(await env.ANY.limit({ key: await address(req) })).success) return err(429, "Slow down. Try again in a minute");
       if (parts.length === 0) return json({ ok: true, service: "QuestShade presets" });
       if (parts[0] === "api" && parts[1] === "here" && req.method === "GET") return await here(req, env, parts[2]);
       if (parts[0] === "api" && parts[1] === "stream") return await setup(req, env, parts[2], parts[3]);
@@ -78,11 +83,14 @@ export default {
 // One internet address counts for at most 8, so nobody can make the number up. The more people play, the less often they are asked to say it.
 const HERE_SLOTS = 8;
 export const hereAgain = n => n < 40 ? 300 : n < 120 ? 600 : 900;
+let counted = { at: 0, n: 0 };
 async function here(req, env, id) {
-  const now = Date.now(), n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM here WHERE until > ?1").bind(now).first())?.n || 0;
+  const now = Date.now();
+  if (now - counted.at > COUNT_MS) counted = { at: now, n: (await env.DB.prepare("SELECT COUNT(*) AS n FROM here WHERE until > ?1").bind(now).first())?.n || 0 };
+  const n = counted.n;
   if (id === undefined) return json({ now: n });
   if (!/^[0-9a-f]{16}$/.test(id)) return err(400, "Bad request");
-  const who = (await sha("here|" + env.ADMIN_KEY + "|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20) + (parseInt(id.slice(0, 4), 16) % HERE_SLOTS);
+  const who = (await sha("here|" + env.ADMIN_KEY + "|" + home(req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20) + (parseInt(id.slice(0, 4), 16) % HERE_SLOTS);
   const again = hereAgain(n);
   await env.DB.prepare("INSERT INTO here (who, until) VALUES (?1, ?2) ON CONFLICT (who) DO UPDATE SET until = ?2").bind(who, now + (again + 90) * 1000).run();
   return json({ again });
@@ -96,7 +104,7 @@ async function setup(req, env, id, action) {
   if (!/^[0-9a-f]{32}$/.test(id || "")) return err(400, "Bad request");
   const since = Date.now() - SETUP_MS;
   if (req.method === "GET" && action === "open") {
-    const who = (await sha("setup|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 24);
+    const who = (await sha("setup|" + home(req.headers.get("CF-Connecting-IP") || ""))).slice(0, 24);
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM setups WHERE who = ?1 AND created > ?2").bind(who, since).first();
     if (n && n.n >= 20) return err(429, "Too many tries. Wait a few minutes");
     await env.DB.prepare("INSERT OR IGNORE INTO setups (id, who, created) VALUES (?1, ?2, ?3)").bind(id, who, Date.now()).run();
@@ -172,6 +180,10 @@ async function share(req, env, given) {
     .bind(who, Date.now() - 3600_000).first();
   if (recent && recent.n >= SHARES_PER_HOUR) return err(429, "That's a lot of sharing. Try again in an hour");
 
+  const from = await address(req), hour = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(who = ?1), 0) AS mine FROM sharing WHERE created > ?2").bind(from, Date.now() - 3600_000).first();
+  if (hour.mine >= SHARES_PER_HOME || hour.n >= SHARES_FROM_ALL) return err(429, "That's a lot of sharing. Try again in an hour");
+  await env.DB.prepare("INSERT INTO sharing (who, created) VALUES (?1, ?2)").bind(from, Date.now()).run();
+
   const id = newId();
   await env.DB.prepare("INSERT INTO presets (id, name, author, ini, hash, who, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
     .bind(id, name, author, ini, hash, who, Date.now()).run();
@@ -184,7 +196,9 @@ async function like(req, id, env) {
   if (!client) return err(400, "Bad request");
   const exists = await env.DB.prepare("SELECT 1 FROM presets WHERE id = ?1 AND hidden = 0").bind(id).first();
   if (!exists) return err(404, "That preset isn't available any more");
-  const r = await env.DB.prepare("INSERT OR IGNORE INTO likes (preset, client) VALUES (?1, ?2)").bind(id, client).run();
+  // Before 2026-12-24 likes were kept under the client number alone.
+  const old = await env.DB.prepare("SELECT 1 FROM likes WHERE preset = ?1 AND client = ?2").bind(id, client).first();
+  const r = old ? { meta: { changes: 0 } } : await env.DB.prepare("INSERT OR IGNORE INTO likes (preset, client) VALUES (?1, ?2)").bind(id, "@" + await address(req) + (parseInt(client.slice(0, 4), 16) % HOUSE)).run();
   if (r.meta.changes > 0) await env.DB.prepare("UPDATE presets SET likes = likes + 1 WHERE id = ?1").bind(id).run();
   const p = await env.DB.prepare("SELECT likes FROM presets WHERE id = ?1").bind(id).first();
   return json({ likes: p ? p.likes : 0 });
@@ -193,7 +207,7 @@ async function like(req, id, env) {
 async function report(req, id, env) {
   const client = clientId(req);
   if (!client) return err(400, "Bad request");
-  const r = await env.DB.prepare("INSERT OR IGNORE INTO reports (preset, client) VALUES (?1, ?2)").bind(id, client).run();
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO reports (preset, client) VALUES (?1, ?2)").bind(id, "@" + await address(req)).run();
   if (r.meta.changes > 0) {
     await env.DB.prepare("UPDATE presets SET reports = reports + 1, hidden = CASE WHEN reports + 1 >= 3 THEN 1 ELSE hidden END WHERE id = ?1").bind(id).run();
     const p = await env.DB.prepare("SELECT name, author, reports, hidden FROM presets WHERE id = ?1").bind(id).first();
@@ -254,6 +268,14 @@ function b64url(s) {
 }
 function esc(s) { return String(s).replace(/[*_`~|>@]/g, ""); }
 function clientId(req) { const c = req.headers.get("X-QuestShade-Client") || ""; return /^[0-9a-f]{16,64}$/i.test(c) ? c.toLowerCase() : null; }
+// With IPv6 a home has endless addresses: the first half is what stays the same.
+export function home(ip) {
+  if (!ip.includes(":")) return ip;
+  const [a, b] = ip.toLowerCase().split("::"), l = a ? a.split(":") : [], r = b ? b.split(":") : [];
+  const all = b === undefined ? l : [...l, ...Array(Math.max(0, 8 - l.length - r.length)).fill("0"), ...r];
+  return all.slice(0, 4).map(x => x.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+async function address(req) { return (await sha("home|" + home(req.headers.get("CF-Connecting-IP") || ""))).slice(0, 24); }
 async function whoHash(req) { return (await sha((req.headers.get("CF-Connecting-IP") || "") + "|" + (clientId(req) || ""))).slice(0, 24); }
 async function sha(s) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));

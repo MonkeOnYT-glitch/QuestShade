@@ -2,12 +2,19 @@ import { DurableObject } from "cloudflare:workers";
 
 // Headset <-> relay <-> PC. The PC calls out to here, so it never has to be open to the internet and nobody learns its address.
 // Secrets: PC_KEY (only the PC has it), SALT (turns an internet address into a number that can't be turned back).
-const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 80;
+const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 200;
 // Pieces of video take turns over four lanes, each with its own connection to the PC: one connection alone only gets a third of the PC's internet.
 // All of them end in ONE relay object. Cloudflare counts how long objects are awake, together for the whole account: 13,000 GB-s a day, and one
 // that never sleeps takes 11,059. That was Shutter (he now sleeps while the PC listens for him), and with four relay objects on top everything
 // stopped at 14:35 on 2026-12-22. This one sleeps whenever nobody sends anything.
 const LANES = 4;
+// Against bots. Most of it happens in the Worker, before the relay object or the PC hear of it:
+//  - the PC signs the name of every clip, so a made-up name is refused right here
+//  - one internet address can only ask so often (the [[ratelimits]] in wrangler.toml, far above what headsets do), and has at most EACH_WAITING questions open
+//  - the website's numbers come from memory for a few seconds, however often somebody asks
+//  - a piece of video is read here first. Somebody sending one a byte at a time only holds up themselves, not one of the MAX_BIG places
+// A headset takes "busy" on a new clip as "try again in a minute", and any 503 on the rest as a hiccup: again after 1.5, 3, 6 and 12 seconds.
+const EACH_WAITING = 20, STATUS_MS = 5000;
 // Pieces that may be in the relay's memory (128 MB) at the same time: one to the PC is there twice (2 x 4 MB), one from the PC once (8 MB). It keeps its
 // place until the headset has it, but no longer than SLOW_MS, so a slow one doesn't hold up everybody. The rest wait outside, nothing of them is read yet.
 const MAX_BIG = 9, SLOW_MS = 12_000;
@@ -29,17 +36,39 @@ export function route(method, path) {
   return method === "GET" ? { op: "get", job: p[2], n: +p[3] } : null;
 }
 
+// An address at home with IPv6 has more numbers than anybody could count, all of them the same connection. The first half of it is what stays the same.
+export function home(ip) {
+  if (!ip.includes(":")) return ip;
+  const [a, b] = ip.toLowerCase().split("::"), l = a ? a.split(":") : [], r = b ? b.split(":") : [];
+  const all = b === undefined ? l : [...l, ...Array(Math.max(0, 8 - l.length - r.length)).fill("0"), ...r];
+  return all.slice(0, 4).map(x => x.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+
+let signer, seen;
+async function real(job, key) {
+  signer ??= await crypto.subtle.importKey("raw", new TextEncoder().encode(key || ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const want = hex(await crypto.subtle.sign("HMAC", signer, new TextEncoder().encode("job|" + job.slice(0, 20)))).slice(0, 12);
+  return crypto.subtle.timingSafeEqual(new TextEncoder().encode(want), new TextEncoder().encode(job.slice(20)));
+}
+const site = s => new Response(s.text, { status: s.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const relay = env.RELAY.get(env.RELAY.idFromName("main"));
     const pc = url.pathname.match(/^\/pc(?:\/([1-3]))?$/);
-    if (pc) return relay.fetch(req);
+    if (pc) return await isPc(req, env) ? relay.fetch(req) : json({ error: "No" }, 401);
     if (url.pathname === "/pc/heard" && req.method === "POST") return heard(req, env);
     const r = route(req.method, url.pathname);
     if (!r) return json({ error: "Not found" }, 404);
-    if (r.body && !(+req.headers.get("Content-Length") <= r.body)) return json({ error: "Too big" }, 413);
-    const who = hex(await sha(env.SALT + "|" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20);
+    if (r.op === "status" && seen && Date.now() - seen.at < STATUS_MS) return site(seen);
+    const size = +(req.headers.get("Content-Length") || NaN);
+    if (r.body && !(size > 0 && size <= r.body)) return json({ error: "Too big" }, 413);
+    if (r.job && !await real(r.job, env.PC_KEY)) return json({ error: "gone" }, 404);
+    const who = hex(await sha(env.SALT + "|" + home(req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20);
+    const often = r.op === "new" ? env.NEW : r.op === "put" || r.op === "get" ? env.PIECES : env.ASKS;
+    // No limit for everybody together: with one, a few dozen bots would lock out all the real people. The PC sorts those out itself (server.py, "against bots").
+    if (!(await often.limit({ key: who })).success) return json({ error: "busy" }, r.op === "new" ? 429 : 503);
     const h = new Headers({ "X-Ask": JSON.stringify({ op: r.op, job: r.job, n: r.n, who }) });
     const ask = async body => {
       try { return await relay.fetch(new Request("https://relay/ask", { method: "POST", headers: h, body })); }
@@ -53,8 +82,10 @@ export default {
         throw e;
       }
     };
-    if (r.op === "status") { const a = await ask(null); return new Response(a.body, { status: a.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }); }      // the website shows this
-    return ask(r.body ? req.body : null);
+    if (r.op === "status") { const a = await ask(null); seen = { at: Date.now(), status: a.status, text: await a.text() }; return site(seen); }      // the website shows this
+    let body = null;
+    if (r.body) { try { body = await req.arrayBuffer(); } catch { return json({ error: "Bad request" }, 400); } }
+    return ask(body);
   },
 };
 
@@ -86,7 +117,7 @@ export function unpack(buf) {
 }
 
 export class Relay extends DurableObject {
-  waiting = new Map(); next = 1; big = 0; line = []; leaving = new Set();
+  waiting = new Map(); by = new Map(); next = 1; big = 0; line = []; leaving = new Set();
 
   pc(k = 0) { return this.ctx.getWebSockets("pc" + k).find(s => s.readyState === 1); }
   async room() { if (this.big < MAX_BIG) this.big++; else await new Promise(go => this.line.push(go)); }
@@ -95,8 +126,14 @@ export class Relay extends DurableObject {
   async fetch(req) {
     if (new URL(req.url).pathname.startsWith("/pc")) return this.connect(req);
     if (!this.pc()) return json({ error: "off" }, 503);
-    if (this.waiting.size + this.line.length >= MAX_WAITING) return json({ error: "busy" }, 429);
-    const ask = JSON.parse(req.headers.get("X-Ask"));
+    const ask = JSON.parse(req.headers.get("X-Ask")), n = this.by.get(ask.who) || 0;
+    if (this.waiting.size + this.line.length >= MAX_WAITING || n >= EACH_WAITING) return json({ error: "busy" }, ask.op === "new" ? 429 : 503);
+    this.by.set(ask.who, n + 1);
+    try { return await this.take(req, ask); }
+    finally { const k = this.by.get(ask.who) - 1; if (k > 0) this.by.set(ask.who, k); else this.by.delete(ask.who); }
+  }
+
+  async take(req, ask) {
     if (ask.op !== "put" && ask.op !== "get") return this.pass(req, ask);
     await this.room();
     let there = false; const left = () => { if (!there) { there = true; this.left(); } };

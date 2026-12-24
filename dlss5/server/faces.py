@@ -13,10 +13,25 @@ AHEAD = 6.0                   # seconds
 WORK = 64                     # soft things are worked out with the face this many dots wide
 
 
+_ready = None
+
+
+def early(run):
+    """Starts the face detector now. Later the process that opens the video can't start programs any more (lowrights.lock)."""
+    global _ready
+    try: _ready = _start(run)
+    except OSError: pass          # then whoever needs it says so
+
+
+def _start(run):
+    return subprocess.Popen([os.path.join(run, "faces.exe")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000 | 0x00004000)
+
+
 class Finder:
     """faces.exe: the face detector that is part of Windows. Says where a face is, not whose it is."""
     def __init__(self, run):
-        self.p = subprocess.Popen([os.path.join(run, "faces.exe")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000 | 0x00004000)
+        global _ready
+        self.p, _ready = _ready or _start(run), None
 
     def find(self, grey):
         h, w = grey.shape

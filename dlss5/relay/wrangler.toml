@@ -16,3 +16,19 @@ script_name = "questshade-shutter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Relay"]
+
+# How often one internet address may ask. Far above what headsets do: 4 pieces of video at a time, a question every few seconds, 5 clips at once.
+[[ratelimits]]
+name = "PIECES"
+namespace_id = "5101"
+simple = { limit = 150, period = 10 }
+
+[[ratelimits]]
+name = "ASKS"
+namespace_id = "5102"
+simple = { limit = 60, period = 10 }
+
+[[ratelimits]]
+name = "NEW"
+namespace_id = "5103"
+simple = { limit = 20, period = 60 }

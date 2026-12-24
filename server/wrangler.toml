@@ -9,3 +9,9 @@ database_id = "1c6ad308-4dd2-4c3e-8b1b-4409de47d26c"
 
 [triggers]
 crons = ["*/2 * * * *"]
+
+# How often one internet address may ask. The game, the website and the stream setup page together stay far below it.
+[[ratelimits]]
+name = "ANY"
+namespace_id = "5201"
+simple = { limit = 120, period = 60 }

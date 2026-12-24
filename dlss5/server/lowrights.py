@@ -27,6 +27,14 @@ def drop():
     if not a.SetTokenInformation(tok, 25, C.byref(l), C.sizeof(l) + a.GetLengthSid(sid)): raise C.WinError(C.get_last_error())
 
 
+def lock():
+    """For good, until the process ends: it can't start programs, can't make machine code while it runs, and loads no libraries from the network or from
+    places a low-rights process can write to. So a video made to break the decoder has nothing to run. Everything it needs has to be started before this."""
+    k.SetProcessMitigationPolicy.argtypes = [C.c_int, C.c_void_p, C.c_size_t]
+    for which, flags in ((13, 1), (2, 1), (10, 3), (6, 1)):      # child processes, dynamic code, library places, old plug-in points
+        if not k.SetProcessMitigationPolicy(which, C.byref(W.DWORD(flags)), 4): raise C.WinError(C.get_last_error())
+
+
 class _Basic(C.Structure):
     _fields_ = [("t1", C.c_int64), ("t2", C.c_int64), ("flags", W.DWORD), ("min", C.c_size_t), ("max", C.c_size_t), ("active", W.DWORD),
                 ("aff", C.c_size_t), ("prio", W.DWORD), ("sched", W.DWORD)]
