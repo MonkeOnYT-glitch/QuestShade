@@ -10,6 +10,20 @@
 <meta property="og:image" content="https://monkeonyt-glitch.github.io/QuestShade/media/poster-v3.jpg">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="icon" href="icon.png">
+<script>
+  // QuestShade/#completed: where PayPal sends people after a donation. PayPal adds details of the payment to the address, in front of the # or behind it:
+  // they are taken off right away, so nobody shares them by accident.
+  (function () {
+    const look = () => {
+      const paid = /^#completed\b/i.test(location.hash) || (!location.hash && /[?&](st=completed|payerid=)/i.test(location.search));
+      if (paid && location.href !== location.origin + location.pathname + "#completed") history.replaceState(null, "", location.pathname + "#completed");
+      document.documentElement.classList.toggle("thanks", paid);
+      document.title = paid ? "Thank You for Donating!" : "QuestShade";
+      if (paid) scrollTo(0, 0);
+    };
+    look(); addEventListener("hashchange", look);
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
@@ -207,6 +221,15 @@
   .btn.blurple { background: #5865F2; color: #fff; box-shadow: 0 10px 30px -10px rgba(88,101,242,.8); }
   .btn.blurple:hover { background: #6a76f5; }
 
+  #completed { display: none; }
+  .thanks body > *:not(#completed) { display: none; }
+  .thanks #completed { display: grid; place-items: center; align-content: center; gap: 18px; min-height: 100vh; min-height: 100svh; padding: 48px 20px; text-align: center;
+    background: radial-gradient(620px 420px at 50% 38%, rgba(255,138,30,.2), transparent 70%); }
+  #completed img { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 24px 70px -18px rgba(255,138,30,.55); }
+  #completed h1 { margin: 14px 0 0; font: 700 clamp(36px, 8vw, 68px)/1.06 var(--display); letter-spacing: -.02em; text-wrap: balance; }
+  #completed p { margin: 0; max-width: 46ch; color: var(--dim); font-size: 17px; }
+  #completed div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 14px; }
+
   footer { padding: 48px 0 56px; color: var(--dim); font-size: 14px; }
   footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 28px; }
   footer a { color: var(--text); text-decoration: none; }
@@ -264,6 +287,16 @@
 </style>
 </head>
 <body>
+
+<section id="completed">
+  <img src="icon.png" alt="" width="112" height="112">
+  <h1>Thank You for Donating!</h1>
+  <p>You're helping keep QuestShade and the DLSS 5 server going. It means a lot.</p>
+  <div>
+    <a class="btn primary" href="#">Back to QuestShade</a>
+    <a class="btn blurple" href="https://discord.gg/g2X4cjjEqM" target="_blank" rel="noopener">Join the Discord</a>
+  </div>
+</section>
 
 <nav id="nav">
   <div class="wrap">
