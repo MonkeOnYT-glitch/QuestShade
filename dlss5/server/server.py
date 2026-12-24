@@ -20,7 +20,7 @@ KEY_FILE = Path(os.environ.get("DLSS5_KEY_FILE", r"C:\QSBuild\dlss5\pc_key.txt")
 JOBS = Path(os.environ.get("DLSS5_JOBS", r"C:\QSBuild\dlss5\jobs"))
 HOME = Path(os.environ.get("DLSS5_HOME", r"C:\QSBuild\dlss5"))          # the log, the counter and the off switch live here
 ASKS = HOME / "asks.json"             # how much of today's Cloudflare usage is gone
-QUEUE, ASKS_PER_DAY = 20, 90_000      # nobody has a daily limit. This one is for everybody together: Cloudflare is free up to 100,000 a day, and the website and Shutter need some too
+QUEUE, ASKS_PER_DAY = 20, 300_000     # nobody has a daily limit. This one is for everybody together, so a bad day can't cost much: the paid plan (since 2026-12-24) has 10 million requests a month in it, that is 333,000 a day, and the website and Shutter need some too
 MORE, MORE_ASKS = 2, 2_500             # after that stop: whoever had something in line or being made may still send this many, as long as all of it together stays under this many requests
 MOST, EACH = 6, 5                      # videos at the same time while a game runs, if the graphics card has the memory for it (see at_once). And how many of those one person can have
 OTHERS = 3000                          # other programs use more graphics memory (MB) than this = treated like a game
