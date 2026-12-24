@@ -26,7 +26,7 @@ namespace QuestShade
         private class Stop : Exception { public Stop(string m) : base(m) { } }
         private class Later : Stop { public Later(string m) : base(m) { } }     // might work in a few minutes
         private sealed class Used : Later { public Used() : base(UsedText(false)) { } }     // all of today's free Cloudflare usage is gone
-        private sealed class Item { public string File, Name; public bool Copy, Photo, TooLong, Auto, Later, Done; public int Sent, Tries; public long NotBefore, Scene; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
+        private sealed class Item { public string File, Name, Normal; public bool Copy, Photo, TooLong, Auto, Later, Done; public int Sent, Tries; public long NotBefore, Scene; public volatile bool Cancel; public volatile string Long = "", Short = ""; }
 
         private static Config _cfg;
         public const string PcDown = "MonkeOnYT's PC is down right now. Check back later.";
@@ -103,7 +103,7 @@ namespace QuestShade
             try
             {
                 var s = new StringBuilder();
-                foreach (var i in Files) if (i.Later) s.Append(i.Photo ? "photo" : "video").Append('|').Append(i.Copy ? 1 : 0).Append('|').Append(i.Sent).Append(':').Append(i.Scene).Append('|').Append(i.Name.Replace("|", "")).Append('|').Append(i.File).Append('\n');
+                foreach (var i in Files) if (i.Later) s.Append(i.Photo ? "photo" : "video").Append('|').Append(i.Copy ? 1 : 0).Append('|').Append(i.Sent).Append(':').Append(i.Scene).Append('|').Append(i.Name.Replace("|", "")).Append('|').Append(i.File).Append('|').Append(i.Normal).Append('\n');
                 if (s.Length > 0) File.WriteAllText(LaterList, s.ToString()); else if (File.Exists(LaterList)) File.Delete(LaterList);
             }
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't save the queue: " + e.Message); }
@@ -117,10 +117,10 @@ namespace QuestShade
                 {
                     foreach (var l in File.ReadAllLines(LaterList))
                     {
-                        var p = l.Split(new[] { '|' }, 5);
+                        var p = l.Split(new[] { '|' }, 6);
                         if (p.Length < 5 || !File.Exists(p[4]) || Queue.Count >= MaxWaiting) continue;
                         var q = p[2].Split(':'); int.TryParse(q[0], out int sent); long scene = 0; if (q.Length > 1) long.TryParse(q[1], out scene);
-                        var i = new Item { Photo = p[0] == "photo", Copy = p[1] == "1", Sent = sent, Scene = scene, Tries = sent > 0 ? 1 : 0, Name = p[3], File = p[4], Later = true, NotBefore = Environment.TickCount64 + 20000 };
+                        var i = new Item { Photo = p[0] == "photo", Copy = p[1] == "1", Sent = sent, Scene = scene, Tries = sent > 0 ? 1 : 0, Name = p[3], File = p[4], Normal = p.Length > 5 && p[5].Length > 0 ? p[5] : null, Later = true, NotBefore = Environment.TickCount64 + 20000 };
                         Files.Add(i); Queue.Add(i);
                     }
                     _queued = Queue.Count; SaveLater();
@@ -200,8 +200,8 @@ namespace QuestShade
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't keep the video for sending: " + e.Message); return false; }
         }
 
-        // Photo saver's thread too.
-        public static void KeepPhoto(string name, byte[] png, byte[] scene = null)
+        // Photo saver's thread too. normal = where the normal photo is in the gallery
+        public static void KeepPhoto(string name, byte[] png, byte[] scene = null, string normal = null)
         {
             if (!_on) return;
             try
@@ -210,7 +210,7 @@ namespace QuestShade
                 {
                     var to = Copy(); File.WriteAllBytes(to, png);
                     if (scene != null) { SceneData.Size(scene.Length).CopyTo(scene, 0); using var o = new FileStream(to, FileMode.Append, FileAccess.Write); o.Write(scene, 0, scene.Length); }
-                    Add(new Item { File = to, Name = Path.GetFileNameWithoutExtension(name), Copy = true, Photo = true, Scene = scene?.Length ?? 0 });
+                    Add(new Item { File = to, Name = Path.GetFileNameWithoutExtension(name), Normal = normal, Copy = true, Photo = true, Scene = scene?.Length ?? 0 });
                 }
             }
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't keep the photo for sending: " + e.Message); }
@@ -327,10 +327,11 @@ namespace QuestShade
                         Mod.Log.Msg("DLSS 5: the server lost track of it, sending it again");
                     }
                 Mod.Log.Msg($"DLSS 5: the finished {(item.Photo ? "photo" : "video")} is back ({new FileInfo(part).Length / 1000000f:0.0} MB)");
-                if (item.Photo) { PhotoSaver.PublishPhoto(Path.GetFileName(result), File.ReadAllBytes(part)); File.Delete(part); }
+                bool alone = false;
+                if (item.Photo) { var png = File.ReadAllBytes(part); PhotoSaver.PublishPhoto(Path.GetFileName(result), png); File.Delete(part); alone = _cfg.DlssDeletePhoto && DeleteNormal(item, png); }
                 else { File.Move(part, result, true); PhotoSaver.PublishVideo(result, false); }
                 lock (Gate) { item.Done = true; item.Later = false; SaveLater(); }
-                Down = false; _status = "Done, it's in your gallery next to the normal one"; Mod.Log.Msg("DLSS 5: saved as " + Path.GetFileName(result));
+                Down = false; _status = alone ? "Done, it's in your gallery. The normal photo is deleted" : "Done, it's in your gallery next to the normal one"; Mod.Log.Msg("DLSS 5: saved as " + Path.GetFileName(result));
             }
             catch (Exception e)
             {
@@ -366,6 +367,22 @@ namespace QuestShade
             }
             finally { lock (Gate) { Active.Remove(item); Sweep(); _active = Active.Count; if (_active == 0) Bufs.Clear(); } }
         }
+
+        // Only if the player wants it, only this one photo, and only once the DLSS 5 one is saved, whole and not smaller. Never throws.
+        private static bool DeleteNormal(Item item, byte[] done)
+        {
+            if (item.Normal == null) return false;
+            try
+            {
+                var normal = new byte[24]; using (var f = new FileStream(item.File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) if (f.Read(normal, 0, 24) < 24) return false;
+                bool whole = done.Length > 60 && Encoding.ASCII.GetString(done, 1, 3) == "PNG" && Encoding.ASCII.GetString(done, done.Length - 8, 4) == "IEND";
+                if (!whole || Pixels(done) < Pixels(normal)) { Mod.Log.Msg("DLSS 5: kept the normal photo, the DLSS 5 one is smaller"); return false; }
+                if (!PhotoSaver.DeletePhoto(item.Normal, item.Name + ".png")) { Mod.Log.Msg("DLSS 5: the normal photo wasn't there to delete"); return false; }
+                item.Normal = null; Mod.Log.Msg("DLSS 5: deleted the normal photo " + item.Name + ".png"); return true;
+            }
+            catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't delete the normal photo, it's still there (" + e.Message + ")"); return false; }
+        }
+        private static long Pixels(byte[] png) => (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16)) * System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20));
 
         private static bool Once(FileStream f, bool photo, string set, string part)
         {

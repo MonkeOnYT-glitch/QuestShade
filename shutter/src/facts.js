@@ -102,6 +102,7 @@ QuestShade
       Send my last video again = button
       Send my last photo again = button
       Lossless = on/off, off by default, files 5 times bigger and much slower, only useful for editing
+      Delete normal photo when done = on/off, off by default, on = only the DLSS 5 photo stays in the gallery (new in 2.0.46)
       Keep my colours = 0 to 1, lower = more of the DLSS 5 effect
       Passes = 1 to 3, more = stronger (Realistic looks the same at 1 and 2)
       Light = 0 to 3
@@ -153,7 +154,8 @@ Install by hand: put QuestShade.dll in /sdcard/MelonLoader/com.StressLevelZero.B
 There must be only one QuestShade file in Mods, named exactly QuestShade.dll. A file like "QuestShade (2).dll" is a second download and never updates itself: delete it or rename it.
 QuestShade updates itself: it downloads the new version while you play, and fully restarting BONELAB switches to it.
 QuestShadeUpdater.dll in the Plugins folder is optional, it installs updates when the game starts.
-To turn off updates: AutoUpdate = false in QuestShade.ini.
+To turn off updates: AutoUpdate = false in QuestShade.ini. Then it stays on the version you have.
+You can't go back to an older version (since 2.0.46): if an older QuestShade.dll is put in, it gets replaced by the newest one. If the newest one has a problem, say what happens and send Latest.log.
 To uninstall: delete QuestShade.dll from the Mods folder.
 If QuestShade isn't in BoneMenu: check that BoneLib is in Mods, that there is only one QuestShade.dll, and restart the game. After a crash QuestShade can turn itself off for one launch.
 The settings file is /sdcard/MelonLoader/com.StressLevelZero.BONELAB/UserData/QuestShade/QuestShade.ini. Close BONELAB before changing it.
@@ -197,7 +199,8 @@ DLSS 5 makes a FINISHED video or photo look more realistic (faces, hands, guns, 
 It is not live because it needs a strong NVIDIA graphics card, and sending every frame to a PC and back is too slow for VR.
 It is optional and off by default. It sends the clip to our server, it does NOT run on the headset. It's free and for everyone on Quest.
 How to use it: QuestShade > DLSS 5 (new) > turn on Use DLSS 5. From then on every new QuestShade video and photo is sent by itself. Keep the game open until it says done.
-The result is saved next to the normal clip in the gallery, with -DLSS5 at the end of the name. The normal clip is always kept.
+The result is saved next to the normal clip in the gallery, with -DLSS5 at the end of the name. The normal one is kept too.
+Only want the DLSS 5 photo, or storage is full: turn on More DLSS 5 settings > Delete normal photo when done (new in 2.0.46, off by default). The normal photo goes away only once the DLSS 5 one is saved. Videos always keep the normal one, delete those yourself in the gallery.
 Only clips made after turning it on are sent by themselves. For the last one before that: More DLSS 5 settings > Send my last video again.
 The DLSS 5 version of a video is 1080p, the normal clip stays 720p.
 Too strong or looks weird: set Look to Normal, or Passes to 1, or lower Strength %. Too weak: Look on Strong or Extreme, or more Passes.
@@ -224,6 +227,7 @@ FIXED IN (so updating helps)
 2.0.34: clouds made the game lag all the time in 2.0.33.
 2.0.36: DLSS 5 videos come back about 4 times faster.
 2.0.40: the black frame at the start of videos.
+2.0.46: a switch to delete the normal photo once the DLSS 5 one is saved, and older versions get replaced by the newest one.
 2.0.45: what sprays out of a nullbody when you hit it now has the colour picked for glowing nullbodies (always on with Glowing Nullbodies, no extra switch). Everyone else's blood stays the same, that is the Blood page.
 2.0.44: DLSS 5 gets real 3D data (see DLSS 5), and the zoom pop-up is gone: while you zoom by hand, the text above the camera shows it live, like 1.7x.
 2.0.42: your head and hair sit on your neck in the in-game camera and in your shadow (they used to be pushed away from it). Nothing changes in the headset. If the Head Offset Fixer mod is installed, QuestShade leaves the camera to it and only fixes the shadow. Off switch: HeadOnNeck = false under [Camera] in QuestShade.ini. The DLSS 5 look Realistic also got better, that part runs on the server so 2.0.41 has it too.

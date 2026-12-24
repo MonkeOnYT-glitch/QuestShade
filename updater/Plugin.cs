@@ -9,9 +9,9 @@ using MelonLoader;
 using MelonLoader.Utils;
 
 #if QS_TEST_CHANNEL
-[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater (test builds)", "1.0.3", "MonkeOnYT")]
+[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater (test builds)", "1.0.4", "MonkeOnYT")]
 #else
-[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater", "1.0.3", "MonkeOnYT")]
+[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater", "1.0.4", "MonkeOnYT")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
@@ -24,15 +24,22 @@ namespace QuestShadeUpdater
         private const int BudgetMs = 8000;
 
         private static MelonLogger.Instance Log;
-        private static volatile bool _givenUp;
+        private static volatile bool _givenUp, _back;
 
         public override void OnPreInitialization()
         {
             Log = LoggerInstance;
             try
             {
-                if (!AutoUpdateOn()) { Log.Msg("Auto-update is off ([General] AutoUpdate in QuestShade.ini)"); return; }
                 string dir = Path.Combine(MelonEnvironment.UserDataDirectory, "QuestShade");
+                if (!AutoUpdateOn())
+                {
+                    // Auto-update off means staying on a version, not going back: an older one than what ran here before is replaced by the newest.
+                    var had = Newest(dir); var has = Installed();
+                    if (had == null || has >= had) { Log.Msg("Auto-update is off ([General] AutoUpdate in QuestShade.ini)"); return; }
+                    Log.Msg($"QuestShade {has} is older than the {had} you had. Going back isn't possible, getting the newest");
+                    _back = true;
+                }
                 string lockFile = Path.Combine(dir, "updater-boot.lock"), strikesFile = Path.Combine(dir, "updater-strikes.txt");
                 Directory.CreateDirectory(dir);
                 // Old builds turned boot updates off for good after one interrupted boot, so every update then needed a restart.
@@ -61,14 +68,23 @@ namespace QuestShadeUpdater
             catch (Exception e) { Log.Warning("Update check failed: " + (e.InnerException ?? e).Message); }
         }
 
+        private static string ModPath => Path.Combine(MelonEnvironment.ModsDirectory, "QuestShade.dll");
+        private static Version Installed()
+        {
+            try { var v = File.Exists(ModPath) ? AssemblyName.GetAssemblyName(ModPath).Version : null; if (v != null) return new Version(v.Major, v.Minor, Math.Max(0, v.Build)); } catch { }
+            return new Version(0, 0, 0);
+        }
+        // The newest version that ran for a minute here, written down by the mod. Null = not known.
+        private static Version Newest(string dir)
+        {
+            try { var f = Path.Combine(dir, "newest.txt"); if (File.Exists(f) && File.Exists(ModPath) && Version.TryParse(File.ReadAllText(f).Trim(), out var v)) return v; } catch { }
+            return null;
+        }
+
         private static void Run()
         {
-            string modPath = Path.Combine(MelonEnvironment.ModsDirectory, "QuestShade.dll");
-            Version current = new Version(0, 0, 0);
-            if (File.Exists(modPath))
-            {
-                try { var v = AssemblyName.GetAssemblyName(modPath).Version; if (v != null) current = new Version(v.Major, v.Minor, Math.Max(0, v.Build)); } catch { }
-            }
+            string modPath = ModPath;
+            Version current = Installed();
 
 #if QS_TEST_CHANNEL
             // Test channel: the newest published release, pre-releases included (drafts skipped).
@@ -111,14 +127,16 @@ namespace QuestShadeUpdater
                 if (!got.Equals(digest.Substring(7), StringComparison.OrdinalIgnoreCase)) throw new Exception("download doesn't match GitHub's checksum");
             }
 
-            string tmp = modPath + ".download";
+            string tmp = modPath + ".boot.download";
             File.WriteAllBytes(tmp, bytes);
             try { if (AssemblyName.GetAssemblyName(tmp).Name != "QuestShade") throw new Exception("downloaded file isn't QuestShade"); }
             catch { TryDelete(tmp); throw; }
-            if (_givenUp) { TryDelete(tmp); return; }
+            // Too late for this start. With auto-update on, the game's own updater does it; somebody who went back has nothing else, so it goes in for the next start.
+            bool late = _givenUp;
+            if (late && !_back) { TryDelete(tmp); return; }
             File.Move(tmp, modPath, true);
             try { File.WriteAllText(Path.Combine(MelonEnvironment.UserDataDirectory, "QuestShade", "just-updated.txt"), latest.ToString()); } catch { }
-            Log.Msg($"QuestShade updated to {latest}, it loads now");
+            Log.Msg($"QuestShade updated to {latest}, it loads {(late ? "next time you start the game" : "now")}");
         }
 
         private static bool AutoUpdateOn()

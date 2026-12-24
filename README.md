@@ -10,12 +10,13 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 - Eye adaptation, brighter dark maps, stronger flashlights and sun shadows
 - A physical camera with hand, selfie, first person, helmet, chest, police bodycam and third person modes
 - Photos and videos (with game audio and mic) go straight to your Quest gallery
-- Optional: DLSS 5 on finished videos and photos. **This one sends them to a server, it is not local.** It is off until you turn it on, and your normal clip is always kept
+- Optional: DLSS 5 on finished videos and photos. **This one sends them to a server, it is not local.** It is off until you turn it on, and your normal clip is kept
 
 ## Install
 
 - Quest: put `QuestShade.dll` in `/sdcard/MelonLoader/com.StressLevelZero.BONELAB/Mods/`
 - Optional: put `QuestShadeUpdater.dll` in `Plugins/` so updates install when the game starts
+- `AutoUpdate = false` in `QuestShade.ini` keeps you on the version you have. Going back to an older one isn't possible: it gets replaced by the newest
 
 Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap the trigger for a photo and hold it to record.
 
@@ -33,6 +34,7 @@ BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it:
 - Looks: Normal (natural, the usual one), Realistic (soft real-life light and skin), Faithful, Natural, Strong and Extreme
 - "Don't reconstruct face lighting" (off by default): the server finds faces and gives them back the game's own light. The rest of the picture still gets DLSS 5
 - Strength goes from 0 to 200%, 100% is normal for the look you picked
+- Photos: "Delete normal photo when done" (More DLSS 5 settings, off by default) keeps only the DLSS 5 one, to save storage. Videos always keep both
 - Small files by default that look the same as lossless ones. Lossless is under More DLSS 5 settings, about 5 times bigger and much slower to get back
 - Videos travel in four pieces at a time, and the finished part already comes back while the rest is still being made
 - The clip goes through a relay that stores nothing. The server deletes it after you got it back. All it keeps is a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you

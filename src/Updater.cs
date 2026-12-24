@@ -12,6 +12,7 @@ namespace QuestShade
     {
         public static string Notice;
         public static void Begin(string currentVersion) { }
+        public static bool WentBack(string currentVersion) => false;
         public static void Tick() { }
     }
 }
@@ -34,6 +35,25 @@ namespace QuestShade
         private static string _current, _tag, _digest, _target;
         private static float _startAt = -1f;
 
+        // ---------- no going back to older versions ----------
+        // The newest version that ran here is written down. If an older one is put in after that, the newest is fetched again, also with
+        // auto-update off. The boot-time updater does the same before the game starts, whatever old version is in the Mods folder.
+        // Only a version that ran for a minute counts: one that closes the game right away never locks anybody in.
+        private static string NewestFile => Path.Combine(Config.Root, "newest.txt");
+        private static bool _noted, _back;
+
+        public static bool WentBack(string currentVersion)
+        {
+            try { return _back = File.Exists(NewestFile) && TryVersion(File.ReadAllText(NewestFile), out var newest) && TryVersion(currentVersion, out var current) && current < newest; }
+            catch { return false; }
+        }
+        private static void Note()
+        {
+            _noted = true;
+            try { if (!_back) { string now = Mod.BuildVersion; if (!File.Exists(NewestFile) || File.ReadAllText(NewestFile).Trim() != now) File.WriteAllText(NewestFile, now); } }
+            catch (Exception e) { Mod.Log.Warning("Updates: couldn't note the version: " + e.Message); }
+        }
+
         public static void Begin(string currentVersion)
         {
             _current = currentVersion;
@@ -42,6 +62,7 @@ namespace QuestShade
 
         public static void Tick()
         {
+            if (!_noted && UnityEngine.Time.realtimeSinceStartup > 60f) Note();
             if (_stage == 3 || _startAt < 0f) return;
             try
             {
@@ -96,7 +117,11 @@ namespace QuestShade
             if (_pluginUrl == null) return false;
             if (File.Exists(PluginPath))
             {
-                try { var pv = AssemblyName.GetAssemblyName(PluginPath).Version; if (pv != null && pv >= new Version(1, 0, 2)) return false; }
+                try
+                {
+                    var pv = AssemblyName.GetAssemblyName(PluginPath).Version; if (pv != null && pv >= new Version(1, 0, 4)) return false;
+                    if (System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(PluginPath)).Contains("(test builds)")) return false;     // a tester's own one
+                }
                 catch { }
             }
             Mod.Log.Msg("Updates: adding or fixing the boot-time updater (Plugins/QuestShadeUpdater.dll)");
@@ -187,7 +212,7 @@ namespace QuestShade
                 catch { File.Move(old, _target); throw; }
             }
             Mod.Log.Msg($"Updates: QuestShade {_tag} installed - it loads next time you start the game");
-            Notice = $"QuestShade {_tag} downloaded - restart the game to use it";
+            Notice = _back ? $"You can't go back to an older QuestShade. {_tag} is downloaded, restart the game" : $"QuestShade {_tag} downloaded - restart the game to use it";
         }
 
         private static bool TryVersion(string s, out Version v)

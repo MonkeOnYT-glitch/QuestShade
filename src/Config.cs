@@ -54,7 +54,7 @@ namespace QuestShade
         public float LessShine = 0.6f, Fisheye = 0f;
         public bool Vertical;
         // DLSS 5: sends finished videos and photos to a PC. Off unless the player turns it on.
-        public bool Dlss = false, DlssAuto = false, DlssLossless = false, DlssKeepFaces = false; public Dlss5.Look DlssLook = Dlss5.Look.Normal; public int DlssPasses = 2;
+        public bool Dlss = false, DlssAuto = false, DlssLossless = false, DlssKeepFaces = false, DlssDeletePhoto = false; public Dlss5.Look DlssLook = Dlss5.Look.Normal; public int DlssPasses = 2;
         public float DlssStrength = 1f, DlssLight = 1.4f, DlssDetail = 1.5f, DlssSkin = 1f, DlssColours = 0.7f;
         public bool EyeAdapt = true;
         public float EyeAdaptStrength = 0.7f, EyeAdaptSpeed = 1f;
@@ -237,7 +237,7 @@ namespace QuestShade
             if (ShareClientId.Length < 16) { ShareClientId = Guid.NewGuid().ToString("N"); _pendingClientId = true; }
             Dlss = ini.Bool("DLSS5", "On", false); DlssAuto = ini.Bool("DLSS5", "SendEverything", false); DlssLossless = ini.Bool("DLSS5", "LosslessFiles", false); // was "Lossless", on for everybody up to 2.0.35: a new name, so everybody gets the small files once
             DlssLook = Enum.TryParse<Dlss5.Look>(ini.Str("DLSS5", "Look", "Normal"), true, out var dl) && Enum.IsDefined(typeof(Dlss5.Look), dl) ? dl : Dlss5.Look.Normal;
-            DlssKeepFaces = ini.Bool("DLSS5", "KeepFaceLighting", false); SceneData.On = ini.Bool("DLSS5", "Send3DData", true);
+            DlssKeepFaces = ini.Bool("DLSS5", "KeepFaceLighting", false); DlssDeletePhoto = ini.Bool("DLSS5", "DeleteNormalPhoto", false); SceneData.On = ini.Bool("DLSS5", "Send3DData", true);
             DlssPasses = Mathf.Clamp(ini.Int("DLSS5", "Passes", 2), 1, 3); var dn = Dlss5.Looks[(int)DlssLook];
             DlssStrength = Mathf.Clamp(ini.Float("DLSS5", "Strength", dn[0]), 0f, 2f); DlssLight = Mathf.Clamp(ini.Float("DLSS5", "Light", dn[1]), 0f, 3f);
             DlssDetail = Mathf.Clamp(ini.Float("DLSS5", "Detail", dn[2]), 0f, 3f); DlssSkin = Mathf.Clamp(ini.Float("DLSS5", "Skin", dn[3]), 0f, 3f); DlssColours = Mathf.Clamp(ini.Float("DLSS5", "Colours", 0.7f), 0f, 1f);
@@ -709,7 +709,7 @@ namespace QuestShade
             SetKey("Lighting", "NullbodyGlow", NullbodyGlow ? "true" : "false"); SetKey("Lighting", "NullbodyGlowColor", Hex(NullbodyColor));
             
             SetKey("Camera", "SlowMoZoom", SlowMoZoom ? "true" : "false");
-            SetKey("DLSS5", "On", Dlss ? "true" : "false"); SetKey("DLSS5", "SendEverything", DlssAuto ? "true" : "false"); SetKey("DLSS5", "LosslessFiles", DlssLossless ? "true" : "false"); SetKey("DLSS5", "Look", DlssLook.ToString()); SetKey("DLSS5", "KeepFaceLighting", DlssKeepFaces ? "true" : "false"); SetKey("DLSS5", "Passes", DlssPasses.ToString());
+            SetKey("DLSS5", "On", Dlss ? "true" : "false"); SetKey("DLSS5", "SendEverything", DlssAuto ? "true" : "false"); SetKey("DLSS5", "LosslessFiles", DlssLossless ? "true" : "false"); SetKey("DLSS5", "Look", DlssLook.ToString()); SetKey("DLSS5", "KeepFaceLighting", DlssKeepFaces ? "true" : "false"); SetKey("DLSS5", "DeleteNormalPhoto", DlssDeletePhoto ? "true" : "false"); SetKey("DLSS5", "Passes", DlssPasses.ToString());
             SetKey("DLSS5", "Strength", F(DlssStrength)); SetKey("DLSS5", "Light", F(DlssLight)); SetKey("DLSS5", "Detail", F(DlssDetail)); SetKey("DLSS5", "Skin", F(DlssSkin)); SetKey("DLSS5", "Colours", F(DlssColours));
             SetKey("Camera", "CameraSeesMenu", CameraSeesMenu ? "true" : "false");
             SetKey("Stream", "ChatOnWrist", ChatOnWrist ? "true" : "false"); SetKey("Stream", "ChatWrist", ChatRightWrist ? "Right" : "Left"); SetKey("Stream", "ChatLines", ChatLines.ToString());

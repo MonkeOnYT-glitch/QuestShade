@@ -87,8 +87,8 @@ namespace QuestShade
                 try
                 {
                     var png = Png.EncodeBottomUp(rgba, w, h, 4);
-                    PublishPhoto(name, png);
-                    Dlss5.KeepPhoto(name, png, scene);
+                    var at = PublishPhoto(name, png);
+                    Dlss5.KeepPhoto(name, png, scene, at);
                 }
                 catch (Exception e) { Mod.Log.Error("Photo save failed: " + e.Message); _done.Enqueue(("Photo save failed (see log)", null)); }
                 finally { Interlocked.Decrement(ref _pending); }
@@ -96,19 +96,44 @@ namespace QuestShade
         }
 
 
-        // Not on the main thread: puts a finished PNG in the gallery.
-        public static void PublishPhoto(string name, byte[] png)
+        // Not on the main thread: puts a finished PNG in the gallery. Returns where it is, for DeletePhoto (null = not known).
+        public static string PublishPhoto(string name, byte[] png)
         {
             string what = name.Contains("-DLSS5") ? "DLSS 5 photo saved" : "Photo saved";
             if (_store)
             {
-                try { var where = Store(false, name, "image/png", png, null); Mod.Log.Msg("Saved photo to gallery: " + where); _done.Enqueue((what, null)); return; }
+                try { var (where, uri) = Store(false, name, "image/png", png, null); Mod.Log.Msg("Saved photo to gallery: " + where); _done.Enqueue((what, null)); return uri; }
                 catch (Exception e) { Mod.Log.Warning("Gallery: MediaStore photo save failed, using a folder (" + e.Message + ")"); }
             }
             var file = Path.Combine(Folder, name);
             File.WriteAllBytes(file, png);
             Mod.Log.Msg("Saved photo " + file);
             _done.Enqueue((what, file));
+            return file;
+        }
+
+        // Not on the main thread: deletes one photo PublishPhoto saved, only if it still has that name. False = it's still there.
+        public static bool DeletePhoto(string at, string name)
+        {
+            if (!at.StartsWith("content://"))
+            {
+                if (Path.GetFileName(at) != name || !File.Exists(at)) return false;
+                File.Delete(at); return !File.Exists(at);
+            }
+            var e = Jni.Attach(out bool attached);
+            try
+            {
+                e.PushFrame(32);
+                try
+                {
+                    var uriC = e.Class("android/net/Uri");
+                    var item = e.CallStaticObject(uriC, e.StaticMethod(uriC, "parse", "(Ljava/lang/String;)Landroid/net/Uri;"), "Uri.parse", Jni.O(e.Str(at)));
+                    var delete = e.Method(e.Class("android/content/ContentResolver"), "delete", "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I");
+                    return e.CallInt(Resolver(e), delete, "delete", Jni.O(item), Jni.O(e.Str("_display_name=?")), Jni.O(e.OneString(e.Str(name)))) == 1;
+                }
+                finally { e.PopFrame(); }
+            }
+            finally { if (attached) Jni.Detach(); }
         }
 
         // fresh = just recorded (DLSS 5 may want it next, if that is on)
@@ -122,7 +147,7 @@ namespace QuestShade
             {
                 try
                 {
-                    var where = Store(true, Path.GetFileName(file), "video/mp4", null, file);
+                    var (where, _) = Store(true, Path.GetFileName(file), "video/mp4", null, file);
                     if (!(fresh && Dlss5.Keep(file, true))) File.Delete(file);
                     Mod.Log.Msg("Saved video to gallery: " + where);
                     _done.Enqueue((what + " saved to the Quest gallery", null));
@@ -155,7 +180,7 @@ namespace QuestShade
         private static void Run(string name, Action a) => new Thread(() => a()) { IsBackground = true, Name = name }.Start();
 
 
-        private static string Store(bool video, string name, string mime, byte[] bytes, string srcFile)
+        private static (string where, string uri) Store(bool video, string name, string mime, byte[] bytes, string srcFile)
         {
             var e = Jni.Attach(out bool attached);
             try
@@ -167,14 +192,19 @@ namespace QuestShade
             finally { if (attached) Jni.Detach(); }
         }
 
-        private static string StoreOn(Jni.Env e, bool video, string name, string mime, byte[] bytes, string srcFile)
+        private static IntPtr Resolver(Jni.Env e)
         {
             var at = e.Class("android/app/ActivityThread");
             var app = e.CallStaticObject(at, e.StaticMethod(at, "currentApplication", "()Landroid/app/Application;"), "currentApplication");
             if (app == IntPtr.Zero) throw new Exception("no Application yet");
             var ctx = e.Class("android/content/Context");
             var cr = e.CallObject(app, e.Method(ctx, "getContentResolver", "()Landroid/content/ContentResolver;"), "getContentResolver");
-            if (cr == IntPtr.Zero) throw new Exception("no ContentResolver");
+            return cr != IntPtr.Zero ? cr : throw new Exception("no ContentResolver");
+        }
+
+        private static (string where, string uri) StoreOn(Jni.Env e, bool video, string name, string mime, byte[] bytes, string srcFile)
+        {
+            var cr = Resolver(e);
 
             var media = e.Class(video ? "android/provider/MediaStore$Video$Media" : "android/provider/MediaStore$Images$Media");
             var baseUri = e.StaticObject(media, "EXTERNAL_CONTENT_URI", "Landroid/net/Uri;");
@@ -230,7 +260,9 @@ namespace QuestShade
                     var done = e.New(cvC, cvNew);
                     e.CallVoid(done, putI, "put pending", Jni.O(kPend), Jni.O(zero));
                     e.CallInt(cr, update, "update", Jni.O(item), Jni.O(done), 0L, 0L);
-                    return rel + name;
+                    string uri = null;
+                    if (!video) try { uri = e.Text(e.CallObject(item, e.Method(e.Class("java/lang/Object"), "toString", "()Ljava/lang/String;"), "toString")); } catch { }
+                    return (rel + name, uri);
                 }
                 catch (Exception ex)
                 {
