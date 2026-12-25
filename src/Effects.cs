@@ -750,6 +750,7 @@ namespace QuestShade
 
         private static readonly int[] GradeZeroIds = { ID.Vignette, ID.Sharpen, ID.CA, ID.Distort, ID.Grain, ID.Scan, ID.Glitch, ID.Noise, ID.Posterize, ID.Curve, ID.Hurt, ID.Overlay, ID.LiveDirt };
         private readonly Material[] _slowMats = new Material[4];
+        public void SlowMoFxChanged() { if (_slowApplied != 0f) _slowApplied = -1f; } // a switch in the menu changed: set the values again, also in the middle of slow-mo
         public void SetSlowMoFx(float k, Config cfg)
         {
             if (k < 0.003f) k = 0f;

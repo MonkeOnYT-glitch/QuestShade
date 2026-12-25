@@ -41,6 +41,7 @@ namespace QuestShade
         public bool SlowMoZoom = true;                   // cinematic auto zoom on the camera while slow-mo is on
         public float TimelineSeconds = 3f;               // seconds between camera timeline keyframes
         public bool TimelineFilm = false, TimelineAutoRecord = false; // Timeline mod: follow its camera during playback, and record it
+        public bool SlowFx = true;                       // effects while the game is slowed down: all of them on or off
         public float SlowFxFringe = 0.4f, SlowFxSaturation = -0.35f, SlowFxGrain = 0f, SlowFxVignette = 0.35f; // slow-mo effects (fade in and out)
         public bool DirectorPreview;
 #if QS_SHADOW_DEBUG
@@ -284,6 +285,7 @@ namespace QuestShade
             TimelineAutoRecord = ini.Bool("Camera", "TimelineAutoRecord", false);
             _filmMigrated = !ini.HasKey("Camera", "TimelineFilmDefaultOff"); // 2.0.17: off once for everyone, after that it stays how you set it
             if (_filmMigrated) TimelineFilm = TimelineAutoRecord = false;
+            SlowFx = ini.Bool("Camera", "SlowFx", true);
             SlowFxFringe = Mathf.Clamp01(ini.Float("Camera", "SlowFxFringe", 0.4f));
             SlowFxSaturation = Mathf.Clamp(ini.Float("Camera", "SlowFxSaturation", -0.35f), -1f, 1f);
             SlowFxGrain = Mathf.Clamp01(ini.Float("Camera", "SlowFxGrain", 0f));
@@ -716,6 +718,7 @@ namespace QuestShade
             SetKey("Camera", "TimelineSeconds", F(TimelineSeconds));
             SetKey("Camera", "TimelineFilm", TimelineFilm ? "true" : "false");
             SetKey("Camera", "TimelineAutoRecord", TimelineAutoRecord ? "true" : "false"); SetKey("Camera", "TimelineFilmDefaultOff", "true");
+            SetKey("Camera", "SlowFx", SlowFx ? "true" : "false");
             SetKey("Camera", "SlowFxFringe", F(SlowFxFringe)); SetKey("Camera", "SlowFxSaturation", F(SlowFxSaturation));
             SetKey("Camera", "SlowFxGrain", F(SlowFxGrain)); SetKey("Camera", "SlowFxVignette", F(SlowFxVignette));
             SetKey("Lighting", "RealLights", RealLights ? "true" : "false");

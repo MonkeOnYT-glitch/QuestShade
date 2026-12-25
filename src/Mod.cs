@@ -192,7 +192,7 @@ namespace QuestShade
                 SlowMo.Tick(Time.unscaledDeltaTime);
                 {
                     // Slow-mo effects: ease in as the game slows down, ease back out as it speeds up.
-                    float sfx = BetaOn ? SlowMo.Intensity : 0f;
+                    float sfx = BetaOn && _cfg.SlowFx ? SlowMo.Intensity : 0f;
                     _slowFx += (sfx - _slowFx) * (1f - Mathf.Exp(-0.9f * Time.unscaledDeltaTime));
                     try { _fx.SetSlowMoFx(_slowFx < 0.003f && sfx == 0f ? 0f : _slowFx, _cfg); } catch { }
                 }
@@ -596,6 +596,8 @@ namespace QuestShade
 
         // ---------- Livestream ----------
         private float _slowFx;
+        // The slow-mo effect switches in the menu work at once, also while the game is slowed down.
+        internal void SlowFxChanged() { if (!_cfg.SlowFx) _slowFx = 0f; _fx?.SlowMoFxChanged(); }
         // New features that aren't ready for everyone check this. Everything up to 2.0 is out, so it is on.
         internal static bool BetaOn = true;
         internal bool Beta => true;

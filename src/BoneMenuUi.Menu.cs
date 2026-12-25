@@ -157,12 +157,23 @@ namespace QuestShade
             MenuV2.NullbodyPage(world, cfg);
         }
 
+        // One slow-mo effect: off = 0, on = the strength from QuestShade.ini (or the normal one if that was 0).
+        private static void SlowFxSwitch(Page page, Mod mod, Config cfg, string name, float now, float normal, Action<float> set)
+        {
+            float on = now != 0f ? now : normal;
+            page.CreateBool(name, Color.white, now != 0f, v => { set(v ? on : 0f); mod.SlowFxChanged(); cfg.SaveMenuSettings(); });
+        }
+
         private static void MorePage(Page root, Mod mod, Config cfg)
         {
             var more = root.CreatePage("More", Color.gray, 0, true);
             var slow = more.CreatePage("Slow-mo", Color.white, 0, true);
             for (int i = 0; i < 4; i++) { int lvl = i; _slowBtns[i] = slow.CreateFunction(SlowMo.Names[i], i == 0 ? Color.green : Color.white, () => mod.SetSlowMo(lvl)); }
             slow.CreateBool("Camera zooms in while it's slow", Color.white, cfg.SlowMoZoom, v => { cfg.SlowMoZoom = v; cfg.SaveMenuSettings(); });
+            slow.CreateBool("Slow-mo effects (all)", new Color(1f, 0.85f, 0.4f), cfg.SlowFx, v => { cfg.SlowFx = v; mod.SlowFxChanged(); cfg.SaveMenuSettings(); });
+            SlowFxSwitch(slow, mod, cfg, "Effect: dark edges", cfg.SlowFxVignette, 0.35f, v => cfg.SlowFxVignette = v);
+            SlowFxSwitch(slow, mod, cfg, "Effect: colour fringes", cfg.SlowFxFringe, 0.4f, v => cfg.SlowFxFringe = v);
+            SlowFxSwitch(slow, mod, cfg, "Effect: faded colours", cfg.SlowFxSaturation, -0.35f, v => cfg.SlowFxSaturation = v);
             FilmPage(more, mod, cfg);
             ExtrasPages(more, mod, cfg);
             more.CreateFunction("Join the QuestShade Discord", new Color(0.35f, 0.4f, 0.95f), () => mod.OpenDiscord());
