@@ -38,12 +38,15 @@ namespace QuestShade
 
         // The player's own number on the server, from the one the game made up at its first start. It says nothing about the headset.
         internal static string Person(string install) => string.IsNullOrEmpty(install) || install.Length < 16 ? null : Mix("person|" + install.ToLowerInvariant());
+        // A Meta account, whatever its owner calls themselves elsewhere. Somebody who only copies that name on their overlay has another key.
+        internal static string MetaKey(string name) { var p = Plain(name); return p.Length < 3 ? null : Mix("questshade-ban|meta|" + p); }
         internal static string PersonKey(string person) => person == null ? null : Mix("questshade-ban|person|" + person);
 
         // What goes along when the game gets the list, so the owner can find somebody by name: names in use now, and ones changed since the last time.
-        internal static string Hello(string person, string overlay, string maker, List<string> old)
+        internal static string Hello(string person, string overlay, string maker, string meta, List<string> old)
         {
             var o = new Dictionary<string, string> { ["o"] = Key(overlay) != null ? overlay : "", ["m"] = Key(maker) != null ? maker : "", ["old"] = string.Join("\n", old) };
+            if (Key(meta) != null) o["a"] = meta;
             return person + "." + Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(o)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         }
 

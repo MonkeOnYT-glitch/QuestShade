@@ -11,7 +11,8 @@ on:
 
 jobs:
   post:
-    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
+    # notes with <!-- no discord --> in them stay on GitHub
+    if: ${{ github.event_name != 'release' || (!github.event.release.prerelease && !contains(github.event.release.body, '<!-- no discord -->')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Post the release to Discord

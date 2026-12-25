@@ -8,7 +8,7 @@
 // The game gets a scrambled list and compares it itself; the list doesn't say who is on it.
 //
 // People (since 2.0.49): so somebody can be found and banned as one person, whatever they call themselves next, the game says its own number and the
-// names on the GoPro overlay and shared presets, now and before. Nothing is kept of players who never set a name, or with CountMe = false, and
+// names on the GoPro overlay and shared presets, now and before, and since 2.0.50 the Meta username. Nothing is kept with CountMe = false, and
 // everything about somebody goes FORGET_MS after they last played. The number is a scramble of the one the game made up at its first start.
 const SITE = "https://monkeonyt-glitch.github.io";
 const ROUNDS = 100_000, SIGNED_IN_MS = 2 * 3600_000, WINDOW_MS = 15 * 60_000, TRIES = 5, TRIES_ALL = 60, CACHE_MS = 15_000;
@@ -30,10 +30,11 @@ export function plain(name) {
 export async function nameKey(name) { const p = plain(name); return p.length < 3 || EVERYBODY.has(p) ? null : (await sha("questshade-ban|" + p)).slice(0, 32); }
 
 const personKey = async id => (await sha("questshade-ban|person|" + id)).slice(0, 32);
+const metaKey = async n => (await sha("questshade-ban|meta|" + plain(n))).slice(0, 32);   // the Meta account, not everybody who types the same name
 export const personOf = async client => client ? (await sha("person|" + client)).slice(0, 32) : null;
 const keysOf = b => [b.key, ...JSON.parse(b.more)];
 
-// "This is player 3f2a..., now called Bad_Guy." names = { o: overlay, m: preset maker, old: [...] }, undefined = not said, "" = has none now.
+// "This is player 3f2a..., now called Bad_Guy." names = { a: Meta username, o: overlay, m: preset maker, old: [...] }, undefined = not said, "" = has none now.
 export async function meet(env, id, names, from) {
   const now = Date.now(), row = await env.DB.prepare("SELECT names, seen FROM people WHERE id = ?1").bind(id).first();
   const all = row ? JSON.parse(row.names) : [], before = JSON.stringify(all);
@@ -43,7 +44,7 @@ export async function meet(env, id, names, from) {
     e.n = n; e.c = c || e.c; all.unshift(e);
   };
   for (const s of (names.old || []).slice(0, 10)) { const n = good(s); if (n && !all.some(x => plain(x.n) === plain(n))) put(n, "o", 0); }
-  for (const k of ["m", "o"]) {
+  for (const k of ["m", "o", "a"]) {
     if (names[k] === undefined) continue;
     const n = good(names[k]), had = all.find(x => x.k === k && x.c);
     if (had && n && plain(had.n) === plain(n)) { had.n = n; continue; }
@@ -61,13 +62,13 @@ export async function meet(env, id, names, from) {
     .bind(id, JSON.stringify(all), "|" + [...new Set(all.map(x => plain(x.n)))].join("|") + "|", now).run();
 }
 
-// The game's own words, in the X-QuestShade-Player header: number.base64url({"o": "...", "m": "...", "old": "one\\ntwo"})
+// The game's own words, in the X-QuestShade-Player header: number.base64url({"o": "...", "m": "...", "a": "...", "old": "one\\ntwo"})
 export async function player(req, env, from) {
   const m = /^([0-9a-f]{32})\.([A-Za-z0-9_-]{2,1500})$/.exec(req.headers.get("X-QuestShade-Player") || ""); if (!m) return;
   let o; try { o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[2].replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)))); } catch { return; }
   if (typeof o?.o !== "string" || typeof o.m !== "string") return;
   const s = v => typeof v === "string" ? v : "";
-  await meet(env, m[1], { o: s(o.o), m: s(o.m), old: s(o.old).split("\n").filter(Boolean) }, from);
+  await meet(env, m[1], { o: s(o.o), m: s(o.m), a: s(o.a) || undefined, old: s(o.old).split("\n").filter(Boolean) }, from);
 }
 
 let kept = { at: 0, bans: [], v: "0" };
@@ -168,17 +169,17 @@ export async function boss(req, env, action, who, notify) {
     const id = String(body.person), row = /^[0-9a-f]{32}$/.test(id) ? await env.DB.prepare("SELECT * FROM people WHERE id = ?1").bind(id).first() : null;
     if (!row) return no(404, "That player isn't in the list any more");
     const all = JSON.parse(row.names), mine = await onlyTheirs(env, id, all);
-    return await put(id, (all.find(x => x.c) || all[0]).n, await personKey(id), body.names === true ? mine : [], x => x.person === id || (!x.person && mine.includes(plain(x.author))));
+    return await put(id, (all.find(x => x.c && x.k === "a") || all.find(x => x.c) || all[0]).n, await personKey(id), body.names === true ? mine : [], await metas(all), x => x.person === id || (!x.person && mine.includes(plain(x.author))));
   }
   if (action === "ban") {
     const name = line(body.name, 40), k = await nameKey(name), p = plain(name);
     if (EVERYBODY.has(p)) return no(400, `"${name}" is the name everybody starts with. Banning it would ban thousands of people`);
     if (OWN.has(p)) return no(400, "That's you! You can't ban your own name");
     if (!k) return no(400, "That name is too short. It needs at least 3 letters or numbers");
-    return await put("", name, k, [], x => plain(x.author) === p);
+    return await put("", name, k, [], [], x => plain(x.author) === p);
   }
-  // k = what is banned, also = plain names banned with it, theirs = which presets are theirs
-  async function put(person, name, k, also, theirsIs) {
+  // k = what is banned, also = plain names banned with it, accounts = keys of their Meta account, theirs = which presets are theirs
+  async function put(person, name, k, also, accounts, theirsIs) {
     const hours = Number(body.hours), what = Number(body.what), why = line(body.why, 80), now = Date.now();
     if (!Number.isFinite(hours) || hours < 0 || hours > MAX_HOURS || (hours > 0 && hours < 1 / 60)) return no(400, "Pick how long");
     if (what !== 1 && what !== 2) return no(400, "Pick what to block");
@@ -189,7 +190,7 @@ export async function boss(req, env, action, who, notify) {
     const whos = JSON.stringify([...new Set([...JSON.parse(old?.whos || "[]"), ...theirs.map(x => x.who)])].slice(0, 50));
     const had = JSON.parse(old?.presets || "[]"), hide = body.hide === true ? theirs.filter(x => !x.hidden).map(x => x.id) : [], back = body.hide === true ? [] : had;
     const ids = JSON.stringify(body.hide === true ? [...new Set([...had, ...hide])] : []);
-    const more = JSON.stringify(await Promise.all(also.map(nameKey)));
+    const more = JSON.stringify([...accounts, ...(await Promise.all(also.map(nameKey)))]);
     await env.DB.batch([
       env.DB.prepare("INSERT INTO bans (id, name, key, what, why, created, until, whos, presets, person, more, names) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT (key) DO UPDATE SET name = ?2, what = ?4, why = ?5, until = ?7, whos = ?8, presets = ?9, more = ?11, names = ?12")
         .bind(old?.id || hex(crypto.getRandomValues(new Uint8Array(8))), name, k, what, why, now, until, whos, ids, person, more, also.length),
@@ -209,10 +210,13 @@ export async function boss(req, env, action, who, notify) {
 }
 
 // Names of this player that can be banned with them: not one that somebody else uses too, nor everybody's or the owner's.
+// Somebody with the same Meta account is the same player, who deleted QuestShade's files in between.
+const metas = async all => [...new Set(await Promise.all(all.filter(x => x.k === "a").map(x => metaKey(x.n))))];
 async function onlyTheirs(env, id, all) {
   const l = [...new Set(all.map(x => plain(x.n)))].filter(p => p.length >= 3 && !EVERYBODY.has(p) && !OWN.has(p)); if (!l.length) return [];
-  const others = (await env.DB.prepare(`SELECT plain FROM people WHERE id != ?1 AND (${l.map((_, i) => "instr(plain, ?" + (i + 2) + ") > 0").join(" OR ")})`).bind(id, ...l.map(p => "|" + p + "|")).all()).results || [];
-  return l.filter(p => !others.some(o => o.plain.includes("|" + p + "|")));
+  const others = (await env.DB.prepare(`SELECT plain, names FROM people WHERE id != ?1 AND (${l.map((_, i) => "instr(plain, ?" + (i + 2) + ") > 0").join(" OR ")})`).bind(id, ...l.map(p => "|" + p + "|")).all()).results || [];
+  const acc = new Set(all.filter(x => x.k === "a").map(x => plain(x.n))), strangers = others.filter(o => !JSON.parse(o.names).some(x => x.k === "a" && acc.has(plain(x.n))));
+  return l.filter(p => !strangers.some(o => o.plain.includes("|" + p + "|")));
 }
 
 // The search: by any name somebody has or had. Nothing typed = who played last.
@@ -222,7 +226,7 @@ async function find(env, q) {
   if (!rows.length) return [];
   const { bans } = await active(env), many = new Map(((await env.DB.prepare(`SELECT person, COUNT(*) AS n FROM presets WHERE person IN (${rows.map((_, i) => "?" + (i + 1)).join()}) GROUP BY person`).bind(...rows.map(r => r.id)).all()).results || []).map(x => [x.person, x.n]));
   return Promise.all(rows.map(async r => {
-    const all = JSON.parse(r.names), keys = [await personKey(r.id), ...(await Promise.all(all.map(x => nameKey(x.n))))];
+    const all = JSON.parse(r.names), keys = [await personKey(r.id), ...(await metas(all)), ...(await Promise.all(all.map(x => nameKey(x.n))))];
     return { id: r.id, seen: r.seen, presets: many.get(r.id) || 0, own: all.some(x => OWN.has(plain(x.n))), banned: bans.some(b => keysOf(b).some(k => keys.includes(k))),
       alone: await onlyTheirs(env, r.id, all).then(l => all.filter((x, i) => l.includes(plain(x.n)) && all.findIndex(y => plain(y.n) === plain(x.n)) === i).map(x => x.n)),
       names: all.map(x => ({ n: x.n, k: x.k, c: !!x.c, z: x.z || 0 })) };

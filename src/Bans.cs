@@ -6,8 +6,9 @@ using UnityEngine.Networking;
 namespace QuestShade
 {
     // Bans the owner made on the website. The game gets a scrambled list at the start, again when the server says it changed, and looks by itself if
-    // this player or one of the names used on this headset is on it (BanList.cs). So that somebody can be found by name, the names on the GoPro
-    // overlay and on shared presets go along, with a number that stays the same. Not with CountMe = false, and not without a name of their own.
+    // this player or one of the names used on this headset is on it (BanList.cs): the Meta username, the name on the GoPro overlay, the maker name on
+    // shared presets. So that somebody can be found by name, those names go along, with a number that stays the same. CountMe = false: nothing goes
+    // along and the search can't find them, but the list is compared here all the same, so a ban on one of their names works on them too.
     // No internet: a ban that was already there stays until it runs out, and nobody new gets banned.
     internal static class Bans
     {
@@ -18,7 +19,7 @@ namespace QuestShade
         private static BanList.Ban _ban;
         private static UnityWebRequest _req;
         private static float _next = First, _look;
-        private static string _file, _version, _overlay, _maker, _me, _said;
+        private static string _file, _version, _overlay, _maker, _meta, _me, _said;
         private static long _off; // server clock minus headset clock
         private static bool _fresh, _told;
 
@@ -60,10 +61,11 @@ namespace QuestShade
         public static void Tick(Config cfg, float now)
         {
             if (cfg == null) return;
+            MetaName.Tick(now);
             if (now >= _look)
             {
                 _look = now + 5f;
-                if (cfg.OverlayName != _overlay || cfg.ShareAuthor != _maker)
+                if (cfg.OverlayName != _overlay || cfg.ShareAuthor != _maker || MetaName.Name != _meta)
                 {
                     foreach (var n in new[] { _overlay, _maker }) if (n != null && n != cfg.OverlayName && n != cfg.ShareAuthor && BanList.Key(n) != null && !_unsent.Contains(n)) { _unsent.Add(n); while (_unsent.Count > 10) _unsent.RemoveAt(0); }
                     if (_version != null && _next > now + 15f) _next = now + 15f; // tell the server soon
@@ -75,7 +77,7 @@ namespace QuestShade
             {
                 if (now < _next) return;
                 _next = now + Fail;
-                try { _req = UnityWebRequest.Get(Sharing.DefaultServer + "/api/bans"); _req.timeout = 20; _req.SetRequestHeader("User-Agent", "QuestShade"); _said = null; if (cfg.CountMe && _me != null && (_used.Count > 0 || _unsent.Count > 0)) { _said = string.Join("\n", _unsent); _req.SetRequestHeader("X-QuestShade-Player", BanList.Hello(_me, cfg.OverlayName, cfg.ShareAuthor, _unsent)); } _req.SendWebRequest(); }
+                try { _req = UnityWebRequest.Get(Sharing.DefaultServer + "/api/bans"); _req.timeout = 20; _req.SetRequestHeader("User-Agent", "QuestShade"); _said = null; if (cfg.CountMe && _me != null && (_used.Count > 0 || _unsent.Count > 0)) { _said = string.Join("\n", _unsent); _req.SetRequestHeader("X-QuestShade-Player", BanList.Hello(_me, cfg.OverlayName, cfg.ShareAuthor, MetaName.Name, _unsent)); } _req.SendWebRequest(); }
                 catch (Exception e) { Drop(); if (!_told) { _told = true; Mod.Log.Msg("Ban list: " + e.Message); } }
                 return;
             }
@@ -99,13 +101,12 @@ namespace QuestShade
         // Remembers the names in use now, scrambled. True when there was a new one.
         private static bool Note(Config cfg)
         {
-            _overlay = cfg.OverlayName; _maker = cfg.ShareAuthor;
+            _overlay = cfg.OverlayName; _maker = cfg.ShareAuthor; _meta = MetaName.Name;
             bool any = false;
-            foreach (var n in new[] { _overlay, _maker })
+            foreach (var (k, account) in new[] { (BanList.Key(_overlay), false), (BanList.Key(_maker), false), (BanList.Key(_meta), true), (BanList.MetaKey(_meta), true) })
             {
-                var k = BanList.Key(n);
                 if (k == null || _used.Exists(u => u.Key == k)) continue;
-                _used.Add(new BanList.Used { Key = k, Since = _fresh ? 0 : Now }); any = true;
+                _used.Add(new BanList.Used { Key = k, Since = _fresh || account ? 0 : Now }); any = true;
                 while (_used.Count > 40) _used.RemoveAt(0);
             }
             if (any || _fresh || _unsent.Count > 0) Save();
@@ -116,8 +117,9 @@ namespace QuestShade
         private static void Judge(Config cfg)
         {
             if (_version == null) { if (_ban != null && BanList.Over(_ban, Now)) Set(null); return; } // no list yet: only a ban that ran out can change
-            var mine = new List<string>(); foreach (var n in new[] { cfg.OverlayName, cfg.ShareAuthor }) { var k = BanList.Key(n); if (k != null) mine.Add(k); }
+            var mine = new List<string>(); foreach (var n in new[] { cfg.OverlayName, cfg.ShareAuthor, MetaName.Name }) { var k = BanList.Key(n); if (k != null) mine.Add(k); }
             if (_me != null) mine.Add(BanList.PersonKey(_me));
+            if (BanList.MetaKey(MetaName.Name) != null) mine.Add(BanList.MetaKey(MetaName.Name));
             Set(BanList.Find(_list, _used, mine, Now));
         }
 
