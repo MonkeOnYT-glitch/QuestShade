@@ -1,6 +1,6 @@
 import { discordTick, interaction } from "./discord.js";
 import { Site, site } from "./site.js";
-import { active, bans, boss, expire, same, sharingBan } from "./bans.js";
+import { active, bans, boss, expire, meet, personOf, player, presetBan, same } from "./bans.js";
 export { Site };
 
 const ALLOWED = {
@@ -59,11 +59,13 @@ export default {
       if (parts.length === 0) return json({ ok: true, service: "QuestShade presets" });
       if (parts[0] === "api" && parts[1] === "here" && req.method === "GET") return await here(req, env, parts[2]);
       if (parts[0] === "api" && parts[1] === "site" && parts.length === 2 && req.method === "GET") return await site(req, env, await address(req));
-      if (parts[0] === "api" && parts[1] === "bans" && parts.length === 2 && req.method === "GET") return await bans(env);
+      if (parts[0] === "api" && parts[1] === "bans" && parts.length === 2 && req.method === "GET") { ctx.waitUntil(address(req).then(a => player(req, env, a)).catch(e => console.log("people failed", e))); return await bans(env); }
       if (parts[0] === "api" && parts[1] === "boss" && parts.length === 3) return await boss(req, env, parts[2], await address(req), m => notify(env, m));
       if (parts[0] === "api" && parts[1] === "stream") return await setup(req, env, parts[2], parts[3]);
       if (parts[0] !== "api" || parts[1] !== "presets") return err(404, "Not found");
       const id = parts[2], action = parts[3];
+      const banned = clientId(req) ? await presetBan(env, await personOf(clientId(req)), await whoHash(req), null) : null;
+      if (banned) return err(403, banned);
       if (req.method === "GET" && id === "share" && !action) {
         if (!clientId(req)) return err(400, "Bad request");
         let body = null;
@@ -175,7 +177,7 @@ async function share(req, env, given) {
   const same = await env.DB.prepare("SELECT id FROM presets WHERE hash = ?1").bind(hash).first();
   if (same) return json({ id: same.id, existing: true });
 
-  const who = await whoHash(req), out = await sharingBan(env, author, who);
+  const who = await whoHash(req), person = await personOf(clientId(req)), out = await presetBan(env, person, who, author);
   if (out) return err(403, out);
   const mine = await env.DB.prepare("SELECT id FROM presets WHERE who = ?1 AND name = ?2 COLLATE NOCASE AND author = ?3 COLLATE NOCASE AND hidden = 0 ORDER BY created DESC LIMIT 1")
     .bind(who, name, author).first();
@@ -193,8 +195,9 @@ async function share(req, env, given) {
   await env.DB.prepare("INSERT INTO sharing (who, created) VALUES (?1, ?2)").bind(from, Date.now()).run();
 
   const id = newId();
-  await env.DB.prepare("INSERT INTO presets (id, name, author, ini, hash, who, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-    .bind(id, name, author, ini, hash, who, Date.now()).run();
+  await env.DB.prepare("INSERT INTO presets (id, name, author, ini, hash, who, created, person) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
+    .bind(id, name, author, ini, hash, who, Date.now(), person).run();
+  if (person) await meet(env, person, { m: author }, from);
   await notify(env, `🎨 New public preset **${esc(name)}** by **${esc(author)}** (\`${id}\`)`);
   return json({ id });
 }

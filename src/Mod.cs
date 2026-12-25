@@ -91,7 +91,7 @@ namespace QuestShade
 #else
             bool wentBack = Updater.WentBack(BuildVersion);
             if (wentBack) Log.Msg($"Updates: {BuildVersion} is older than the QuestShade you had. Going back isn't possible, getting the newest");
-            if (_cfg.AutoUpdate || wentBack) Updater.Begin(Info.Version);
+            if (_cfg.AutoUpdate || wentBack || Bans.Online) Updater.Begin(Info.Version);
             else Log.Msg("Updates: auto-update is off ([General] AutoUpdate)");
 #endif
         }

@@ -5,18 +5,20 @@ using UnityEngine.Networking;
 
 namespace QuestShade
 {
-    // Bans the owner made on the website. The game gets the list of scrambled names at the start, again when the server says it changed, and
-    // looks by itself if one of the names used on this headset is on it (BanList.cs). Nothing about the player goes to the server.
+    // Bans the owner made on the website. The game gets a scrambled list at the start, again when the server says it changed, and looks by itself if
+    // this player or one of the names used on this headset is on it (BanList.cs). So that somebody can be found by name, the names on the GoPro
+    // overlay and on shared presets go along, with a number that stays the same. Not with CountMe = false, and not without a name of their own.
     // No internet: a ban that was already there stays until it runs out, and nobody new gets banned.
     internal static class Bans
     {
         private const float First = 20f, Again = 1800f, Fail = 300f;
         private static readonly List<BanList.Used> _used = new List<BanList.Used>();
         private static List<BanList.Ban> _list = new List<BanList.Ban>();
+        private static readonly List<string> _unsent = new List<string>(); // changed again before the server heard of them
         private static BanList.Ban _ban;
         private static UnityWebRequest _req;
         private static float _next = First, _look;
-        private static string _file, _version, _overlay, _maker;
+        private static string _file, _version, _overlay, _maker, _me, _said;
         private static long _off; // server clock minus headset clock
         private static bool _fresh, _told;
 
@@ -35,8 +37,9 @@ namespace QuestShade
             {
                 _file = Path.Combine(folder, "names.txt");
                 _fresh = !File.Exists(_file); // names that are in the settings before the first look were used before today
-                if (!_fresh) _ban = BanList.Load(File.ReadAllText(_file), _used);
+                if (!_fresh) _ban = BanList.Load(File.ReadAllText(_file), _used, _unsent);
                 if (_ban != null && BanList.Over(_ban, Now)) { _ban = null; Save(); }
+                _me = BanList.Person(cfg.ShareClientId);
                 Note(cfg);
                 if (_ban != null) Mod.Log.Msg(Text);
             }
@@ -60,14 +63,19 @@ namespace QuestShade
             if (now >= _look)
             {
                 _look = now + 5f;
-                if ((cfg.OverlayName != _overlay || cfg.ShareAuthor != _maker) && Note(cfg)) Judge(cfg);
+                if (cfg.OverlayName != _overlay || cfg.ShareAuthor != _maker)
+                {
+                    foreach (var n in new[] { _overlay, _maker }) if (n != null && n != cfg.OverlayName && n != cfg.ShareAuthor && BanList.Key(n) != null && !_unsent.Contains(n)) { _unsent.Add(n); while (_unsent.Count > 10) _unsent.RemoveAt(0); }
+                    if (_version != null && _next > now + 15f) _next = now + 15f; // tell the server soon
+                    if (Note(cfg)) Judge(cfg);
+                }
                 if (_ban != null && BanList.Over(_ban, Now)) Judge(cfg);
             }
             if (_req == null)
             {
                 if (now < _next) return;
                 _next = now + Fail;
-                try { _req = UnityWebRequest.Get(Sharing.DefaultServer + "/api/bans"); _req.timeout = 20; _req.SetRequestHeader("User-Agent", "QuestShade"); _req.SendWebRequest(); }
+                try { _req = UnityWebRequest.Get(Sharing.DefaultServer + "/api/bans"); _req.timeout = 20; _req.SetRequestHeader("User-Agent", "QuestShade"); _said = null; if (cfg.CountMe && _me != null && (_used.Count > 0 || _unsent.Count > 0)) { _said = string.Join("\n", _unsent); _req.SetRequestHeader("X-QuestShade-Player", BanList.Hello(_me, cfg.OverlayName, cfg.ShareAuthor, _unsent)); } _req.SendWebRequest(); }
                 catch (Exception e) { Drop(); if (!_told) { _told = true; Mod.Log.Msg("Ban list: " + e.Message); } }
                 return;
             }
@@ -79,6 +87,7 @@ namespace QuestShade
                 if (l != null)
                 {
                     _off = at - DateTimeOffset.UtcNow.ToUnixTimeSeconds(); _version = v; _list = l; _next = now + Again;
+                    if (_said != null && _unsent.Count > 0 && _said == string.Join("\n", _unsent)) { _unsent.Clear(); Save(); }
                     Judge(cfg);
                 }
                 if (!_told) { _told = true; Mod.Log.Msg(l != null ? "Ban list: checked, " + (_ban == null ? "all fine" : "banned") : "Ban list: no answer, code " + _req.responseCode); }
@@ -99,7 +108,7 @@ namespace QuestShade
                 _used.Add(new BanList.Used { Key = k, Since = _fresh ? 0 : Now }); any = true;
                 while (_used.Count > 40) _used.RemoveAt(0);
             }
-            if (any || _fresh) Save();
+            if (any || _fresh || _unsent.Count > 0) Save();
             _fresh = false;
             return any || _ban != null;
         }
@@ -108,6 +117,7 @@ namespace QuestShade
         {
             if (_version == null) { if (_ban != null && BanList.Over(_ban, Now)) Set(null); return; } // no list yet: only a ban that ran out can change
             var mine = new List<string>(); foreach (var n in new[] { cfg.OverlayName, cfg.ShareAuthor }) { var k = BanList.Key(n); if (k != null) mine.Add(k); }
+            if (_me != null) mine.Add(BanList.PersonKey(_me));
             Set(BanList.Find(_list, _used, mine, Now));
         }
 
@@ -120,7 +130,7 @@ namespace QuestShade
             News = b != null ? Text : was.What == 2 ? "Your QuestShade ban is over. Restart BONELAB to get everything back" : "Your QuestShade ban is over";
         }
 
-        private static void Save() { try { if (_file != null) File.WriteAllText(_file, BanList.Write(_used, _ban)); } catch { } }
+        private static void Save() { try { if (_file != null) File.WriteAllText(_file, BanList.Write(_used, _ban, _unsent)); } catch { } }
         private static void Drop() { try { _req?.Dispose(); } catch { } _req = null; }
     }
 }

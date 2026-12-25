@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace QuestShade
 {
-    // The thinking part of the bans, without anything of the game in it (tested on the PC). The names compared here never leave the headset:
-    // the server hands out scrambled names, and this looks if one of the player's own names gives the same scramble.
+    // The thinking part of the bans, without anything of the game in it (tested on the PC). The server hands out a scrambled list; this looks if
+    // one of the player's own names, or their own number, gives the same scramble.
     internal static class BanList
     {
         internal sealed class Ban { public string Key, Why = ""; public int What; public long Made, Until; } // times in seconds since 1970, Until 0 = forever
@@ -28,9 +28,23 @@ namespace QuestShade
         internal static string Key(string name)
         {
             var p = Plain(name);
-            if (p.Length < 3 || Everybody.Contains(p)) return null;
+            return p.Length < 3 || Everybody.Contains(p) ? null : Mix("questshade-ban|" + p);
+        }
+        private static string Mix(string s)
+        {
             using var h = System.Security.Cryptography.SHA256.Create();
-            return Convert.ToHexString(h.ComputeHash(Encoding.UTF8.GetBytes("questshade-ban|" + p))).Substring(0, 32).ToLowerInvariant();
+            return Convert.ToHexString(h.ComputeHash(Encoding.UTF8.GetBytes(s))).Substring(0, 32).ToLowerInvariant();
+        }
+
+        // The player's own number on the server, from the one the game made up at its first start. It says nothing about the headset.
+        internal static string Person(string install) => string.IsNullOrEmpty(install) || install.Length < 16 ? null : Mix("person|" + install.ToLowerInvariant());
+        internal static string PersonKey(string person) => person == null ? null : Mix("questshade-ban|person|" + person);
+
+        // What goes along when the game gets the list, so the owner can find somebody by name: names in use now, and ones changed since the last time.
+        internal static string Hello(string person, string overlay, string maker, List<string> old)
+        {
+            var o = new Dictionary<string, string> { ["o"] = Key(overlay) != null ? overlay : "", ["m"] = Key(maker) != null ? maker : "", ["old"] = string.Join("\n", old) };
+            return person + "." + Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(o)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         }
 
         // Null when the answer isn't a whole, proper list: then nothing changes. A broken answer must never ban or unban anybody.
@@ -82,20 +96,22 @@ namespace QuestShade
             return (b.What == 2 ? "You're banned from QuestShade " : "You're banned from QuestShade's online stuff ") + until;
         }
 
-        // The small file next to the settings: scrambled names this headset has used, and the ban if there is one.
-        internal static string Write(List<Used> used, Ban b)
+        // The small file next to the settings: scrambled names this headset has used, changed names the server hasn't heard yet, and the ban if there is one.
+        internal static string Write(List<Used> used, Ban b, List<string> unsent = null)
         {
-            var s = new StringBuilder("Scrambled names used on this headset. They stay here.\n");
+            var s = new StringBuilder("Names used on this headset, for the ban list.\n");
+            if (unsent != null) foreach (var n in unsent) s.Append("s ").Append(One(n)).Append('\n');
             foreach (var u in used) s.Append("n ").Append(u.Key).Append(' ').Append(u.Since.ToString(CultureInfo.InvariantCulture)).Append('\n');
             if (b != null) s.Append("b ").Append(b.Key).Append(' ').Append(b.What).Append(' ').Append(b.Made.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(b.Until.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(One(b.Why)).Append('\n');
             return s.ToString();
         }
-        internal static Ban Load(string text, List<Used> used)
+        internal static Ban Load(string text, List<Used> used, List<string> unsent = null)
         {
             Ban b = null;
             foreach (var line in (text ?? "").Split('\n'))
             {
                 var p = line.TrimEnd('\r').Split(new[] { ' ' }, 6);
+                if (unsent != null && p[0] == "s" && line.Length > 2 && unsent.Count < 10) unsent.Add(line.TrimEnd('\r').Substring(2));
                 if (p.Length >= 3 && p[0] == "n" && p[1].Length == 32 && long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var since)) used.Add(new Used { Key = p[1], Since = since });
                 if (p.Length >= 5 && p[0] == "b" && p[1].Length == 32 && int.TryParse(p[2], out var what) && what >= 1 && what <= 2 && long.TryParse(p[3], out var made) && long.TryParse(p[4], out var until) && until >= 0)
                     b = new Ban { Key = p[1], What = what, Made = made, Until = until, Why = p.Length > 5 ? p[5] : "" };
