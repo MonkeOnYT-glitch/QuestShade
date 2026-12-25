@@ -6,7 +6,7 @@ const ROLES = [["W1", 0xf1c40f], ["W2", 0xe67e22], ["BANNED", 0xe74c3c]];
 const bit = n => 1n << BigInt(n), ADMIN = bit(3), MODERATE = bit(40);
 // Reactions, streaming, messages, speaking, commands, asking to speak, threads, activities, sounds, voice messages, polls, apps.
 const BLOCK = [6, 9, 11, 21, 31, 32, 35, 36, 38, 39, 42, 46, 49, 50].reduce((a, n) => a | bit(n), 0n);
-const TWICE_MS = 60_000, SETTLE_MS = 5 * 60_000;
+const SETTLE_MS = 5 * 60_000;
 
 async function call(env, method, path, body, why) {
   const r = await fetch(API + path, { method, body: body ? JSON.stringify(body) : undefined, headers: { Authorization: `Bot ${env.DISCORD_TOKEN}`, "Content-Type": "application/json",
@@ -100,10 +100,9 @@ export async function warnCommand(env, i) {
     return `${who} is now ${now > 1 ? "**" + ROLES[now - 2][0] + "**" : "free of warnings"}.`;
   }
 
-  const why = tidy(opt("reason")) || "no reason given", want = ROLES.findIndex(r => r[0] === opt("level")) + 1, last = past.at(-1);
-  if (last?.by && Date.now() - last.t < TWICE_MS && last.up) return `${who} was warned less than a minute ago by <@${last.by}>, so I didn't count it twice. Try again in a minute if this is something else.`;
+  const why = tidy(opt("reason")) || "no reason given", want = ROLES.findIndex(r => r[0] === opt("level")) + 1;
   if (want && want <= now) return `${who} is already **${ROLES[now - 1][0]}**.`;
-  const to = want || now + 1, note = [...past, { t: Date.now(), s: Math.min(to, 3), by: by.id, why, up: 1 }];
+  const to = want || now + 1, note = [...past, { t: Date.now(), s: Math.min(to, 3), by: by.id, why }];
   if (to < 4 && !await put(env, id, m.roles, ids, to, `${ROLES[to - 1][0]} by ${by.username}: ${why}`)) return "Discord said no. Try again in a minute.";
   await save(env, id, u.username, Math.min(to, 3), joined, note);
   const dm = await call(env, "POST", "/users/@me/channels", { recipient_id: id }), told = dm?.id && await call(env, "POST", `/channels/${dm.id}/messages`, { content: SAYS[to - 1](why), allowed_mentions: { parse: [] } });
