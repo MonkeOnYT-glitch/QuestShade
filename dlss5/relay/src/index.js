@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 // Headset <-> relay <-> PC. The PC calls out to here, so it never has to be open to the internet and nobody learns its address.
 // Secrets: PC_KEY (only the PC has it), SALT (turns an internet address into a number that can't be turned back).
-const MAX_PIECE = 4_200_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 200;
+const MAX_PIECE = 8_000_000, MAX_JSON = 2000, WAIT_MS = 25_000, WAIT_PIECE_MS = 75_000, MAX_WAITING = 200;
 // Pieces of video take turns over four lanes, each with its own connection to the PC: one connection alone only gets a third of the PC's internet.
 // All of them end in ONE relay object. Cloudflare counts how long objects are awake, together for the whole account: 13,000 GB-s a day, and one
 // that never sleeps takes 11,059. That was Shutter (he now sleeps while the PC listens for him), and with four relay objects on top everything
@@ -14,10 +14,15 @@ const LANES = 4;
 //  - the website's numbers come from memory for a few seconds, however often somebody asks
 //  - a piece of video is read here first. Somebody sending one a byte at a time only holds up themselves, not one of the MAX_BIG places
 // A headset takes "busy" on a new clip as "try again in a minute", and any 503 on the rest as a hiccup: again after 1.5, 3, 6 and 12 seconds.
-const EACH_WAITING = 20, STATUS_MS = 5000;
-// Pieces that may be in the relay's memory (128 MB) at the same time: one to the PC is there twice (2 x 4 MB), one from the PC once (8 MB). It keeps its
-// place until the headset has it, but no longer than SLOW_MS, so a slow one doesn't hold up everybody. The rest wait outside, nothing of them is read yet.
-const MAX_BIG = 9, SLOW_MS = 12_000;
+const EACH_WAITING = 20, STATUS_MS = 15_000;
+// The paid plan has 1 million requests to the relay object a month in it, and every question from a headset is one, however big. (What the PC sends counts as
+// a twentieth.) So: big pieces, and since 2.0.51 up to MANY finished pieces come back in one request, /jobs/<name>/<first>-<last>. They go through one by one.
+const MANY = 8, STUCK_MS = 120_000;
+// Count this up when the relay object changes. The PC never lets go of its connection, so an object that is in use can go on with the old code (2026-12-25).
+const OBJECT = "main2";
+// What may be in the relay's memory (128 MB) at the same time, in places of 8 MB: a piece from the PC takes one, one to the PC is there twice (here and on its
+// way out). It keeps its place until the headset has it, but no longer than SLOW_MS, so a slow one doesn't hold up everybody. The rest wait outside, unread.
+const MAX_BIG = 10, PLACE = 8_000_000, SLOW_MS = 12_000;
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 const sha = async s => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -31,6 +36,8 @@ export function route(method, path) {
   if (p.length === 2) return method === "POST" ? { op: "new", body: MAX_JSON } : null;
   if (!/^[0-9a-f]{32}$/.test(p[2])) return null;
   if (p.length === 3) return method === "GET" ? { op: "state", job: p[2] } : method === "DELETE" ? { op: "drop", job: p[2] } : null;
+  const some = p.length === 4 && method === "GET" && p[3].match(/^(\d{1,4})-(\d{1,4})$/);
+  if (some) return +some[2] > +some[1] && +some[2] - +some[1] < MANY ? { op: "get", job: p[2], n: +some[1], to: +some[2] } : null;
   if (p.length !== 4 || !/^\d{1,4}$/.test(p[3])) return null;
   if (method === "PUT") return { op: "put", job: p[2], n: +p[3], body: MAX_PIECE };
   return method === "GET" ? { op: "get", job: p[2], n: +p[3] } : null;
@@ -55,7 +62,7 @@ const site = s => new Response(s.text, { status: s.status, headers: { "Content-T
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    const relay = env.RELAY.get(env.RELAY.idFromName("main"));
+    const relay = env.RELAY.get(env.RELAY.idFromName(OBJECT));
     const pc = url.pathname.match(/^\/pc(?:\/([1-3]))?$/);
     if (pc) return await isPc(req, env) ? relay.fetch(req) : json({ error: "No" }, 401);
     if (url.pathname === "/pc/heard" && req.method === "POST") return heard(req, env);
@@ -69,7 +76,7 @@ export default {
     const often = r.op === "new" ? env.NEW : r.op === "put" || r.op === "get" ? env.PIECES : env.ASKS;
     // No limit for everybody together: with one, a few dozen bots would lock out all the real people. The PC sorts those out itself (server.py, "against bots").
     if (!(await often.limit({ key: who })).success) return json({ error: "busy" }, r.op === "new" ? 429 : 503);
-    const h = new Headers({ "X-Ask": JSON.stringify({ op: r.op, job: r.job, n: r.n, who }) });
+    const h = new Headers({ "X-Ask": JSON.stringify({ op: r.op, job: r.job, n: r.n, to: r.to, who, size: r.op === "put" ? size : undefined }) });
     const ask = async body => {
       try { return await relay.fetch(new Request("https://relay/ask", { method: "POST", headers: h, body })); }
       catch (e) {
@@ -105,23 +112,37 @@ async function heard(req, env) {
 }
 
 // One message = 4 bytes (length of the note), the note (JSON), then the piece of video if there is one.
-export function pack(note, bytes) {
-  const n = new TextEncoder().encode(JSON.stringify(note)), b = bytes ? new Uint8Array(bytes) : new Uint8Array(0);
-  const out = new Uint8Array(4 + n.length + b.length);
-  new DataView(out.buffer).setUint32(0, n.length, true); out.set(n, 4); out.set(b, 4 + n.length);
-  return out.buffer;
+export function pack(note, room = 0) {      // room = so many bytes stay empty at the end, for the piece
+  const n = new TextEncoder().encode(JSON.stringify(note)), out = new Uint8Array(4 + n.length + room);
+  new DataView(out.buffer).setUint32(0, n.length, true); out.set(n, 4);
+  return out;
 }
 export function unpack(buf) {
   const len = new DataView(buf).getUint32(0, true);
   return { note: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))), bytes: new Uint8Array(buf, 4 + len) };
 }
 
+const said = a => a ? json(a.note.say ?? {}, a.note.status || 200) : json({ error: "off" }, 503);
+
 export class Relay extends DurableObject {
-  waiting = new Map(); by = new Map(); next = 1; big = 0; line = []; leaving = new Set();
+  waiting = new Map(); by = new Map(); next = 1; big = 0; line = [];
 
   pc(k = 0) { return this.ctx.getWebSockets("pc" + k).find(s => s.readyState === 1); }
-  async room() { if (this.big < MAX_BIG) this.big++; else await new Promise(go => this.line.push(go)); }
-  left() { const go = this.line.shift(); if (go) go(); else this.big--; }
+  // Of the connections to the PC the one with the least on its way. That a lane isn't connected right now is fine, the main one always works.
+  lane(n) {
+    const busy = new Map(); for (const w of this.waiting.values()) busy.set(w.pc, (busy.get(w.pc) || 0) + 1);
+    let best = null; for (let k = 0; k < LANES; k++) { const s = this.pc((n + k) % LANES); if (s && (!best || (busy.get(s) || 0) < (busy.get(best) || 0))) best = s; }
+    return best;
+  }
+  // Waits for its turn. What comes back gives the place free again, once.
+  async room(places) {
+    if (!this.line.length && this.big + places <= MAX_BIG) this.big += places; else await new Promise(go => this.line.push({ places, go }));
+    let there = false;
+    return () => {
+      if (there) return; there = true; this.big -= places;
+      while (this.line.length && this.big + this.line[0].places <= MAX_BIG) { const x = this.line.shift(); this.big += x.places; x.go(); }
+    };
+  }
 
   async fetch(req) {
     if (new URL(req.url).pathname.startsWith("/pc")) return this.connect(req);
@@ -134,38 +155,55 @@ export class Relay extends DurableObject {
   }
 
   async take(req, ask) {
-    if (ask.op !== "put" && ask.op !== "get") return this.pass(req, ask);
-    await this.room();
-    let there = false; const left = () => { if (!there) { there = true; this.left(); } };
-    try { return await this.pass(req, ask, left); } finally { if (!this.leaving.delete(left)) left(); }
+    if (ask.op === "get") return this.give(ask);
+    if (ask.op !== "put") {
+      if (ask.op === "new") {
+        const body = await req.arrayBuffer(); if (body.byteLength > MAX_JSON) return json({ error: "Too big" }, 413);
+        try { ask.want = JSON.parse(new TextDecoder().decode(body)); } catch { return json({ error: "Bad request" }, 400); }
+      }
+      return said(await this.call(ask, null, WAIT_MS));
+    }
+    const { size } = ask; delete ask.size;
+    if (!(size > 0 && size <= MAX_PIECE)) return json({ error: "Too big" }, 413);
+    const left = await this.room(Math.max(1, Math.ceil(2 * size / PLACE)));
+    try { return said(await this.call(ask, req.body, WAIT_PIECE_MS, size)); } finally { left(); }
   }
 
-  async pass(req, ask, left) {
-    let body = null;
-    if (req.body) {
-      body = await req.arrayBuffer();
-      if (body.byteLength > (ask.op === "put" ? MAX_PIECE : MAX_JSON)) return json({ error: "Too big" }, 413);
-      if (ask.op === "new") { try { ask.want = JSON.parse(new TextDecoder().decode(body)); } catch { return json({ error: "Bad request" }, 400); } body = null; }
-    }
-    // That lane isn't connected right now: the main one always works.
-    const pc = this.pc((ask.n || 0) % LANES) || this.pc();
-    if (!pc) return json({ error: "off" }, 503);
-    const id = this.next++;
+  // Asks the PC. null = no answer.
+  async call(ask, body, wait, size = 0) {
+    const id = this.next++, m = pack({ ...ask, id }, size);
+    if (body) { let at = m.length - size; for await (const c of body) { if (at + c.length > m.length) return null; m.set(c, at); at += c.length; } if (at !== m.length) return null; }
+    const pc = ask.op === "put" || ask.op === "get" ? this.lane(ask.n) : this.pc();
+    if (!pc) return null;
     const answer = new Promise(done => {
-      const t = setTimeout(() => { this.waiting.delete(id); done(null); }, ask.op === "put" || ask.op === "get" ? WAIT_PIECE_MS : WAIT_MS);
+      const t = setTimeout(() => { this.waiting.delete(id); done(null); }, wait);
       const end = a => { clearTimeout(t); this.waiting.delete(id); done(a); }; end.pc = pc; this.waiting.set(id, end);
     });
-    try { pc.send(pack({ ...ask, id }, body)); } catch { this.waiting.get(id)?.(null); }
-    body = null;
-    const a = await answer;
-    if (!a) return json({ error: "off" }, 503);
-    if (a.bytes.byteLength) {
-      const { readable, writable } = new FixedLengthStream(a.bytes.byteLength), w = writable.getWriter(), t = setTimeout(left, SLOW_MS);
-      const end = () => { clearTimeout(t); left(); };
-      this.leaving.add(left); w.write(a.bytes).then(() => w.close()).then(end, end);
-      return new Response(readable, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
-    }
-    return json(a.note.say ?? {}, a.note.status || 200);
+    try { pc.send(m); } catch { this.waiting.get(id)?.(null); }
+    return answer;
+  }
+
+  // Finished pieces for a headset, one after the other. If one doesn't come the connection breaks off there, and the headset asks again from that one on.
+  async give(ask) {
+    const last = ask.to ?? ask.n; delete ask.to;
+    let left = await this.room(1), a = null;
+    try { a = await this.call(ask, null, WAIT_PIECE_MS); } finally { if (!a?.bytes.byteLength) left(); }
+    if (!a?.bytes.byteLength) return said(a);
+    const { readable, writable } = last === ask.n ? new FixedLengthStream(a.bytes.byteLength) : new IdentityTransformStream(), w = writable.getWriter();
+    this.ctx.waitUntil((async () => {
+      try {
+        for (let n = ask.n; ; ) {
+          const t = setTimeout(left, SLOW_MS); let stuck;
+          try { await Promise.race([w.write(a.bytes), new Promise((_, no) => { stuck = setTimeout(() => no(new Error("stuck")), STUCK_MS); })]); } finally { clearTimeout(t); clearTimeout(stuck); left(); a = null; }
+          if (n++ >= last) break;
+          left = await this.room(1);
+          try { a = await this.call({ ...ask, n, more: 1 }, null, WAIT_PIECE_MS); } finally { if (!a?.bytes.byteLength) left(); }
+          if (!a?.bytes.byteLength) throw new Error("no more");
+        }
+        await w.close();
+      } catch (e) { w.abort(e).catch(() => {}); }
+    })());
+    return new Response(readable, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
   }
 
   async connect(req) {

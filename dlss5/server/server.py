@@ -26,8 +26,10 @@ MOST, EACH = 6, 5                      # videos at the same time while a game ru
 OTHERS = 3000                          # other programs use more graphics memory (MB) than this = treated like a game
 LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
 NEED, SPARE = dict(video=1650, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
-BACK = 2 * limits.PIECE                # finished videos go back in pieces twice as big: half the requests. Every version of the mod takes up to 8 MB
-HOLD = 15                              # seconds a "how far is it?" waits for news before it gets the same answer again. Headsets ask every 1.5 s and every question costs one of the day's requests: two thirds of them were these (2026-12-24). The relay gives up after 25
+BACK = limits.BIG_PIECE                 # finished videos go back in big pieces: half the requests. Every version of the mod takes up to 8 MB
+MANY = 8                               # and since 2.0.51 it fetches up to this many of them in one request. The relay only passes on what the headset asks for, 1 here = one by one again
+QUICK = 1_500_000                      # bytes a second. Who sent a clip at least this fast sends the next one in big pieces too. A slow one could run into the mod's 2 minutes for a piece
+HOLD = 20                              # seconds a "how far is it?" waits for news before it gets the same answer again. Headsets ask every 1.5 s and every question costs one of the day's requests: two thirds of them were these (2026-12-24). The relay gives up after 25
 SILENT = 150                           # seconds without any progress = it hangs
 CHATTY = ASKS_PER_DAY // 10             # questions a day from one internet address, pieces of video not counted. Nobody making videos gets near it (one takes 10 to 200), a bot does
 FAKES, AGAIN, EMPTY = 8, 8, 60         # broken or empty clips an hour before one address has to wait an hour. How often the same piece may go in or out. How many announced clips may have sent nothing yet
@@ -161,12 +163,12 @@ class Render:
 class Job:
     told = None                         # what the headset knows already, see news()
 
-    def __init__(self, who, want):
+    def __init__(self, who, want, piece=limits.PIECE):
         self.photo = want.get("kind") == "photo"; end = "png" if self.photo else "mp4"
         a = secrets.token_hex(10); self.id = a + sign(a); self.who = who; self.size = want["size"]; self.settings = limits.settings(want.get("settings"))
         self.dir = JOBS / self.id; self.dir.mkdir(parents=True); self.src, self.dst = self.dir / f"in.{end}", self.dir / f"out.{end}"
         self.src.touch(); self.have = set(); self.state = "sending"; self.error = None; self.r = None; self.heard = self.moved = self.born = time.time(); self.began = 0; self.seen = Tally()
-        self.pieces = -(-self.size // limits.PIECE)
+        self.piece = piece; self.pieces = -(-self.size // piece)
 
     @classmethod
     def back(cls, folder):
@@ -176,7 +178,7 @@ class Job:
         dst = next((f for f in (folder / "out.mp4", folder / "out.png") if f.exists()), None)
         if dst is None: return None
         j = cls.__new__(cls); j.photo = dst.suffix == ".png"; j.id = folder.name; j.who = who or folder.name; j.size = dst.stat().st_size; j.settings = {}
-        j.dir, j.src, j.dst = folder, folder / ("in" + dst.suffix), dst; j.have = set(); j.pieces = 0; j.state = "done"; j.error = None; j.r = None; j.heard = j.moved = j.born = time.time(); j.began = 0; j.seen = Tally()
+        j.dir, j.src, j.dst = folder, folder / ("in" + dst.suffix), dst; j.have = set(); j.pieces = 0; j.piece = limits.PIECE; j.state = "done"; j.error = None; j.r = None; j.heard = j.moved = j.born = time.time(); j.began = 0; j.seen = Tally()
         return j
 
     got = property(lambda j: len(j.have))
@@ -187,7 +189,7 @@ class Job:
 
 class Server:
     def __init__(self):
-        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kinds = Tally(); self.kept = 0; self.late = None; self.wake = asyncio.Event(); self.fakes = {}; self.by = Tally()
+        self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kinds = Tally(); self.kept = 0; self.late = None; self.wake = asyncio.Event(); self.fakes = {}; self.by = Tally(); self.quick = set()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
         self.linked = False; self.ws = None; self.lanes = {}; self.turn = asyncio.Lock(); self.loop = asyncio.get_running_loop()
 
@@ -266,7 +268,7 @@ class Server:
 
     def open(self): return [j for j in list(self.jobs.values()) if j.state in ("sending", "waiting", "working") and not j.empty]
 
-    def coming(self): return sum(j.size - j.got * limits.PIECE + (0 if j.photo else j.settings["room"]) for j in self.open())
+    def coming(self): return sum(j.size - j.got * j.piece + (0 if j.photo else j.settings["room"]) for j in self.open())
 
     def too_often(self, j, what, n):
         """The same piece again and again. A bad connection needs it two or three times."""
@@ -283,9 +285,11 @@ class Server:
         return a
 
     def reply(self, q, data):
-        self.today(); self.asks += 1
+        self.today(); op = "more" if q.get("more") else q.get("op"); self.kinds[op] += 1
+        if op == "more": op = "get"                                          # came along with the one before it, that is no request of its own
+        else: self.asks += 1
         if self.asks - self.kept >= 100: self.keep()
-        op = q.get("op"); left = self.full(q.get("who")); self.kinds[op] += 1
+        left = self.full(q.get("who"))
         if op == "status": return 200, dict(on=self.on, waiting=len(self.line), working=len(self.working()), people=self.people(), videos=self.count.n["videos"], photos=self.count.n["photos"], seconds=limits.MAX_SECONDS, bytes=limits.MAX_BYTES, **(dict(full=left) if left else {})), b""
         if op not in ("put", "get"): self.by[q.get("who")] += 1
         if op == "new": return self.new(q)
@@ -313,28 +317,30 @@ class Server:
             if j.empty: self.fake(who, "announced, never sent")
         # A few places stay free for who has nothing here yet, so nobody can fill the whole line on their own.
         places = QUEUE if any(j.state in ("sending", "waiting", "working") for j in own) else QUEUE + QUEUE // 2
+        piece = limits.BIG_PIECE if who in self.quick else limits.PIECE
         while len(self.open()) >= places:
             if not self.squeeze(): return 429, dict(error="Too many people are waiting, try again in a few minutes"), b""
-        if left := self.full(who, -(-want["size"] // limits.PIECE)): return 429, dict(error=f"Cloudflare usage hit. It will reset in {left // 3600} h {left % 3600 // 60} min", full=left), b""
+        if left := self.full(who, -(-want["size"] // piece)): return 429, dict(error=f"Cloudflare usage hit. It will reset in {left // 3600} h {left % 3600 // 60} min", full=left), b""
         while shutil.disk_usage(JOBS).free - self.coming() < MIN_FREE:
             if not self.squeeze(): return 503, dict(error="The server is out of space"), b""
         nothing = [j for j in list(self.jobs.values()) if j.empty]
         if len(nothing) >= EMPTY:                                          # the oldest one from whoever has the most of them
             many = Tally(j.who for j in nothing); j = min(nothing, key=lambda j: (-many[j.who], j.born)); self.fake(j.who, "announced, never sent"); self.drop(j)
-        j = Job(who, want); self.jobs[j.id] = j
+        j = Job(who, want, piece); self.jobs[j.id] = j
         if self.asks > ASKS_PER_DAY: self.late[who] -= 1; show(f"one more after the stop, {self.asks - ASKS_PER_DAY} of {MORE_ASKS} extra requests used")
-        return 200, dict(id=j.id, piece=limits.PIECE, wide=LANES), b""
+        return 200, dict(id=j.id, piece=j.piece, wide=LANES, many=MANY), b""
 
     def put(self, j, n, data):
         if n in j.have: return (404, dict(error="gone"), b"") if self.too_often(j, "in", n) else (200, dict(ok=True), b"")      # sent twice because an answer got lost
-        if j.state != "sending" or not 0 <= n < j.pieces or len(data) != min(limits.PIECE, j.size - n * limits.PIECE): return 409, dict(error="Bad request"), b""
+        if j.state != "sending" or not 0 <= n < j.pieces or len(data) != min(j.piece, j.size - n * j.piece): return 409, dict(error="Bad request"), b""
         if n == 0 and not begins_right(j.photo, data):
             self.fake(j.who, "not a video or photo"); self.drop(j); return 415, dict(error=f"That isn't a QuestShade {j.kind}"), b""
         if shutil.disk_usage(JOBS).free < MIN_FREE // 2: return 503, dict(error="The server is out of space"), b""
-        with open(j.src, "r+b") as f: f.seek(n * limits.PIECE); f.write(data)      # they come in any order
+        with open(j.src, "r+b") as f: f.seek(n * j.piece); f.write(data)      # they come in any order
         j.have.add(n); j.moved = time.time()
         if j.got == j.pieces:
             j.state = "waiting"; j.since = time.time()
+            if j.size > 4 * limits.PIECE: (self.quick.add if j.size / max(0.1, j.since - j.born) >= QUICK else self.quick.discard)(j.who)
             self.line.append(j)
             self.loop.call_soon_threadsafe(self.wake.set)
         return 200, dict(ok=True), b""
@@ -352,7 +358,7 @@ class Server:
     def news(self, j):
         """Is there anything the headset doesn't know yet? A few more finished pieces count too, it fetches several at the same time."""
         if j.told is None or j.state != j.told[0] or j.state not in ("waiting", "working") or self.jobs.get(j.id) is not j: return True
-        return self.ahead(j) != j.told[1] if j.state == "waiting" else self.ready(j) >= j.told[2] + LANES
+        return self.ahead(j) != j.told[1] if j.state == "waiting" else self.ready(j) >= j.told[2] + 3 * LANES
 
     def ready(self, j):
         """While it's still being made: pieces 1 to this one are finished. Piece 0 comes last, the length of the video gets written into it at the end."""
@@ -366,6 +372,7 @@ class Server:
 
     def drop(self, j):
         self.jobs.pop(j.id, None)
+        if j.state == "sending": self.quick.discard(j.who)                  # didn't get through: smaller pieces next time
         if j in self.line: self.line.remove(j)
         if j.r and j.state == "working": j.r.kill()                        # its folder goes when the process has let go of it
         else: shutil.rmtree(j.dir, ignore_errors=True)
@@ -451,7 +458,7 @@ class Server:
             self.switched.clear()
             if not self.on: await self.switched.wait(); wait = 2; continue
             try:
-                async with websockets.connect(URL, additional_headers={"Authorization": "Bearer " + key}, max_size=8_000_000, ping_interval=20, ping_timeout=30, compression=None) as ws:
+                async with websockets.connect(URL, additional_headers={"Authorization": "Bearer " + key}, max_size=8_400_000, ping_interval=20, ping_timeout=30, compression=None) as ws:
                     show(f"connected, the DLSS 5 server is on, up to {self.places} videos at once"); wait = 2; was = "on"; self.ws = ws; self.linked = True; sends = set()
                     await self.listen(ws, sends)
                 why = "connection closed"
@@ -494,7 +501,7 @@ class Server:
         while True:
             if not (self.on and self.linked): await asyncio.sleep(1); continue
             try:
-                async with websockets.connect(f"{URL}/{k}", additional_headers={"Authorization": "Bearer " + key}, max_size=8_000_000, ping_interval=20, ping_timeout=30, compression=None) as ws:
+                async with websockets.connect(f"{URL}/{k}", additional_headers={"Authorization": "Bearer " + key}, max_size=8_400_000, ping_interval=20, ping_timeout=30, compression=None) as ws:
                     self.lanes[k] = ws; wait = 2; await self.listen(ws, set())
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException): pass
             finally: self.lanes.pop(k, None)

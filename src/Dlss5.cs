@@ -392,7 +392,7 @@ namespace QuestShade
             {
                 var (code, text) = Ask(HttpMethod.Post, "/jobs", Encoding.UTF8.GetBytes("{\"size\":" + size + ",\"kind\":\"" + (photo ? "photo" : "video") + "\",\"settings\":" + set + "}"), -1);
                 if (code != 200) throw Refused(code, text);
-                job = Field(text, "id"); int piece = (int)Number(text, "piece"), wide = Math.Max(1, Math.Min(Lanes, (int)Number(text, "wide"))); var clock = System.Diagnostics.Stopwatch.StartNew();
+                job = Field(text, "id"); int piece = (int)Number(text, "piece"), wide = Math.Max(1, Math.Min(Lanes, (int)Number(text, "wide"))), many = Math.Max(1, Math.Min(8, (int)Number(text, "many"))); var clock = System.Diagnostics.Stopwatch.StartNew();
                 if (job == null || !Regex.IsMatch(job, "^[0-9a-f]{32}$") || piece < 1 || piece > 8000000) throw new Stop("The server gave a strange answer");
 
                 long sent = 0;
@@ -425,7 +425,7 @@ namespace QuestShade
                     if (ready >= next && size1 > 0 && size1 <= 8000000 && ready * size1 < 4000000000 && Free(part) > 600000000 + (ready - next + 1) * size1)
                     {
                         double t = clock.Elapsed.TotalSeconds; piece = size1;
-                        code = Pieces(job, wide, next, ready + 1, size1, (n, buf) => Fetch("/jobs/" + job + "/" + n, part, buf, n * size1, size1));
+                        code = Back(job, wide, many, next, ready + 1, size1, long.MaxValue, part, null);
                         if (code == 404) return false;
                         if (code != 200) throw new Stop("It didn't come back whole");
                         next = ready + 1; down += clock.Elapsed.TotalSeconds - t; continue;
@@ -440,14 +440,9 @@ namespace QuestShade
                 long here = (next - 1) * back, early = here, free = Free(part);
                 if (free != long.MaxValue && free + here < total * 2 + 300000000) throw new Stop("Not enough space left on your headset");
                 double began = clock.Elapsed.TotalSeconds;
-                int Get(long n, byte[] buf)
-                {
-                    int want = (int)Math.Min(back, total - n * back), c = Fetch("/jobs/" + job + "/" + n, part, buf, n * back, want);
-                    if (c == 200) { long at = Interlocked.Add(ref here, want) * 100 / total; Say($"Getting it back {at}%", $"getting {at}%"); }
-                    return c;
-                }
-                code = Pieces(job, wide, next, (total + back - 1) / back, back, Get);
-                if (code == 200) code = Pieces(job, 1, 0, 1, back, Get);
+                void Got(int more) { long at = Interlocked.Add(ref here, more) * 100 / total; Say($"Getting it back {at}%", $"getting {at}%"); }
+                code = Back(job, wide, many, next, (total + back - 1) / back, back, total, part, Got);
+                if (code == 200) code = Back(job, 1, 1, 0, 1, back, total, part, Got);
                 if (code == 404) return false;
                 if (code != 200 || new FileInfo(part).Length != total) throw new Stop("It didn't come back whole");
                 double all = clock.Elapsed.TotalSeconds; down += all - began;
@@ -494,6 +489,13 @@ namespace QuestShade
             return bad == 0 ? 200 : bad;
         }
 
+        // Finished pieces from..to-1 come back. Every lane gets its share of them in one request: the server only has so many requests a month.
+        private static int Back(string job, int wide, int many, long from, long to, int size, long total, string part, Action<int> got)
+        {
+            long c = to - from; int g = (int)Math.Max(1, Math.Min(many, (c + wide - 1) / wide));
+            return c <= 0 ? 200 : Pieces(job, wide, 0, (c + g - 1) / g, 1000000, (k, buf) => Fetch(job, from + k * g, Math.Min(to, from + (k + 1) * g), size, total, part, buf, got));
+        }
+
         // Never while you record: that is when every bit of the headset counts.
         private static void Wait(string job)
         {
@@ -538,23 +540,44 @@ namespace QuestShade
             return (code, text);
         });
 
-        private static int Fetch(string path, string file, byte[] buf, long at, int want) => Try(() =>
+        // Pieces n..to-1 go straight into the file, each at its own place. If it breaks off it goes on with the piece it stopped in: the file only counts once all of them are there.
+        private static int Fetch(string job, long n, long to, int size, long total, string file, byte[] buf, Action<int> got)
         {
-            using var r = new HttpRequestMessage(HttpMethod.Get, Server + path);
-            using var a = Http.SendAsync(r, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
-            int code = (int)a.StatusCode;
-            if (code == 404) return code;
-            if (code == 429 && IsUsed(code, a.Content.ReadAsStringAsync().GetAwaiter().GetResult())) throw new Used();
-            if (code != 200) throw new Exception("server answered " + code);
-            int got = 0;
-            using (var s = a.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
-            using (var late = new CancellationTokenSource(120000))
-                while (got < want) { int k = s.ReadAsync(buf, got, want - got, late.Token).GetAwaiter().GetResult(); if (k <= 0) break; got += k; }
-            if (got != want) throw new Exception("a piece came back short");
-            // Whole or not at all, each at its own place. Several of these write into the file at the same time.
-            using (var o = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 1)) { o.Position = at; o.Write(buf, 0, want); }
-            return 200;
-        });
+            for (int i = 0; ;)
+            {
+                Wait(job); long began = n;
+                try
+                {
+                    using var r = new HttpRequestMessage(HttpMethod.Get, Server + "/jobs/" + job + "/" + n + (to - n > 1 ? "-" + (to - 1) : ""));
+                    using var a = Http.SendAsync(r, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
+                    int code = (int)a.StatusCode;
+                    if (code == 404) return code;
+                    if (code == 429 && IsUsed(code, a.Content.ReadAsStringAsync().GetAwaiter().GetResult())) throw new Used();
+                    if (code != 200) throw new Exception("server answered " + code);
+                    using var s = a.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
+                    using var o = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 1);
+                    using var late = new CancellationTokenSource();
+                    while (n < to && !Stopped && (n == began || !_recording))     // a recording starts: the rest comes after it
+                    {
+                        late.CancelAfter(120000); o.Position = n * size;
+                        int want = (int)Math.Min(size, total - n * size);
+                        for (int left = want; left > 0;)
+                        {
+                            int full = Math.Min(left, buf.Length), k = 0;
+                            while (k < full) { int x = s.ReadAsync(buf, k, full - k, late.Token).GetAwaiter().GetResult(); if (x <= 0) throw new Exception("a piece came back short"); k += x; }
+                            o.Write(buf, 0, full); left -= full;
+                        }
+                        n++; got?.Invoke(want);
+                    }
+                    if (n >= to) return 200;
+                }
+                catch (Exception e) when (!(e is Stop) && (n > began || i < 4))
+                {
+                    if (n > began) i = 0;
+                    Mod.Log.Msg($"DLSS 5: connection hiccup, trying again ({e.Message})"); Thread.Sleep(1500 << i++);
+                }
+            }
+        }
 
         // The server's answers are one small flat JSON object.
         private static string Field(string s, string k) { var m = Regex.Match(s ?? "", "\"" + k + "\":\"((?:[^\"\\\\]|\\\\.)*)\""); return m.Success ? Regex.Unescape(m.Groups[1].Value) : null; }
