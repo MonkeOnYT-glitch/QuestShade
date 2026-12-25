@@ -11,7 +11,7 @@
 // names on the GoPro overlay and shared presets, now and before, and since 2.0.50 the Meta username. Nothing is kept with CountMe = false, and
 // everything about somebody goes FORGET_MS after they last played. The number is a scramble of the one the game made up at its first start.
 const SITE = "https://monkeonyt-glitch.github.io";
-const ROUNDS = 100_000, SIGNED_IN_MS = 2 * 3600_000, WINDOW_MS = 15 * 60_000, TRIES = 5, TRIES_ALL = 60, CACHE_MS = 15_000;
+const ROUNDS = 100_000, SIGNED_IN_MS = 2 * 3600_000, DEVICE_MS = 180 * 86400_000, WINDOW_MS = 15 * 60_000, TRIES = 5, TRIES_ALL = 60, CACHE_MS = 15_000;
 const MAX_HOURS = 10 * 365 * 24, MAX_BANS = 1000;
 const FORGET_MS = 180 * 86400_000, SEEN_MS = 25 * 60_000, MAX_NAMES = 20, NEW_FROM_ONE = 8, NEW_FROM_ALL = 3000;
 // Names nobody can be banned by: what everybody starts with, and the owner's own.
@@ -125,11 +125,14 @@ export async function boss(req, env, action, who, notify) {
 
   if (action === "in" || action === "new") {
     // The try is written down before anything is checked, so a thousand tries at the same moment are still a thousand tries.
-    const now = Date.now();
+    // A device that has signed in before is counted by itself: strangers who use up all the tries can't lock the owner out. It still needs the password.
+    const now = Date.now(), dev = /^[0-9a-f]{64}$/.test(body.device) ? "dev:" + await lock(env, "dev|" + body.device) : null;
+    const known = dev && await env.DB.prepare("SELECT v FROM boss WHERE k = ?1 AND until > ?2").bind(dev, now).first();
+    if (known) who = dev;
     await env.DB.prepare("INSERT INTO tries (who, created) VALUES (?1, ?2)").bind(who, now).run();
     const t = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(who = ?1), 0) AS mine FROM tries WHERE created > ?2").bind(who, now - WINDOW_MS).first();
-    if (t.mine > TRIES || t.n > TRIES_ALL) {
-      if (t.mine === TRIES + 1) await notify("🔒 Ban menu: too many wrong passwords from one place, blocked for 15 minutes");
+    if (t.mine > TRIES || (!known && t.n > TRIES_ALL)) {
+      if (t.mine === TRIES + 1 && (await env.DB.prepare("INSERT INTO boss (k, v, until) VALUES ('told', '', ?1) ON CONFLICT (k) DO UPDATE SET until = ?1 WHERE until < ?2").bind(now + 3600_000, now).run()).meta.changes) await notify("🔒 Ban menu: too many wrong passwords from one place, blocked for 15 minutes");
       return no(429, "Too many tries. Wait 15 minutes");
     }
     const pass = typeof body.password === "string" ? body.password.normalize("NFC") : "";
@@ -142,7 +145,7 @@ export async function boss(req, env, action, who, notify) {
       const used = await env.DB.prepare("DELETE FROM boss WHERE k = 'code' AND v = ?1").bind(row.v).run();
       if (!used.meta.changes) return no(403, "That link isn't right, or it was already used");
       const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-      await env.DB.batch([env.DB.prepare("DELETE FROM boss WHERE k LIKE 'in:%'"),   // a new password throws everybody out
+      await env.DB.batch([env.DB.prepare("DELETE FROM boss WHERE k LIKE 'in:%' OR k LIKE 'dev:%'"),   // a new password throws everybody out
         env.DB.prepare("INSERT INTO boss (k, v, until) VALUES ('pass', ?1, 0) ON CONFLICT (k) DO UPDATE SET v = ?1").bind(salt + ":" + await slow(env, pass, salt))]);
       await notify("🔑 Ban menu: a new password was set");
     } else {
@@ -151,9 +154,10 @@ export async function boss(req, env, action, who, notify) {
       if (!row || !same(want, got)) return no(403, "Wrong password");
       await notify("🔑 Ban menu: signed in");
     }
-    const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const token = hex(crypto.getRandomValues(new Uint8Array(32))), device = known && action === "in" ? undefined : hex(crypto.getRandomValues(new Uint8Array(32)));
+    if (device) await env.DB.prepare("INSERT INTO boss (k, v, until) VALUES (?1, '', ?2)").bind("dev:" + await lock(env, "dev|" + device), now + DEVICE_MS).run();
     await env.DB.batch([env.DB.prepare("DELETE FROM tries WHERE who = ?1").bind(who), env.DB.prepare("INSERT INTO boss (k, v, until) VALUES (?1, ?2, ?3)").bind("in:" + await lock(env, "in|" + token), who, now + SIGNED_IN_MS)]);
-    return say({ token, until: now + SIGNED_IN_MS });
+    return say({ token, until: now + SIGNED_IN_MS, device });
   }
 
   // Everything below needs a sign-in.
