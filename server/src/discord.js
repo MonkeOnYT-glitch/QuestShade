@@ -1,4 +1,5 @@
 
+import { isBanned, warnCommand, warnTick } from "./warns.js";
 const API = "https://discord.com/api/v10";
 const GUILD = "1569078623376515165";
 const BOT_ID = "1569084025652650146";
@@ -19,6 +20,7 @@ export async function discordTick(env) {
   if (!env.DISCORD_TOKEN) return;
   try { await raidGuard(env); } catch (e) { console.log("raid guard: " + e); }
   try { await liftOldTimeouts(env); } catch (e) { console.log("lift timeouts: " + e); }
+  try { await warnTick(env); } catch (e) { console.log("warnings: " + e); }
   try { await testPings(env); } catch (e) { console.log("test pings: " + e); }
   try { await announcePings(env); } catch (e) { console.log("announcement pings: " + e); }
   try { await testerRole(env); } catch (e) { console.log("tester role: " + e); }
@@ -348,12 +350,18 @@ export async function interaction(req, env, ctx) {
   if (!ok) return new Response("bad signature", { status: 401 });
   const i = JSON.parse(body);
   if (i.type === 1) return new Response(JSON.stringify({ type: 1 }), { headers: { "Content-Type": "application/json" } });
+  if (i.type === 2 && ["warn", "unwarn"].includes(i.data?.name)) {   // "thinking..." first: Discord only waits 3 seconds
+    ctx.waitUntil(warnCommand(env, i).catch(e => { console.log("warn: " + e); return "Something went wrong. Try again in a minute."; })
+      .then(content => fetch(`${API}/webhooks/${i.application_id}/${i.token}/messages/@original`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }) })));
+    return new Response(JSON.stringify({ type: 5, data: { flags: 64 } }), { headers: { "Content-Type": "application/json" } });
+  }
   if (i.type !== 3) return reply("Not supported.");
   const user = i.member?.user || i.user;
   const s = state(env);
   const open = JSON.parse((await s.get("tickets_open")) || "{}"); // userId -> channelId
 
   if (i.data.custom_id === "ticket_open") {
+    if (await isBanned(env, i.member)) return reply("You're BANNED here: you can read, but not write.");
     if (open[user.id] && await call(env, "GET", `/channels/${open[user.id]}`)) return reply(`You already have a ticket open: <#${open[user.id]}>`);
     const name = ("ticket-" + (user.username || user.id)).toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 90);
     const ch = await call(env, "POST", `/guilds/${GUILD}/channels`, { name, type: 0, parent_id: SUPPORT_CAT, topic: `Private ticket for ${user.username}`,
