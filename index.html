@@ -416,12 +416,18 @@
 </header>
 <script src="xmas.js"></script>
 <script>
-  // The owner's ban menu: Ctrl+F1, or #admin on a phone. Only loaded when asked for; the password is checked on the server.
+  // The owner's ban menu: Ctrl+F1, or typing admin, or five taps on the big logo, or #admin. Only loaded when asked for; the password is checked on the server.
   (function () {
     let on = null;
     const open = code => { on = on || new Promise((ok, no) => { const s = document.createElement("script"); s.src = "boss.js"; s.onload = ok; s.onerror = () => { on = null; no(); }; document.body.append(s); }); on.then(() => window.openBoss && openBoss(code), () => { }); };
     const look = () => { const m = /^#admin(?:=([0-9a-f]{48}))?$/.exec(location.hash); if (m) { history.replaceState(null, "", location.pathname); open(m[1]); } };   // the code leaves the address bar at once
-    addEventListener("keydown", e => { if (e.key === "F1" && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); open(); } });
+    let typed = "", taps = [];
+    addEventListener("keydown", e => {
+      if ((e.key === "F1" || e.code === "F1") && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) open(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || !e.key || e.key.length !== 1 || e.target.closest?.("input, textarea, select, dialog[open]")) return;
+      typed = (typed + e.key.toLowerCase()).slice(-5); if (typed === "admin") { typed = ""; e.preventDefault(); open(); }
+    }, true);
+    addEventListener("click", e => { const l = document.querySelector("img.logo")?.getBoundingClientRect(); if (!l || e.clientX < l.left || e.clientX > l.right || e.clientY < l.top || e.clientY > l.bottom) return; const n = Date.now(); taps = [...taps.filter(t => n - t < 3000), n]; if (taps.length >= 5) { taps = []; open(); } });
     addEventListener("hashchange", look); look();
   })();
 </script>

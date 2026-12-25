@@ -1,4 +1,4 @@
-// The owner's ban menu (Ctrl+F1, or #admin on a phone). This is only the form: the password is checked on the server and every action there needs
+// The owner's ban menu (Ctrl+F1, typing admin, five taps on the big logo, or #admin). This is only the form: the password is checked on the server and every action there needs
 // the sign-in it hands out, so there is nothing in here to get around. The sign-in lives in this page's memory only, never saved.
 (() => {
   if (window.top !== window.self) return;   // never inside somebody else's page
