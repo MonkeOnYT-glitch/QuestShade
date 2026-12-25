@@ -61,6 +61,7 @@ namespace QuestShade
 
         private static void Send(string method, string path, string json, Action<string, string> done)
         {
+            if (Bans.Online && path.StartsWith("/api/presets", StringComparison.Ordinal)) { done(null, Bans.Short); return; }
             var server = _cfg?.ShareServer ?? DefaultServer;
             string url = server + path;
             if (json != null)

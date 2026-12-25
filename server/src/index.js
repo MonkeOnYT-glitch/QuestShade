@@ -1,5 +1,6 @@
 import { discordTick, interaction } from "./discord.js";
 import { Site, site } from "./site.js";
+import { active, bans, boss, expire, same, sharingBan } from "./bans.js";
 export { Site };
 
 const ALLOWED = {
@@ -45,6 +46,7 @@ export default {
     ctx.waitUntil(env.DB.prepare("DELETE FROM setups WHERE created < ?1").bind(Date.now() - SETUP_MS).run().catch(e => console.log("setup cleanup failed", e)));
     ctx.waitUntil(env.DB.prepare("DELETE FROM here WHERE until < ?1").bind(Date.now()).run().catch(e => console.log("here cleanup failed", e)));
     ctx.waitUntil(env.DB.prepare("DELETE FROM sharing WHERE created < ?1").bind(Date.now() - 3600_000).run().catch(e => console.log("sharing cleanup failed", e)));
+    ctx.waitUntil(expire(env).catch(e => console.log("bans cleanup failed", e)));
     ctx.waitUntil(hideSlop(env).catch(e => console.log("slop cleanup failed", e)));
   },
 
@@ -57,6 +59,8 @@ export default {
       if (parts.length === 0) return json({ ok: true, service: "QuestShade presets" });
       if (parts[0] === "api" && parts[1] === "here" && req.method === "GET") return await here(req, env, parts[2]);
       if (parts[0] === "api" && parts[1] === "site" && parts.length === 2 && req.method === "GET") return await site(req, env, await address(req));
+      if (parts[0] === "api" && parts[1] === "bans" && parts.length === 2 && req.method === "GET") return await bans(env);
+      if (parts[0] === "api" && parts[1] === "boss" && parts.length === 3) return await boss(req, env, parts[2], await address(req), m => notify(env, m));
       if (parts[0] === "api" && parts[1] === "stream") return await setup(req, env, parts[2], parts[3]);
       if (parts[0] !== "api" || parts[1] !== "presets") return err(404, "Not found");
       const id = parts[2], action = parts[3];
@@ -96,7 +100,7 @@ async function here(req, env, id) {
   const who = (await sha("here|" + env.ADMIN_KEY + "|" + home(req.headers.get("CF-Connecting-IP") || ""))).slice(0, 20) + (parseInt(id.slice(0, 4), 16) % HERE_SLOTS);
   const again = hereAgain(n);
   await env.DB.prepare("INSERT INTO here (who, until) VALUES (?1, ?2) ON CONFLICT (who) DO UPDATE SET until = ?2").bind(who, now + (again + 90) * 1000).run();
-  return json({ again });
+  return json({ again, bans: (await active(env)).v });   // another number = the game gets the ban list again
 }
 
 // Stream setup. The game opens a box under an id only it and the person with the code can work out, the website puts one locked
@@ -171,7 +175,8 @@ async function share(req, env, given) {
   const same = await env.DB.prepare("SELECT id FROM presets WHERE hash = ?1").bind(hash).first();
   if (same) return json({ id: same.id, existing: true });
 
-  const who = await whoHash(req);
+  const who = await whoHash(req), out = await sharingBan(env, author, who);
+  if (out) return err(403, out);
   const mine = await env.DB.prepare("SELECT id FROM presets WHERE who = ?1 AND name = ?2 COLLATE NOCASE AND author = ?3 COLLATE NOCASE AND hidden = 0 ORDER BY created DESC LIMIT 1")
     .bind(who, name, author).first();
   if (mine) {
@@ -220,7 +225,7 @@ async function report(req, id, env) {
 }
 
 async function admin(req, env, id, hidden) {
-  if (!env.ADMIN_KEY || req.headers.get("Authorization") !== `Bearer ${env.ADMIN_KEY}`) return err(403, "Not allowed");
+  if (!env.ADMIN_KEY || !same(await sha(req.headers.get("Authorization") || ""), await sha(`Bearer ${env.ADMIN_KEY}`))) return err(403, "Not allowed");
   await env.DB.prepare("UPDATE presets SET hidden = ?2 WHERE id = ?1").bind(id, hidden).run();
   return json({ ok: true, id, hidden: !!hidden });
 }

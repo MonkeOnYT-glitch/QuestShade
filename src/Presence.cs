@@ -39,7 +39,7 @@ namespace QuestShade
             try
             {
                 // The server says when to come back: later when a lot of people play, because it's free up to a number of requests a day.
-                if (_req.result == UnityWebRequest.Result.Success) _next = now + Again(_req.downloadHandler?.text);
+                if (_req.result == UnityWebRequest.Result.Success) { var t = _req.downloadHandler?.text; _next = now + Again(t); Bans.Heard(BansVersion(t)); }
                 if (!_told) { _told = true; Mod.Log.Msg(_req.result == UnityWebRequest.Result.Success ? "Player count: counted (CountMe = false in QuestShade.ini turns it off)" : "Player count: no answer, code " + _req.responseCode); }
             }
             catch { }
@@ -50,6 +50,12 @@ namespace QuestShade
         {
             try { using var d = JsonDocument.Parse(body); return Math.Clamp(d.RootElement.GetProperty("again").GetSingle(), 120f, 3600f); }
             catch { return Fail; }
+        }
+
+        internal static string BansVersion(string body)
+        {
+            try { using var d = JsonDocument.Parse(body); return d.RootElement.TryGetProperty("bans", out var v) ? v.GetString() : null; }
+            catch { return null; }
         }
 
         private static void Drop() { try { _req?.Dispose(); } catch { } _req = null; }

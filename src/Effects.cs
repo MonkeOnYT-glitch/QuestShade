@@ -438,7 +438,7 @@ namespace QuestShade
             RegisterCameraEvent(); // hiding your body needs it even with effects off
             if (_data == null) return;
 
-            bool want = cfg.Enabled && _hasAnything && EnsureShader();
+            bool want = cfg.Enabled && !Bans.All && _hasAnything && EnsureShader();
             if (want) Hook(cfg); else Unhook();
             Active = want && _hooked;
             ApplyHeadsetDepth();

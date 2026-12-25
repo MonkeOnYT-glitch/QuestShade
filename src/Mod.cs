@@ -38,6 +38,8 @@ namespace QuestShade
                 Config.InitPaths();
                 _cfg.LoadAll();
                 if (!CheckGame()) return;
+                Bans.Load(Config.Root, _cfg);
+                if (Bans.All) { StartBanned(); return; }
                 StartGuard.Step("settings");
                 BetaOn = Beta; // before the saved camera mode is applied (beta-only modes)
                 Shadows.PlayersOn = _cfg.PlayerShadows && BetaOn;
@@ -65,14 +67,7 @@ namespace QuestShade
             }
             catch (Exception e) { StartGuard.Finish(); Log.Error("Init failed, QuestShade disabled: " + e); return; }
 
-#if THUNDERSTORE
-            Log.Msg("Updates: Thunderstore build, your mod manager keeps QuestShade up to date");
-#else
-            bool wentBack = Updater.WentBack(BuildVersion);
-            if (wentBack) Log.Msg($"Updates: {BuildVersion} is older than the QuestShade you had. Going back isn't possible, getting the newest");
-            if (_cfg.AutoUpdate || wentBack) Updater.Begin(Info.Version);
-            else Log.Msg("Updates: auto-update is off ([General] AutoUpdate)");
-#endif
+            StartUpdates();
 
             StartGuard.Step("building the menu");
             _boneLib = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "BoneLib");
@@ -87,6 +82,53 @@ namespace QuestShade
             }
             else Log.Msg("BoneLib not found - using controller gestures only");
             StartGuard.Step(StartGuard.OtherMods);
+        }
+
+        private void StartUpdates()
+        {
+#if THUNDERSTORE
+            Log.Msg("Updates: Thunderstore build, your mod manager keeps QuestShade up to date");
+#else
+            bool wentBack = Updater.WentBack(BuildVersion);
+            if (wentBack) Log.Msg($"Updates: {BuildVersion} is older than the QuestShade you had. Going back isn't possible, getting the newest");
+            if (_cfg.AutoUpdate || wentBack) Updater.Begin(Info.Version);
+            else Log.Msg("Updates: auto-update is off ([General] AutoUpdate)");
+#endif
+        }
+
+        // Banned from the whole mod: nothing of QuestShade starts, except updates, the menu page that says so, and looking if the ban is over.
+        private bool _out; private float _outNote = 25f;
+        private void StartBanned()
+        {
+            _out = true;
+            StartGuard.Finish();
+            StartUpdates();
+            _boneLib = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "BoneLib");
+            if (_boneLib) try { BoneMenuUi.BuildBanned(); } catch (Exception e) { Log.Msg("Menu: " + e.Message); }
+        }
+        private void TickBanned(float now)
+        {
+            try
+            {
+                Updater.Tick();
+                Bans.Tick(_cfg, now);
+                if (_outNote > 0f && now > _outNote) { _outNote = -1f; if (Bans.News == null) Bans.News = Bans.Text; }
+                if (Bans.News != null && _outNote < 0f) { var s = Bans.News; Bans.News = null; Notify(s, 8f); }
+            }
+            catch (Exception e) { Guard(e); }
+        }
+
+        // A ban that comes while playing: camera and effects go off right away, the rest with the next start.
+        private float _nextBanLook;
+        private void BanTick(float now)
+        {
+            Bans.Tick(_cfg, now);
+            if (Bans.News != null) { var s = Bans.News; Bans.News = null; _fx.MarkDirty(); if (Bans.Online) Dlss5.Cancel(); if (_boneLib) DlssMenu.Redraw(); Notify(s, 8f); }
+            if (!Bans.All || now < _nextBanLook) return;
+            _nextBanLook = now + 1f;
+            if (Streaming) ToggleStreaming();
+            else if (_cam.Recording) { var f = _cam.StopRecording(); Log.Msg("Recording saved: " + (f ?? "nothing to save")); }
+            if (_cam.Open && !Streaming) _cam.Close();
         }
 
         // Old BONELAB or the December 2026 hotfix? False when this launch goes on without QuestShade.
@@ -140,7 +182,7 @@ namespace QuestShade
         public override void OnUpdate()
         {
             Frames.Update();
-            if (!_ready) { if (StartGuard.SitOut) StartGuard.TickOut(Time.unscaledTime); return; }
+            if (!_ready) { if (_out) TickBanned(Time.unscaledTime); else if (StartGuard.SitOut) StartGuard.TickOut(Time.unscaledTime); return; }
             StartGuard.In('U');
             try { Frame(); } finally { StartGuard.In('-'); }
         }
@@ -216,7 +258,7 @@ namespace QuestShade
                     try { EyeAdaptation.Hold = BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { EyeAdaptation.Hold = false; }
                     if (EyeAdaptation.Hold && !was && _cfg.EyeAdapt) Log.Msg($"Eye adaptation paused while menu '{BoneMenuUi.LastMenu}' is open");
                 }
-                Sharing.Tick(); Presence.Tick(_cfg, now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (_boneLib) DlssMenu.Tick();
+                Sharing.Tick(); Presence.Tick(_cfg, now); BanTick(now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (_boneLib) DlssMenu.Tick();
                 if (Updater.Notice != null && _noticeAt < 0f) { Notify(Updater.Notice, 6f); Updater.Notice = null; }
                 if (!_justUpdatedChecked && now > 12f) { _justUpdatedChecked = true; ShowJustUpdated(); }
                 if (_noticeAt > 0f && now > _noticeAt && _startNotice != null) { Notify(_startNotice, 6f); _startNotice = null; _noticeAt = -1f; }
@@ -422,6 +464,7 @@ namespace QuestShade
         {
             var n = (name ?? "").Trim();
             if (n.Length > 24) n = n.Substring(0, 24);
+            var no = Bans.Refuses(n); if (no != null) { Notify(no, 3f); return; }
             _cfg.ShareAuthor = n;
             _cfg.SetKey("Sharing", "Author", n);
             Notify(n.Length == 0 ? "Your shared presets will say Anonymous" : $"Your shared presets will say \"by {n}\"", 2f);

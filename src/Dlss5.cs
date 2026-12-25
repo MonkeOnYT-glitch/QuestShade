@@ -134,7 +134,7 @@ namespace QuestShade
         // Main thread, the "Queue for later" button. Returns what to tell the player.
         public static string QueueLater()
         {
-            if (!_on) return null;
+            if (!Go) return null;
             lock (Gate)
             {
                 foreach (var i in new[] { _video, _photo })
@@ -159,6 +159,7 @@ namespace QuestShade
             if (n > 0) Mod.Log.Msg("DLSS 5: the PC is back, sending what was queued");
         }
 
+        private static bool Go => _on && !Bans.Online;
         public static void Switch(bool on)
         {
             _on = on; _cfg.Dlss = on; _cfg.SaveMenuSettings(); _info = "";
@@ -185,8 +186,8 @@ namespace QuestShade
         // Photo saver's thread: the normal video is in the gallery already and stays there. This is about the file it was copied from. True = kept here, don't delete it.
         public static bool Keep(string file, bool copy)
         {
-            long scene = SceneData.Attach(file, _on && copy);     // only ever on our own copy, never on the video in the gallery
-            if (!_on) return false;
+            long scene = SceneData.Attach(file, Go && copy);     // only ever on our own copy, never on the video in the gallery
+            if (!Go) return false;
             try
             {
                 string name = Path.GetFileNameWithoutExtension(file);
@@ -203,7 +204,7 @@ namespace QuestShade
         // Photo saver's thread too. normal = where the normal photo is in the gallery
         public static void KeepPhoto(string name, byte[] png, byte[] scene = null, string normal = null)
         {
-            if (!_on) return;
+            if (!Go) return;
             try
             {
                 lock (Gate)
@@ -238,7 +239,7 @@ namespace QuestShade
         public static void Tick(bool recording)
         {
             _recording = recording;
-            if (_queued == 0 || _active >= AtOnce || recording) return;
+            if (_queued == 0 || _active >= AtOnce || recording || Bans.Online) return;
             Item i;
             lock (Gate)
             {
@@ -255,7 +256,7 @@ namespace QuestShade
         // Main thread. Returns what to tell the player, or null.
         public static string Send(bool photo)
         {
-            if (!_on) return null;
+            if (!Go) return null;
             lock (Gate)
             {
                 var i = photo ? _photo : _video;
@@ -285,7 +286,7 @@ namespace QuestShade
         // Menu, while its page is open and DLSS 5 is on: is the server there, and how much has it done?
         public static void AskInfo()
         {
-            if (!_on || _asking || (UsedUp && Environment.TickCount64 < Interlocked.Read(ref _usedAsk))) return;
+            if (!Go || _asking || (UsedUp && Environment.TickCount64 < Interlocked.Read(ref _usedAsk))) return;
             _asking = true;
             new Thread(() =>
             {
@@ -341,7 +342,7 @@ namespace QuestShade
                 if (item.Later && (!ours || e is Later))
                     lock (Gate)
                     {
-                        if (_on && !item.Cancel)
+                        if (Go && !item.Cancel)
                         {
                             again = true; item.Tries++; item.NotBefore = NextTry();
                             Queue.Add(item); _queued = Queue.Count; say = e is Used ? e.Message + ". Yours sends itself after that" : Waiting(_queued); SaveLater();
@@ -350,11 +351,11 @@ namespace QuestShade
                 else if (item.Auto && e is Used)
                     lock (Gate)
                     {
-                        if (_on && _auto && !item.Cancel) { again = true; item.Tries = Math.Max(1, item.Tries); item.NotBefore = NextTry(); Queue.Add(item); _queued = Queue.Count; say += ". Yours sends itself after that"; }
+                        if (Go && _auto && !item.Cancel) { again = true; item.Tries = Math.Max(1, item.Tries); item.NotBefore = NextTry(); Queue.Add(item); _queued = Queue.Count; say += ". Yours sends itself after that"; }
                     }
                 else if (item.Auto && (!ours || e is Later) && item.Tries < Again.Length)
                     lock (Gate)
-                        if (_on && _auto && !item.Cancel)
+                        if (Go && _auto && !item.Cancel)
                         {
                             again = true; int min = Again[item.Tries++]; item.NotBefore = Environment.TickCount64 + min * 60000L;
                             Queue.Add(item); _queued = Queue.Count; say = (ours ? "The server can't take it right now" : "Couldn't reach the server") + $". Trying again in {min} min";

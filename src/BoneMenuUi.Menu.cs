@@ -46,6 +46,15 @@ namespace QuestShade
             MenuSkin.Install(root, cfg);
         }
 
+        // For somebody who is banned from the whole mod: the menu only says so.
+        public static void BuildBanned()
+        {
+            var p = Page.Root.CreatePage("QuestShade", Accent, 0, true);
+            p.CreateFunction(Bans.Short, LiveRed, () => { });
+            if (Bans.Why.Length > 0) p.CreateFunction("Reason: " + Bans.Why, Color.white, () => { });
+            p.CreateFunction("Think it's a mistake? Ask on our Discord", Color.gray, () => { });
+        }
+
         private static void Help(Page p, string title, string text) => p.CreateFunction(title, Info, () => Notify(text, 6f));
 
         // ---------- Camera ----------
@@ -77,7 +86,7 @@ namespace QuestShade
             var over = cam.CreatePage("Overlay", Color.white, 0, true);
             over.CreateEnum("Overlay", Color.white, cfg.OverlayCamera, v => { cfg.OverlayCamera = (Overlay)v; Save(); mod.ReapplyEffects(); });
             over.CreateEnum("Date + time", Color.white, cfg.Timestamp, v => { cfg.Timestamp = (StampMode)v; Save(); });
-            over.CreateString("Name on the GoPro one", Color.white, cfg.OverlayName, v => { cfg.OverlayName = Config.OverlayLine(v); Save(); });
+            over.CreateString("Name on the GoPro one", Color.white, cfg.OverlayName, v => { var no = Bans.Refuses(Config.OverlayLine(v)); if (no != null) { Notify(no, 3f); return; } cfg.OverlayName = Config.OverlayLine(v); Save(); });
             over.CreateString("Number on the bodycam one", Color.white, cfg.OverlayNumber, v => { cfg.OverlayNumber = Config.OverlayLine(v); Save(); });
 
             var set = cam.CreatePage("Camera settings", Color.white, 0, true);

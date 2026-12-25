@@ -11,5 +11,8 @@ Deploy (once):
     npx wrangler secret put DISCORD_WEBHOOK        # optional: a #mod-log webhook, new shares + reports
     npx wrangler deploy
 
+Ban menu: Ctrl+F1 on the website (or `/#admin` on a phone). Bans go by name (GoPro overlay name or preset maker name), see `src/bans.js`.
+The password is chosen with a one-time link: `node setup-code.mjs` prints a new one (it works once, for 48 hours). A new password signs everybody out.
+
 Hide a preset: `curl -X DELETE -H "Authorization: Bearer ADMIN_KEY" https://<worker>/api/presets/<id>`
 Un-hide: `curl -X POST -H "Authorization: Bearer ADMIN_KEY" https://<worker>/api/presets/<id>/restore`
