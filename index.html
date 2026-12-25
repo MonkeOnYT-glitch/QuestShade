@@ -26,6 +26,17 @@
     if (/^#donate$/i.test(location.hash)) document.documentElement.classList.add("reeling");
   })();
 </script>
+<script>
+  // Christmas 2026 (xmas.css, xmas.js): lights and snow until January 6, the opening video until December 31, once a day per visitor. QuestShade/#christmas always plays it.
+  (function () {
+    const r = document.documentElement, now = new Date(), h = location.hash, ask = /^#christmas$/i.test(h); let seen = "";
+    if (now >= new Date(2027, 0, 7)) return;
+    r.classList.add("xmas");
+    try { seen = localStorage.getItem("qs-xmas"); } catch {}
+    const plain = !h && !location.search && now < new Date(2027, 0, 1) && seen !== now.toDateString() && !(navigator.connection && navigator.connection.saveData) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if ((ask || plain) && innerWidth >= innerHeight) { r.classList.add("opening"); setTimeout(() => { if (!r.classList.contains("xready")) r.classList.remove("opening"); }, 5000); } // never hides the page if xmas.js doesn't load
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
@@ -321,6 +332,7 @@
     footer { padding: 40px 0 calc(40px + env(safe-area-inset-bottom)); }
   }
 </style>
+<link rel="stylesheet" href="xmas.css">
 </head>
 <body>
 <div id="reel" role="dialog" aria-modal="true" aria-label="QuestShade in 18 seconds">
@@ -395,6 +407,7 @@
     <div class="now" id="now" hidden><b id="nown"></b> are shading right now</div>
   </div>
 </header>
+<script src="xmas.js"></script>
 
 <main class="wrap">
   <div class="stats reveal">

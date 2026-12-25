@@ -1,0 +1,120 @@
+/* Christmas 2026. Everything here only counts while <html> has the class "xmas"; index.html takes it off after January 6, 2027.
+   To remove it for good: delete xmas.css, xmas.js, media/xmas and the two lines in index.html that load them. */
+
+.xmas main.wrap, .xmas #signing, .xmas footer { position: relative; z-index: 5; }
+
+/* falling snow: in front of the film at the top of the page, behind all text */
+#xsnow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; transition: opacity .8s; }
+#xsnow.calm { opacity: .5; }
+
+/* string of lights under the menu bar */
+#xlights { position: fixed; left: 0; top: 0; width: 100%; height: 0; z-index: 51; pointer-events: none; }
+#xlights svg { position: absolute; left: 0; top: 0; width: 100%; height: 420px; overflow: visible; }
+#xlights path { fill: none; stroke: #16241a; stroke-width: 2.5; }
+.xb { position: absolute; left: 0; top: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; }
+.xb::before { content: ""; position: absolute; inset: -17px; background: radial-gradient(closest-side, var(--c), transparent); opacity: .55; }
+.xb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 50% 45%, #fff 8%, var(--c) 72%); }
+.xb::before { animation: xtw 1.6s ease-in-out infinite alternate; }
+.xb::after { animation: xtw2 1.6s ease-in-out infinite alternate; }
+.xb.o::before, .xb.o::after { animation-delay: -1.6s; }
+@keyframes xtw { from { opacity: .1; } to { opacity: .62; } }
+@keyframes xtw2 { from { filter: brightness(.5); } to { filter: brightness(1.1); } }
+
+/* Santa hat on the logo, sitting exactly like in the video */
+.xhatted { position: relative; display: inline-block; line-height: 0; }
+.xhatted .xhat { position: absolute; left: 18.6%; top: -54.4%; width: 129.3%; height: auto; max-width: none; border-radius: 0; box-shadow: none; animation: none; pointer-events: none; }
+.xmas .brand .xhatted .xhat { width: 129.3%; height: auto; border-radius: 0; }
+.xmas .logo { animation: none; }
+.xmas .hero .xhatted { animation: rise .9s cubic-bezier(.2,.8,.2,1) both; }
+
+/* the film's display makes room for the lights */
+.xmas .hud.tl, .xmas .hud.tr { top: calc(9vh + 46px); }
+.xmas .corner.a, .xmas .corner.b { top: calc(9vh + 78px); }
+
+/* the title in the same snowy letters */
+.xmas h1.snowy { background: none; -webkit-background-clip: border-box; background-clip: border-box; line-height: 0; margin: 4px 0 2px; padding: 0; filter: none; font-size: 0; }
+.xmas h1.snowy img { width: clamp(330px, 66vw, 800px); max-width: 108vw; height: auto; margin: 0 -40px; }
+@media (max-height: 760px) and (min-width: 640px) { .xmas h1.snowy img { width: clamp(330px, 56vw, 640px); } }
+
+.xmas .rec i { animation: blink 1.2s steps(2) infinite, xrg 2.4s steps(1) infinite !important; }
+@keyframes xrg { 50% { background: #35d46a; box-shadow: 0 0 10px #35d46a; } }
+
+/* snow lying on top of boxes */
+.xcap { position: absolute; left: 0; top: 0; width: 100%; height: 30px; overflow: visible; pointer-events: none; z-index: 2; filter: drop-shadow(0 2px 2px rgba(4,8,20,.45)); }
+.xmas .stats, .xmas .card, .xmas .discord { overflow: visible; }
+.xmas .card::after { border-radius: inherit; }
+.xmas .stat { border-bottom: 0; }
+.xmas .stat:nth-child(4) { border-right: 0; }
+@media (max-width: 759px) { .xmas .stat:nth-child(2n) { border-right: 0; } .xmas .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
+.xmas .discord { position: relative; }
+
+/* lights around the last box */
+.xmas .cta { overflow: visible; border-color: #16241a; }
+.xring { position: absolute; inset: 0; pointer-events: none; }
+.xring .xb { width: 11px; height: 11px; }
+.xring .xb::before { inset: -14px; }
+
+/* the ground */
+.xground { position: relative; z-index: 4; height: clamp(170px, 24vw, 300px); margin-top: 10px; overflow: hidden; pointer-events: none; }
+.xground svg { position: absolute; left: 50%; bottom: -1px; width: max(100%, 900px); height: 100%; transform: translateX(-50%); display: block; }
+.xground .xp { display: none; }
+@media (max-width: 760px) { .xground .xp { display: inline; } }
+@media (max-width: 760px) { .xmas main.wrap { overflow-x: clip; } }
+.xground .tl { animation: xtw3 1.8s ease-in-out infinite alternate; }
+.xground .tl.o { animation-delay: -1.8s; }
+@keyframes xtw3 { from { opacity: .25; } to { opacity: 1; } }
+.xmas footer { background: linear-gradient(#e9f0fa, #cfdbec); padding: 6px 0 calc(40px + env(safe-area-inset-bottom)); color: #44526b; }
+.xmas footer .wrap { border-top: 0; align-items: center; padding-top: 14px; }
+.xmas footer a, .xmas footer button { color: #14213a; }
+.xmas footer a:hover { color: #b3131f; }
+.xwish { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding-bottom: 14px; font: 700 clamp(20px, 2.6vw, 27px)/1.2 var(--display); letter-spacing: -.015em; color: #b3131f; }
+.xagain { font: 600 14.5px Inter, sans-serif; letter-spacing: 0; padding: 11px 18px; min-height: 44px; border-radius: 999px; border: 0; background: #b3131f; color: #fff !important; cursor: pointer; }
+.xagain:hover { background: #d01c2a; }
+.xagain:focus-visible { outline: 3px solid #14213a; outline-offset: 3px; }
+
+/* the opening video */
+.opening, .opening body { overflow: hidden; }
+.opening body::after { content: ""; position: fixed; inset: 0; z-index: 198; background: #070a16; }
+.opening.xready body::after { content: none; }
+#xo { position: fixed; inset: 0; z-index: 200; overflow: hidden; }
+#xo .xbg { position: absolute; inset: 0; background: #070a16; }
+#xo video { position: absolute; max-width: none; display: block; }
+#xo .xl { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; visibility: hidden; will-change: transform, opacity; }
+#xo .xl img { display: block; width: 100%; height: 100%; }
+#xo .xfly img { position: absolute; }
+#xo .xfly .i { inset: 0; width: 100%; height: 100%; }
+#xo .xfly .h { left: 18.6%; top: -54.4%; width: 129.3%; height: auto; }
+#xo .xtop { position: absolute; z-index: 2; right: max(14px, env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top)); display: flex; gap: 10px; transition: opacity .3s; }
+#xo .xbt { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.26); background: rgba(9,13,28,.66); color: #fff; font: 600 15px Inter, system-ui, sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#xo .xbt:hover { background: rgba(38,48,84,.85); }
+#xo .xbt svg { width: 18px; height: 18px; }
+#xo .xbt:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+#xo .xplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 18px 30px; font-size: 18px; background: #c8161f; border-color: transparent; }
+#xo .xplay:hover { background: #e02430; }
+#xo [hidden] { display: none; }
+#xo.go { pointer-events: none; }
+#xo.go .xtop { opacity: 0; }
+#xo.go .xbg, #xo.go video { opacity: 0; transition: opacity 1s ease; }
+#xo.go.quick .xbg, #xo.go.quick video { transition-duration: .5s; }
+
+/* the page waits behind the video, then rises */
+.opening .hero-inner > *, .opening .hero-inner .xhatted, .opening nav, .xhold .hero-inner .xhatted, .xhold h1.snowy { animation: none !important; opacity: 0; }
+/* they arrive by themselves, so no second entrance */
+.xland .hero-inner .xhatted, .xland h1.snowy { animation: none !important; }
+nav { transition: background .3s, border-color .3s, opacity .6s; }
+.xhold .brand .xhatted { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .xb::before, .xb::after, .xground .tl, .xmas .rec i { animation: none !important; }
+  .xb::before { opacity: .4; }
+  .xmas .hero .xhatted { animation: none; }
+}
+@media (max-width: 639px) {
+  .xmas h1.snowy { margin: 14px 0 6px; }
+  .xmas h1.snowy img { width: 104vw; margin: 0 -8vw; max-width: none; }
+  .xb { width: 10px; height: 10px; margin: -5px 0 0 -5px; }
+  .xb::before { inset: -13px; }
+  .xmas .hero-inner { padding-top: 104px; }
+}
+
+@media (orientation: portrait) { .xmas footer button { display: none; } } /* until the upright video is there */
