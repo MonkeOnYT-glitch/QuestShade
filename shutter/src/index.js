@@ -8,6 +8,7 @@ const SUPPORT_CAT = "1569084690034589766", TICKETS = "1572591591556649111";
 const CHAT = ["1569084684430868604", "1570263463937319022", "1569084693112950945", "1569084694325362859"]; // general, public-feedback, beta-builds, beta-feedback
 const INTENTS = 1 | 512 | 4096 | 32768; // servers, server messages, DMs, message text
 
+const FOLLOW = 5 * 60_000;     // after an answer to somebody, their next messages count as meant for him this long, also without a mention
 const SETTLE = 2500;          // wait this long for a second message before answering
 const NEURONS_A_DAY = 9000;   // Cloudflare gives 10,000 free: stop before that, so this can never cost anything
 const PC_LISTENS = 10 * 60_000; // the PC says every 4 minutes that it listens to Discord for him. Longer silence: he connects by himself
@@ -21,6 +22,7 @@ export default {
     return Response.json(await think({ AI: env.AI, TRY_MODEL: b.model, TRY_EFFORT: b.effort }, b.kind, b.turns, b.releases ?? await releases(), b.log ? logFacts(b.log, b.newest) : "", b.learned));
   },
 };
+const RANK = { maybe: 0, follow: 1, direct: 2, dm: 2 };
 const stub = env => env.SHUTTER.get(env.SHUTTER.idFromName("one"));
 
 import { DurableObject } from "cloudflare:workers";
@@ -34,6 +36,7 @@ export class Shutter extends DurableObject {
       this.queue = await ctx.storage.get("queue") || [];
       this.seen = await ctx.storage.get("seen") || [];
       this.heardAt = await ctx.storage.get("heardAt") || 0;
+      this.talks = await ctx.storage.get("talks") || {}; // channel:person -> when he last answered them
     });
   }
 
@@ -122,17 +125,18 @@ export class Shutter extends DurableObject {
     if (m.guild_id && m.guild_id !== GUILD) return;
     const ref = m.referenced_message?.author?.id;
     const direct = (m.mentions || []).some(u => u.id === BOT) || ref === BOT;
-    const kind = !m.guild_id ? "dm" : direct ? "direct" : "maybe";
+    let kind = !m.guild_id ? "dm" : direct ? "direct" : "maybe";
     if (kind === "maybe") {
       if ((m.member?.roles || []).some(r => STAFF.includes(r)) || (ref && ref !== m.author.id) || (m.mentions || []).length || m.mention_everyone) return; // staff, or talking to someone else
-      if (!CHAT.includes(m.channel_id)) { if (!m.content && !m.attachments?.length) return; }
+      if (m.content && Date.now() - (this.talks[m.channel_id + ":" + m.author.id] || 0) < FOLLOW) kind = "follow";
+      else if (!CHAT.includes(m.channel_id)) { if (!m.content && !m.attachments?.length) return; }
       else if (!looksLikeQuestion(m.content) || !aboutUs(m.content)) return;
     }
     this.seen = [...this.seen, m.id].slice(-200); await this.ctx.storage.put("seen", this.seen);
     const log = (m.attachments || []).find(a => /\.(log|txt)$/i.test(a.filename) && a.size < 12e6);
     const old = this.queue.find(q => q.ch === m.channel_id && q.uid === m.author.id);
     this.queue = this.queue.filter(q => q !== old);
-    this.queue.push({ id: m.id, ch: m.channel_id, uid: m.author.id, name: m.author.username, kind: old && kind === "maybe" ? old.kind : kind, log: log?.url || old?.log, at: Date.now() + SETTLE });
+    this.queue.push({ id: m.id, ch: m.channel_id, uid: m.author.id, name: m.author.username, kind: old && RANK[old.kind] > RANK[kind] ? old.kind : kind, log: log?.url || old?.log, at: Date.now() + SETTLE });
     await this.ctx.storage.put("queue", this.queue); await this.next();
   }
 
@@ -150,12 +154,16 @@ export class Shutter extends DurableObject {
     }
     const msgs = (await this.api("GET", `/channels/${q.ch}/messages?limit=${kind === "chat" ? 8 : 14}`) || []).reverse();
     if (!msgs.length) return;
+    const asked = kind === "direct" ? askedBefore(msgs, q.id, this.queue) : null; // "@Shutter" and nothing else
+    if (asked === "done") return;
+    if (asked) q = { ...q, by: q.uid, id: asked.id, uid: asked.author.id, name: asked.author.username, log: q.log || undefined };
+    if (kind === "follow" && !stillWithHim(msgs, q.uid)) return;
     if (kind === "chat" || kind === "support") {
       const owner = await this.owner(); // the owner is already on it
       if (msgs.some(m => m.author.id === owner && Date.now() - Date.parse(m.timestamp) < 10 * 60_000)) return;
       if (msgs.some(m => BigInt(m.id) > BigInt(q.id) && m.author.id !== q.uid)) return; // someone answered meanwhile
     }
-    if (!await this.count("u" + q.uid, PER_HOUR, 3600_000)) return;
+    if (!await this.count("u" + (q.by || q.uid), PER_HOUR, 3600_000)) return;
     const loud = kind === "dm" || kind === "direct";
     if (await this.used() >= NEURONS_A_DAY) {
       if (loud && await this.count("full" + q.uid, 1)) await this.reply(q, `I've hit my limit of answers for today, sorry! I'm back after midnight UTC. You can also post in <#${FORUMS.help}>.`);
@@ -193,7 +201,13 @@ export class Shutter extends DurableObject {
     return false;
   }
 
-  reply(q, content) { return this.api("POST", `/channels/${q.ch}/messages`, { content, flags: 4, allowed_mentions: { parse: [], replied_user: true }, message_reference: { message_id: q.id, fail_if_not_exists: false } }); }
+  async reply(q, content) {
+    if (q.kind !== "dm") {
+      const now = Date.now(); this.talks = Object.fromEntries(Object.entries(this.talks).filter(([, t]) => now - t < FOLLOW)); this.talks[q.ch + ":" + q.uid] = now;
+      await this.ctx.storage.put("talks", this.talks);
+    }
+    return this.api("POST", `/channels/${q.ch}/messages`, { content, flags: 4, allowed_mentions: { parse: [], replied_user: true }, message_reference: { message_id: q.id, fail_if_not_exists: false } });
+  }
   note(content) { return this.api("POST", `/channels/${MODLOG}/messages`, { content, flags: 4, allowed_mentions: { parse: [] } }); }
 
   async channel(id) { if (!this.chans.has(id)) { const c = await this.api("GET", `/channels/${id}`); if (c) this.chans.set(id, c); } return this.chans.get(id); }
@@ -219,6 +233,26 @@ export class Shutter extends DurableObject {
     }
     return null;
   }
+}
+
+// Somebody only wrote "@Shutter": which message do they mean? The one they reply to, or else the last question before it.
+// Returns that message, "done" if it has just been answered or is about to be, or null if there is none (then it's just a hello).
+export function askedBefore(msgs, id, queue = []) {
+  const at = msgs.findIndex(m => m.id === id), me = msgs[at];
+  if (!me || (me.content || "").replace(/<@[!&]?\d+>/g, "").trim() || me.attachments?.length) return null;
+  const ref = me.referenced_message;
+  if (ref) return ref.author?.id === BOT ? null : msgs.find(m => m.id === ref.id) || null;
+  const t = msgs.slice(0, at).findLast(m => !m.author.bot && Date.parse(me.timestamp) - Date.parse(m.timestamp) < 30 * 60_000 && looksLikeQuestion((m.content || "").replace(/<@[!&]?\d+>/g, "")));
+  if (!t) return null;
+  if (queue.some(x => x.id === t.id)) return "done";
+  const a = msgs.find(m => m.author.id === BOT && (m.message_reference?.message_id || m.referenced_message?.id) === t.id);
+  return !a ? t : Date.parse(me.timestamp) - Date.parse(a.timestamp) < 2 * 60_000 ? "done" : null;
+}
+
+// After his answer to somebody: did only the two of them write since then?
+export function stillWithHim(msgs, uid) {
+  const i = msgs.findLastIndex(m => m.author.id === BOT && m.referenced_message?.author?.id === uid);
+  return i >= 0 && msgs.slice(i + 1).every(m => m.author.id === uid || m.author.id === BOT);
 }
 
 // Discord's messages -> what he reads: who replied to what, how old it is, and which one to answer.

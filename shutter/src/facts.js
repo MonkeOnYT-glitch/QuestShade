@@ -110,6 +110,7 @@ QuestShade
       Skin = 0 to 3, only for Strong and Extreme
   More
     Slow-mo = Off, A little, More or Full
+      Camera zooms in while it's slow = on/off
     Filmmaking
       Record a camera move = record how the camera moves and play it again
       Timeline = film and render clips made with the separate Timeline mod
@@ -177,6 +178,8 @@ The cameras you wear, like first person and helmet cam, stay on your avatar's he
 FOV: there are two separate settings, so if somebody does not say which one they mean, always give both. For photos, videos and clips it's QuestShade > Camera > Zoom (field of view). For what you see in the headset it's QuestShade > Your view (headset) > Field of view.
 Blur / depth of field in photos and videos comes from the preset. How strong it is: BlurStrength in QuestShade.ini, 1 = normal, 0 = none, 3 = most. That isn't in the menu. It changes the headset blur too.
 Depth of field in the headset: turn on QuestShade > Your view (headset) > Blur far things. How strong: also BlurStrength in QuestShade.ini.
+Slow-mo effects (the vignette = dark edges, colour fringes and less colour): they come up by themselves whenever the game is slowed down, also with BONELAB's own slow-mo. Setting Slow-mo to Off in the menu does NOT remove them, and there is no menu switch for them. To turn them off: SlowFxVignette = 0, SlowFxFringe = 0 and SlowFxSaturation = 0 under [Camera] in QuestShade.ini (add the lines if they aren't there).
+The camera zooming in by itself during slow-mo is something else: QuestShade > More > Slow-mo > Camera zooms in while it's slow.
 Motion blur strength for videos: MotionBlurStrength in QuestShade.ini, 0 to 1, normal is 0.5. On/off is QuestShade > Camera > Motion blur.
 Livestreams go to YouTube, Twitch, Kick, TikTok or any RTMP server. Set it up in QuestShade > Livestream.
 

@@ -31,12 +31,14 @@ const WHEN = {
   dm: "This is a private DM to you. Answer it (skip only if it's an ad, an invite link or empty).",
   direct: "The marked message is aimed at you. Answer it.",
   support: "This is a support thread or ticket. Reply if the marked message asks something or reports a problem, skip if it's just thanks or chatting.",
+  follow: "You answered this person a moment ago and nobody else has written since. If the marked message is meant for you (they ask more, didn't understand, it didn't work, or say thanks), answer it. If they didn't understand, explain it in simpler words or smaller steps than before. If it isn't for you or needs no answer: skip.",
   chat: "This is a public chat and nobody called you. Use reply ONLY if the marked message is clearly a question about QuestShade, asked to anyone, that a line answers. In every other case use skip. Never use human here.",
 };
 const UNSURE = "I'm not sure about that one, and I don't want to guess. I've let the team know.";
 
 const ago = s => s == null ? "" : s < 90 ? ", just now" : s < 5400 ? `, ${Math.round(s / 60)} min ago` : s < 129600 ? `, ${Math.round(s / 3600)} h ago` : `, ${Math.round(s / 86400)} days ago`;
 // turns: [{who, text, owner?, age?, to?: {who, text}, mark?}] oldest first. Without a mark the last one is the one to answer.
+const marked = turns => turns.findLast(t => t.mark) || turns[turns.length - 1];
 export function conversation(turns) {
   const at = turns.some(t => t.mark) ? turns.findLastIndex(t => t.mark) : turns.length - 1;
   const line = (t, i) => `${i === at ? ">>> " : ""}${t.who}${t.owner ? " (OWNER)" : ""}${ago(t.age)}${t.to ? ` [replying to ${t.to.who}: "${t.to.text.replace(/\s+/g, " ").slice(0, 300)}"]` : ""}: ${t.text || "(only mentions you)"}`;
@@ -61,13 +63,14 @@ export async function think(env, kind, turns, releases, log, learned = []) {
     neurons += Math.ceil((u.prompt_tokens ?? 6000) * IN + (u.completion_tokens ?? 1600) * OUT);
     a = parse(raw || "");
     let wrong = a.broken ? "that was not a JSON object" : check(a, known + "\n" + (log || ""), talk);
+    if (!wrong && !i && a.action === "skip" && (kind === "dm" || kind === "direct") && looksLikeQuestion(marked(turns)?.text)) wrong = "the marked message is aimed at you and asks something, so skip is not allowed";
     if (!wrong && a.action === "reply" && words(a.quote).length) { const d = await doubt(env, talk, near(a.quote, known + "\n" + (log || "")), a.text); neurons += d.neurons; wrong = d.wrong; }
     if (!wrong) return { ...a, neurons, why };
     why += (why ? " | " : "") + wrong;
     messages.push({ role: "assistant", content: (raw || "").slice(0, 1500) || "{}" }, { role: "user", content: `Your answer was not sent, because: ${wrong}. Look at the lines again and send a corrected JSON object. If no line answers it, use human.` });
   }
   // Wrong twice: better no answer than an invented one.
-  return kind === "chat" || (kind === "support" && a.broken) ? { action: "skip", text: "", neurons, why } : { action: "human", text: UNSURE, neurons, why };
+  return kind === "chat" || ((kind === "support" || kind === "follow") && a.broken) ? { action: "skip", text: "", neurons, why } : { action: "human", text: UNSURE, neurons, why };
 }
 
 // A second, small look with only the question, the lines and the answer: does it really answer that, and does it add something the lines don't say?
@@ -151,7 +154,7 @@ export function clean(t) {
 }
 
 export function looksLikeQuestion(t) {
-  return /\?|^\s*(how|why|what|where|when|who|can|could|does|do|is|are|will|should|help)\b|\b(crash\w*|broken|bug\w*|lag\w*|doesn'?t work|not working|won'?t|can'?t|how do|how to)\b/i.test(t || "");
+  return /\?|^\s*(?:(?:how|why|what|where|when|who)(?:['’]?(?:s|re))?|can|could|does|do|is|are|will|should|help)\b|\b(crash\w*|broken|bug\w*|lag\w*|doesn'?t work|not working|won'?t|can'?t|how do|how to)\b/i.test(t || "");
 }
 export const aboutUs = t => /quest ?shade|shutter|preset|shadow|camera|record|stream|fps|lag|crash|update|version|download|install|bonemenu|blood|reshade|fov|\bmod\b|beta/i.test(t || "");
 
