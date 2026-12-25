@@ -114,7 +114,6 @@
   .looking { margin-top: 6px; }
   .looking::before { background: var(--amber); }
   .looking b { display: inline-block; }
-  .looking b:empty { display: none; }
   .looking.new b { animation: pop .5s cubic-bezier(.3,1.6,.5,1); }
   @keyframes pop { from { transform: scale(1.7); color: var(--amber); } }
   @media (prefers-reduced-motion: reduce) { .looking.new b { animation: none; } }
@@ -416,6 +415,16 @@
   </div>
 </header>
 <script src="xmas.js"></script>
+<script>
+  // The owner's ban menu: Ctrl+F1, or #admin on a phone. Only loaded when asked for; the password is checked on the server.
+  (function () {
+    let on = null;
+    const open = code => { on = on || new Promise((ok, no) => { const s = document.createElement("script"); s.src = "boss.js"; s.onload = ok; s.onerror = () => { on = null; no(); }; document.body.append(s); }); on.then(() => window.openBoss && openBoss(code), () => { }); };
+    const look = () => { const m = /^#admin(?:=([0-9a-f]{48}))?$/.exec(location.hash); if (m) { history.replaceState(null, "", location.pathname); open(m[1]); } };   // the code leaves the address bar at once
+    addEventListener("keydown", e => { if (e.key === "F1" && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); open(); } });
+    addEventListener("hashchange", look); look();
+  })();
+</script>
 
 <main class="wrap">
   <div class="stats reveal">
@@ -570,7 +579,7 @@
     <h2 class="reveal">Installer signing and privacy.</h2>
     <p class="lede reveal">The PC installer is built automatically from the public source on GitHub. Free code signing is provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a> (applied for; until it's approved, the installer is unsigned and Windows may warn you).</p>
     <p class="lede reveal"><b>Team:</b> MonkeOnYT writes and reviews all changes and approves every signed release.</p>
-    <p class="lede reveal"><b>Privacy:</b> the installer and QuestShade don't collect or send anything that says who you are. The installer only downloads files from GitHub, Thunderstore and Google, and only talks to your Quest over USB. QuestShade checks GitHub for updates and, only when you use the preset browser, talks to the QuestShade preset server. Since 2.0.40 it also says "one player here" to that server every few minutes, for the "are shading right now" number on this page. That is only a random-looking number that changes every day. The server mixes your internet address into a code, so one person can't count many times, and deletes it within about 20 minutes after you stop playing. To turn it off, set CountMe = false in QuestShade.ini. This page also counts how many people are looking at it: it stays connected to the same server while you have it open, and nothing about you is saved. DLSS 5 is off by default: only if you turn it on, the videos and photos you send go to the QuestShade DLSS 5 server and are deleted there afterwards. It keeps only a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you.</p>
+    <p class="lede reveal"><b>Privacy:</b> the installer and QuestShade don't collect or send anything that says who you are. The installer only downloads files from GitHub, Thunderstore and Google, and only talks to your Quest over USB. QuestShade checks GitHub for updates and, only when you use the preset browser, talks to the QuestShade preset server. Since 2.0.40 it also says "one player here" to that server every few minutes, for the "are shading right now" number on this page. That is only a random-looking number that changes every day. The server mixes your internet address into a code, so one person can't count many times, and deletes it within about 20 minutes after you stop playing. To turn it off, set CountMe = false in QuestShade.ini. QuestShade also gets a list of banned names when it starts. Your own names are compared with it on your headset and are never sent for that. This page also counts how many people are looking at it: it stays connected to the same server while you have it open, and nothing about you is saved. DLSS 5 is off by default: only if you turn it on, the videos and photos you send go to the QuestShade DLSS 5 server and are deleted there afterwards. It keeps only a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you.</p>
     <p class="lede reveal">QuestShade is open source under the <a href="https://github.com/MonkeOnYT-glitch/QuestShade/blob/main/LICENSE">GPL-3.0</a>.</p>
   </section>
 
@@ -759,9 +768,10 @@
     const box = document.getElementById("looking"), [num, text] = box.children, where = "wss://questshade-presets.questshade.workers.dev/api/site";
     let ws = null, n = 0, tries = 0, again = 0, beat = 0, leave = 0, stale = 0;
     const show = c => {
+      if (c < 10) { n = c; box.hidden = true; return; }   // like the player count: hidden while it's low
       if (c === n && !box.hidden) return;
-      num.textContent = c > 1 ? c.toLocaleString() : ""; text.textContent = c > 1 ? "people are looking at this site right now" : "Just you looking at this site right now";
-      box.classList.remove("new"); if (n && c > 1) { void box.offsetWidth; box.classList.add("new"); }
+      num.textContent = c.toLocaleString(); text.textContent = "people are looking at this site right now";
+      box.classList.remove("new"); if (n >= 10) { void box.offsetWidth; box.classList.add("new"); }
       n = c; box.hidden = false;
     };
     const open = () => {
