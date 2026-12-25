@@ -40,6 +40,17 @@ async function put(env, id, have, ids, stage, why) {
   return true;
 }
 
+// Roles somebody gets as soon as they're on the server again, once. Rows are only ever put in by hand, for one account each.
+async function giveBack(env, members) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS giveback (id TEXT PRIMARY KEY, role TEXT NOT NULL, until INTEGER NOT NULL)").run();
+  for (const g of (await env.DB.prepare("SELECT * FROM giveback").all()).results || []) {
+    const late = g.until < Date.now(), here = members.some(m => m.user.id === g.id);
+    if (!late && !(here && await call(env, "PUT", `/guilds/${GUILD}/members/${g.id}/roles/${g.role}`, null, "is back"))) continue;
+    await env.DB.prepare("DELETE FROM giveback WHERE id = ?1").bind(g.id).run();
+    if (!late) await log(env, `↩️ <@${g.id}> is back and has <@&${g.role}> again`);
+  }
+}
+
 // Every two minutes: BANNED stays locked out of every channel, new ones too, and who comes back gets their step back.
 export async function warnTick(env) {
   await table(env);
@@ -53,6 +64,7 @@ export async function warnTick(env) {
     await call(env, "PUT", `/channels/${c.id}/permissions/${ids[2]}`, { type: 0, allow: String(BigInt(o?.allow || 0) & ~BLOCK), deny: String(BigInt(o?.deny || 0) | BLOCK) });
   }
   if (!Array.isArray(members)) return;
+  await giveBack(env, members);
   const rows = new Map(((await env.DB.prepare("SELECT * FROM warned").all()).results || []).map(r => [r.id, r]));
   for (const m of members) {
     const r = rows.get(m.user.id), stage = stageOf(m.roles, ids), joined = Date.parse(m.joined_at) || 0;
