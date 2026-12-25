@@ -1,6 +1,6 @@
 """The DLSS 5 server. Runs in the background on your PC (install.ps1 starts it with Windows): takes videos and photos from QuestShade
 through the relay, runs them through DLSS 5 a few at a time, gives them back, deletes them. Uses nothing on the graphics card while nobody
-sends anything. The icon next to the clock shows how many it did, and turns it off and on.
+sends anything. The icon next to the clock shows how many it did, sets how many it does at the same time, and turns it off and on.
 
     server.py                                 be the server
     server.py --file in.mp4 out.mp4 [json]    just do one video or photo (.png) on this PC (nothing is sent anywhere)
@@ -23,6 +23,7 @@ ASKS = HOME / "asks.json"             # how much of today's Cloudflare usage is 
 QUEUE, ASKS_PER_DAY = 20, 300_000     # nobody has a daily limit. This one is for everybody together, so a bad day can't cost much: the paid plan (since 2026-12-24) has 10 million requests a month in it, that is 333,000 a day, and the website and Shutter need some too
 MORE, MORE_ASKS = 2, 2_500             # after that stop: whoever had something in line or being made may still send this many, as long as all of it together stays under this many requests
 MOST, EACH = 6, 5                      # videos at the same time while a game runs, if the graphics card has the memory for it (see at_once). And how many of those one person can have
+CHOICES = (8, 6, 4, 2, 1)              # what the icon's menu offers instead of the automatic number
 OTHERS = 3000                          # other programs use more graphics memory (MB) than this = treated like a game
 LONG = 150_000_000                     # videos of this many bytes never take every place, so short ones don't wait half an hour behind them
 NEED, SPARE = dict(video=1650, photo=1500), 1500      # graphics memory (MB) one takes, and what stays free for games. No room = one at a time
@@ -205,6 +206,10 @@ class Server:
     def __init__(self):
         self.jobs = {}; self.line = []; self.tasks = set(); self.total = card("total"); self.game = None; self.places = at_once(self.total); self.day = None; self.asks = 0; self.kinds = Tally(); self.kept = 0; self.late = None; self.wake = asyncio.Event(); self.fakes = {}; self.by = Tally(); self.quick = set()
         self.count = Counter(HOME / "count.json"); self.off_file = HOME / "off"; self.on = not self.off_file.exists(); self.switched = asyncio.Event()
+        self.most_file = HOME / "at_once"; self.most = None                  # picked in the icon's menu, None = automatic
+        try: n = int(self.most_file.read_text(encoding="utf8")); self.most = n if n in CHOICES else None
+        except (OSError, ValueError): pass
+        self.places = self.most or self.places
         self.linked = False; self.ws = None; self.lanes = {}; self.turn = asyncio.Lock(); self.loop = asyncio.get_running_loop()
 
     def switch(self, on):
@@ -219,13 +224,24 @@ class Server:
                     if ws: asyncio.ensure_future(ws.close())
         self.loop.call_soon_threadsafe(go)
 
+    def allowed(self):
+        return self.most or (at_once(self.total) if self.game else at_once_alone(self.total))
+
+    def limit(self, n):
+        """From the icon's menu (its own thread): this many at the same time, photos too, game or not. None = automatic. Nothing gets thrown away, look() lets the ones too many stand still."""
+        self.most = n
+        try: write(self.most_file, str(n)) if n else self.most_file.unlink(missing_ok=True)
+        except OSError as e: show("couldn't save how many at a time:", e)
+        def go(): self.places = self.allowed(); self.wake.set(); show(f"set to {n} at a time" if n else f"set to automatic, up to {self.places} videos at once")
+        self.loop.call_soon_threadsafe(go)
+
     def people(self):
         """How many different people have a video being worked on or in line right now (the website shows it)."""
         return len({j.who for j in list(self.jobs.values()) if not j.photo and j.state in ("waiting", "working")})
 
     def title(self):
         n = sum(bool(j.r and j.r.paused) for j in self.working())
-        head = "DLSS 5: " + ("off" if not self.on else "connecting" if not self.linked else f"on, {n} paused for a game" if n else "on")
+        head = "DLSS 5: " + ("off" if not self.on else "connecting" if not self.linked else ", ".join(["on"] + [f"{self.most} at a time"] * bool(self.most) + [f"{n} paused" + ("" if self.most else " for a game")] * bool(n)))
         return "\n".join([head, *self.stats()])[:127]      # Windows takes no more, and the icon would stop
 
     def stats(self):
@@ -396,6 +412,7 @@ class Server:
         """Who goes next. Photos first (they take seconds), then whoever has the least going on right now, then whoever waited longest."""
         now = self.working(); busy = Tally(j.who for j in now); videos = sum(not j.photo for j in now); longs = sum(j.long for j in now)
         can = [j for j in list(self.line) if (len(now) - videos < 1 if j.photo else videos < self.places and not (j.long and longs >= max(1, self.places - 1)))]
+        if self.most and len(now) >= self.most: return None                # picked by hand = that many of everything. Automatic: one photo may go next to the videos
         return min(can, key=lambda j: (not j.photo, busy[j.who], j.since), default=None)
 
     async def room(self, j):
@@ -410,8 +427,8 @@ class Server:
         """A game on this PC comes first: fewer at the same time. The ones too many stand still until there is a place again."""
         now = [j for j in self.working() if j.r]; game = games.playing()
         if not game and self.total - card() - sum(map(takes, now)) > OTHERS: game = "something that uses the graphics card a lot"
-        if (game is None) != (self.game is None): show(f"{game} is running, up to {at_once(self.total)} videos at once" if game else f"no game running, up to {at_once_alone(self.total)} videos at once")
-        self.game = game; self.places = at_once(self.total) if game else at_once_alone(self.total)
+        new = (game is None) != (self.game is None); self.game = game; self.places = self.allowed()
+        if new: show(f"{game or 'no game'}{' is' if game else ''} running, " + (f"stays at {self.most} at a time" if self.most else f"up to {self.places} videos at once"))
         for n, j in enumerate(sorted((j for j in now if not j.photo), key=lambda j: j.began)):
             stop = n >= self.places
             if j.r.paused != stop and (not stop or time.time() - j.began > 10): j.r.pause(stop)      # not while it's still starting its programs
@@ -561,9 +578,13 @@ def tray(server):
     except ImportError: return None
     def picture(color):
         i = Image.new("RGBA", (64, 64)); d = ImageDraw.Draw(i); d.rounded_rectangle((2, 2, 61, 61), 14, fill=color); d.text((32, 33), "5", fill="white", anchor="mm", font_size=50, stroke_width=2, stroke_fill="white"); return i
+    def number(n): return lambda i, m: server.limit(n)       # pystray takes no more than these two
     item = pystray.MenuItem
     icon = pystray.Icon("questshade-dlss5", picture((90, 170, 30, 255)), "DLSS 5 server", pystray.Menu(
         *(item(lambda i, n=n: server.stats()[n], None, enabled=False) for n in range(3)), pystray.Menu.SEPARATOR,
+        item(lambda i: f"How many at a time: {server.most or 'automatic'}", pystray.Menu(
+            item(f"Automatic ({at_once_alone(server.total)}, or {at_once(server.total)} while a game runs)", lambda i, m: server.limit(None), checked=lambda i: server.most is None, radio=True),
+            *(item(str(n), number(n), checked=lambda i, n=n: server.most == n, radio=True) for n in CHOICES))),
         item("Show the log", lambda i, m: os.startfile(HOME / "server.log")),
         item(lambda i: "Turn the server off (throws away what's on it)" if server.on else "Turn the server on", lambda i, m: server.switch(not server.on))))
     # Any click only opens the menu. A normal click used to switch the server off, and that threw away everybody's videos (2026-12-22).
