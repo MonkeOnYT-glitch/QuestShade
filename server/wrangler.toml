@@ -15,3 +15,12 @@ crons = ["*/2 * * * *"]
 name = "ANY"
 namespace_id = "5201"
 simple = { limit = 120, period = 60 }
+
+# People looking at the website right now (src/site.js).
+[[durable_objects.bindings]]
+name = "SITE"
+class_name = "Site"
+
+[[migrations]]
+tag = "site1"
+new_sqlite_classes = ["Site"]

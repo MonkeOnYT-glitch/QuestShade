@@ -1,4 +1,6 @@
 import { discordTick, interaction } from "./discord.js";
+import { Site, site } from "./site.js";
+export { Site };
 
 const ALLOWED = {
   Color: ["Enabled", "Exposure", "Contrast", "Saturation", "HueShift", "ColorFilter"],
@@ -54,6 +56,7 @@ export default {
       if (!(await env.ANY.limit({ key: await address(req) })).success) return err(429, "Slow down. Try again in a minute");
       if (parts.length === 0) return json({ ok: true, service: "QuestShade presets" });
       if (parts[0] === "api" && parts[1] === "here" && req.method === "GET") return await here(req, env, parts[2]);
+      if (parts[0] === "api" && parts[1] === "site" && parts.length === 2 && req.method === "GET") return await site(req, env, await address(req));
       if (parts[0] === "api" && parts[1] === "stream") return await setup(req, env, parts[2], parts[3]);
       if (parts[0] !== "api" || parts[1] !== "presets") return err(404, "Not found");
       const id = parts[2], action = parts[3];
