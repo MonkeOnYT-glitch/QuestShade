@@ -93,14 +93,15 @@
   const uniq = l => l.filter((n, i) => l.findIndex(x => plain(x) === plain(n)) === i);
   const many = (n, w) => n + " " + w + (n === 1 ? "" : "s");
   // Somebody the search found, as the menu needs it.
+  const KIND = { a: "Meta name", o: "GoPro overlay", m: "Preset maker" };
   const card = p => {
-    const now = uniq(p.names.filter(x => x.c).map(x => x.n)), old = uniq(p.names.map(x => x.n)).filter(n => !now.some(x => plain(x) === plain(n)));
-    return { person: p.id, name: now[0] || old[0], title: now.join(" / ") || old[0], old: now.length ? old : old.slice(1), side: ago(p.seen), presets: p.presets, alone: p.alone, own: p.own, banned: p.banned };
+    const cur = ["a", "o", "m"].flatMap(k => p.names.filter(x => x.c && x.k === k)), now = uniq(cur.map(x => x.n)), old = uniq(p.names.map(x => x.n)).filter(n => !now.some(x => plain(x) === plain(n)));
+    return { person: p.id, name: now[0] || old[0], title: now.join(" / ") || old[0], kinds: cur.map(x => KIND[x.k] + ": " + x.n).join(" · "), old: now.length ? old : old.slice(1), side: ago(p.seen), presets: p.presets, alone: p.alone, own: p.own, banned: p.banned };
   };
   const maker = m => ({ name: m.name, title: m.name, old: [], side: "preset maker", presets: m.presets, people: m.people, alone: [] });
 
   function main(note) {
-    const find = el("input", { type: "text", maxLength: 40, autocomplete: "off", spellcheck: false, placeholder: "Any name they use or used before" }), hits = el("div", { className: "who" }), say = el("p"), lerr = el("p", { className: "err", role: "alert" });
+    const find = el("input", { type: "text", maxLength: 40, autocomplete: "off", spellcheck: false, placeholder: "Meta name, GoPro name or preset maker, also old ones" }), hits = el("div", { className: "who" }), say = el("p"), lerr = el("p", { className: "err", role: "alert" });
     let turn = 0, wait = 0;
     const row = (c, pick) => el("button", { type: "button", onclick: pick }, el("span", {}, el("b", { textContent: c.title }), c.banned ? el("i", { textContent: "banned" }) : null, c.old.length ? el("small", { textContent: "Before: " + c.old.join(", ") }) : null), el("span", { textContent: c.side }));
     const look = async () => {
@@ -110,7 +111,7 @@
       const l = r.people.map(card), old = k ? data.makers.filter(m => plain(m.name).includes(k)).slice(0, 10).map(maker) : [];
       hits.replaceChildren(...[...l, ...old].map(c => row(c, () => chosen(c)))); hits.hidden = !hits.children.length;
       if (k.length >= 3) { hits.hidden = false; hits.append(row({ title: `Ban the name “${q}”`, old: [], side: "everybody who uses it" }, () => chosen({ name: q, title: q, old: [], alone: [], people: 0 }))); }
-      say.textContent = !k ? (l.length ? "Played most recently:" : "Nobody here yet. Players show up after they update and start the game, if they gave themselves a name.") : l.length + old.length ? many(l.length + old.length, "match").replace("matchs", "matches") + ":" : "Nobody found with that name.";
+      say.textContent = !k ? (l.length ? "Played most recently:" : "Nobody here yet. Players show up after they update and start the game.") : l.length + old.length ? many(l.length + old.length, "match").replace("matchs", "matches") + ":" : k.length >= 3 ? "Nobody found with that name. You can still ban it: it works on Meta names too, also for people who hide from this search." : "Nobody found with that name.";
     };
     find.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(look, 250); });
     const list = el("div", { className: "list" }, ...data.bans.map(b => {
@@ -138,10 +139,10 @@
       go.hidden = true; sure.hidden = false;
       sure.replaceChildren(el("div", { className: "sure" }, el("p", { textContent: `Ban ${c.person ? "" : "everybody called "}“${c.name}” from ${what === 2 ? "all of QuestShade" : "DLSS 5 and shared presets"} ${time}?` }),
         c.own ? el("p", { textContent: "Careful: this player uses your name. It could be you!" }) : null,
-        c.person ? el("p", { textContent: (c.alone.length && names.checked ? "This player gets banned, and anybody else who uses the names above." : "Only this player gets banned.") + " A new name doesn't help them." }) : el("p", { textContent: (c.people > 1 ? `Up to ${c.people} different people shared presets with this name. ` : "") + "Everybody who uses this name gets banned, so make sure it isn't a common one." }),
+        c.person ? el("p", { textContent: (c.alone.length && names.checked ? "This player gets banned, and anybody else who uses the names above." : "Only this player gets banned.") + " A new name doesn't help them." }) : el("p", { textContent: (c.people > 1 ? `Up to ${c.people} different people shared presets with this name. ` : "") + "Everybody who uses this as their Meta name, GoPro name or preset maker name gets banned, so make sure it isn't a common one." }),
         el("div", { className: "row" }, yes, el("button", { type: "button", textContent: "Cancel", onclick: again }))));
       yes.focus();
-    } }, el("div", { className: "one" }, el("div", {}, el("b", { textContent: c.title }), el("small", { textContent: [c.person ? "Last seen: " + c.side : "Everybody who uses this name", c.presets ? many(c.presets, "shared preset") : ""].filter(Boolean).join(" · ") }), c.old.length ? el("small", { textContent: "Names before: " + c.old.join(", ") }) : null), el("button", { type: "button", textContent: "Back", onclick: () => main() })),
+    } }, el("div", { className: "one" }, el("div", {}, el("b", { textContent: c.title }), el("small", { textContent: [c.person ? "Last seen: " + c.side : "Everybody who uses this name", c.presets ? many(c.presets, "shared preset") : ""].filter(Boolean).join(" · ") }), c.kinds ? el("small", { textContent: c.kinds }) : null, c.old.length ? el("small", { textContent: "Names before: " + c.old.join(", ") }) : null), el("button", { type: "button", textContent: "Back", onclick: () => main() })),
       el("div", { className: "t f" }, el("b", { textContent: "How long" }), long, own), el("div", { className: "t f" }, el("b", { textContent: "What to block" }), kinds, info), el("label", { className: "t" }, "Reason", why),
       c.person && c.alone.length ? el("label", { className: "check" }, names, el("span", { textContent: "Also ban " + (c.alone.length === 1 ? "the name " : "the names ") + c.alone.map(n => `“${n}”`).join(", ") + ", so they can't come back with " + (c.alone.length === 1 ? "it" : "them") })) : null,
       c.presets ? el("label", { className: "check" }, hide, el("span", { textContent: c.presets === 1 ? "Also hide their preset" : `Also hide their ${c.presets} presets` })) : null, err, go, sure);
