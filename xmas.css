@@ -121,8 +121,6 @@ nav { transition: background .3s, border-color .3s, opacity .6s; }
   .xmas .hero-inner { padding-top: 104px; }
 }
 
-@media (orientation: portrait) { .xmas footer button { display: none; } } /* until the upright video is there */
-
 /* short laptop screens: keep the hat below the menu */
 @media (max-height: 790px) and (min-width: 761px) {
   .xmas .hero { min-height: 700px; }

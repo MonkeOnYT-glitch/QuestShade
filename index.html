@@ -34,7 +34,7 @@
     r.classList.add("xmas");
     try { seen = localStorage.getItem("qs-xmas"); } catch {}
     const plain = !h && !location.search && now < new Date(2027, 0, 1) && seen !== now.toDateString() && !(navigator.connection && navigator.connection.saveData) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if ((ask || plain) && innerWidth >= innerHeight) { r.classList.add("opening"); setTimeout(() => { if (!r.classList.contains("xready")) r.classList.remove("opening"); }, 5000); } // never hides the page if xmas.js doesn't load
+    if (ask || plain) { r.classList.add("opening"); setTimeout(() => { if (!r.classList.contains("xready")) r.classList.remove("opening"); }, 5000); } // never hides the page if xmas.js doesn't load
   })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
