@@ -5,7 +5,7 @@ sends anything. The icon next to the clock shows how many it did, and turns it o
     server.py                                 be the server
     server.py --file in.mp4 out.mp4 [json]    just do one video or photo (.png) on this PC (nothing is sent anywhere)
 """
-import asyncio, ctypes, hashlib, hmac, json, logging, logging.handlers, msvcrt, os, secrets, shutil, struct, subprocess, sys, threading, time
+import asyncio, ctypes, hashlib, hmac, json, logging, logging.handlers, msvcrt, os, re, secrets, shutil, struct, subprocess, sys, threading, time
 from collections import Counter as Tally
 from pathlib import Path
 
@@ -63,7 +63,9 @@ def begins_right(photo, b):
 
 def write(path, text):
     """Never leaves half a file, even if the power goes."""
-    t = path.with_suffix(".new"); t.write_text(text, encoding="utf8"); os.replace(t, path)
+    t = path.with_suffix(".new")
+    with open(t, "w", encoding="utf8") as f: f.write(text); f.flush(); os.fsync(f.fileno())       # really on the disk before it takes the old one's place. Without this a power cut left only zeros (2026-12-25)
+    os.replace(t, path)
 
 
 def card(what="free"):
@@ -97,7 +99,19 @@ class Counter:
         except (OSError, ValueError, TypeError): pass
         self.path = path; self.n = dict(videos=0, photos=0, seconds=0.0)
         try: self.n.update({k: v for k, v in json.loads(path.read_text(encoding="utf8")).items() if k in self.n and isinstance(v, (int, float))})
-        except (OSError, ValueError, AttributeError): pass
+        except FileNotFoundError: pass
+        except (OSError, ValueError, AttributeError): self.from_log()
+
+    def from_log(self):
+        """The file is damaged: every finished clip also wrote the count into the log."""
+        most = dict(videos=0, photos=0)
+        for p in (self.path.with_name("server.log" + x) for x in (".2", ".1", "")):
+            try: t = p.read_text(encoding="utf8", errors="replace")
+            except OSError: continue
+            for v, f in re.findall(r"([\d,]+) videos?, ([\d,]+) photos? done", t): most = dict(videos=max(most["videos"], int(v.replace(",", ""))), photos=max(most["photos"], int(f.replace(",", ""))))
+        self.n.update(most); show(f"the counter's file was damaged, took the numbers from the log: {self.text()}")
+        try: write(self.path, json.dumps(self.n))
+        except OSError as e: show("couldn't save the counter:", e)
 
     def add(self, photo, seconds, who=None):
         code = who[:5] if isinstance(who, str) and len(who) >= 5 else None
