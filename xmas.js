@@ -122,27 +122,30 @@
     const others = [...document.body.children].filter(e => e !== o && e.tagName !== "SCRIPT" && !e.inert); others.forEach(e => e.inert = true);
     string.style.visibility = "hidden";
 
-    let box = null, done = false, began = false, raf = 0, slow = 0;
+    let box = null, done = false, began = false, warmed = false, raf = 0, slow = 0;
     const put = (e, r) => { e.style.width = r[2] * box.s + "px"; e.style.height = r[3] * box.s + "px"; e.style.transform = `translate(${box.x + r[0] * box.s}px,${box.y + r[1] * box.s}px)`; };
     const fit = () => {                                 // fills the screen as long as no letters get cut off
       const w = o.clientWidth, h = o.clientHeight, s = Math.min(Math.max(w / V.W, h / V.H), w / (.9 * V.W), h / (.88 * V.H)); box = { s, x: (w - s * V.W) / 2, y: (h - s * V.H) / 2 };
       Object.assign(v.style, { left: box.x + "px", top: box.y + "px", width: s * V.W + "px", height: s * V.H + "px" }); V.words.forEach((q, i) => put(words[i], q.slice(1))); put(fromEl, V.from.slice(1)); put(fly, V.icon);
     };
     const label = () => { sound.lastElementChild.textContent = v.muted ? "Tap for sound" : "Sound on"; $(".on", sound).style.display = v.muted ? "none" : ""; $(".off", sound).style.display = v.muted ? "" : "none"; };
+    // everything heavy happens 1.5 s before the change, behind the video, so the change itself never stutters
+    const warm = () => {
+      if (warmed) return; warmed = true; others.forEach(e => e.inert = false); o.classList.add("warm"); root.classList.add("xhold", "xland"); root.classList.remove("opening", "xready");
+      if (hero) hero.play().catch(() => {}); if (bulbs.length !== V.wire[0][5] * 2) lights(); string.style.visibility = ""; [...words, fromEl, fly].forEach(e => { e.style.opacity = .01; e.style.visibility = "visible"; });
+    };
+    o.addEventListener("wheel", e => e.preventDefault(), { passive: false }); o.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
     const finish = quick => {
-      if (done) return; done = true; cancelAnimationFrame(raf); clearTimeout(slow); note(); removeEventListener("resize", fit); removeEventListener("keydown", esc); others.forEach(e => e.inert = false);
+      if (done) return; warm(); done = true; cancelAnimationFrame(raf); clearTimeout(slow); note(); removeEventListener("resize", fit); removeEventListener("keydown", esc); if (scrollY) scrollTo({ top: 0, behavior: "instant" });
       if (/^#christmas$/i.test(location.hash)) history.replaceState(null, "", location.pathname);
-      if (hero) hero.play().catch(() => {});
-      root.classList.add("xhold"); root.classList.remove("opening", "xready"); o.classList.add("go"); if (quick) o.classList.add("quick");
-      if (bulbs.length !== V.wire[0][5] * 2) lights(); string.style.visibility = "";
+      o.classList.add("go"); if (quick) o.classList.add("quick");
       const landed = () => root.classList.remove("xhold");
-      if (quick) { from = null; hang(); landed(); const v0 = v.volume, t0 = performance.now(); const off = setInterval(() => { const k = 1 - (performance.now() - t0) / 450; if (k <= 0) { clearInterval(off); v.pause(); } else v.volume = v0 * k; }, 40); setTimeout(() => { o.remove(); xo = null; }, 650); return; }
-      root.classList.add("xland");
+      if (quick) { [...words, fromEl, fly].forEach(e => e.remove()); root.classList.remove("xland"); from = null; hang(); landed(); const v0 = v.volume, t0 = performance.now(); const off = setInterval(() => { const k = 1 - (performance.now() - t0) / 450; if (k <= 0) { clearInterval(off); v.pause(); } else v.volume = v0 * k; }, 40); setTimeout(() => { o.remove(); xo = null; }, 650); return; }
       // lights: from where the video has them to under the menu bar
       from = { ...box }; morph = 0; string.style.zIndex = 201; hang(); const t0 = performance.now(), ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
       const run = t => { const k = Math.min(1, Math.max(0, (t - t0) / 1150)); morph = ease(k); hang(); if (k < 1) requestAnimationFrame(run); else { from = null; morph = 1; string.style.zIndex = ""; hang(); } }; requestAnimationFrame(run);
       // icon and hat fly onto the logo, the letters turn over into the title
-      [...words, fromEl, fly].forEach(e => e.style.visibility = "visible");
+      [...words, fromEl, fly].forEach(e => e.style.opacity = "");
       const goal = logo.getBoundingClientRect().width ? logo : small, at = (e, r) => { const a = e.getBoundingClientRect(); return { x: r.left, y: r.top, k: r.width / (parseFloat(e.style.width) || a.width) }; }, T = r => `translate(${r.x}px,${r.y}px) scale(${r.k ?? 1})`, now = e => e.style.transform + " scale(1)";
       const g = at(fly, goal.getBoundingClientRect()), a = fly.getBoundingClientRect(), mid = { x: (a.left * .45 + g.x * .55) + (goal === small ? 26 : 0), y: Math.min(a.top, g.y) * .9 + Math.max(a.top, g.y) * .1 - 26, k: 1 + (g.k - 1) * .5 };
       fly.animate([{ transform: now(fly), easing: "cubic-bezier(.5,0,.7,.6)" }, { transform: T(mid), offset: .55, easing: "cubic-bezier(.3,.4,.3,1)" }, { transform: T(g) }], { duration: 1150, fill: "forwards" }).finished.then(() => {
@@ -158,7 +161,7 @@
       setTimeout(() => ghost.remove(), 1260); setTimeout(() => { v.pause(); o.remove(); xo = null; landed(); }, 1950);
     };
     const esc = e => { if (e.key === "Escape") finish(true); };
-    const watch = () => { if (done) return; if (v.currentTime >= CHANGE) return finish(false); raf = requestAnimationFrame(watch); };
+    const watch = () => { if (done) return; if (v.currentTime >= CHANGE - 1.5) warm(); if (v.currentTime >= CHANGE) return finish(false); raf = requestAnimationFrame(watch); };
     const patience = ms => { clearTimeout(slow); slow = setTimeout(() => { if (!done && play.hidden) finish(true); }, ms); };   // a slow connection never keeps anyone from the page
     const start = () => { const p = v.play(); if (p) p.catch(e => { if (done) return; if (e.name === "NotAllowedError") { if (!v.muted) { v.muted = true; label(); return start(); } clearTimeout(slow); sound.hidden = true; v.poster = M + "open-" + shape + ".jpg"; play.hidden = false; } }); };
     const loud = () => { if (v.muted) { v.muted = false; if (v.currentTime < 4) v.currentTime = 0; } else v.muted = true; label(); if (v.paused) start(); };

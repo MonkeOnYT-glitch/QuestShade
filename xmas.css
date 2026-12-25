@@ -94,7 +94,9 @@
 #xo [hidden] { display: none; }
 #xo.go { pointer-events: none; }
 #xo.go .xtop { opacity: 0; }
-#xo.go .xbg { background: linear-gradient(#162548 2%, #212f5b 15%, #28386b 30%, #293767 42%, #2a3a6d 55%, #2a4280 70%, #243e7b 85%, #1f3a72 98%); opacity: 0; transition: opacity 1s ease .08s; }
+#xo .xbg, #xo video { will-change: opacity; }
+#xo.warm .xbg { background: linear-gradient(#162548 2%, #212f5b 15%, #28386b 30%, #293767 42%, #2a3a6d 55%, #2a4280 70%, #243e7b 85%, #1f3a72 98%); }
+#xo.go .xbg { opacity: 0; transition: opacity 1s ease .08s; }
 #xo.go video { opacity: 0; transition: opacity .24s linear; } /* quick, so the letters never show twice */
 #xo.go.quick .xbg { background: #070a16; transition: opacity .5s ease; }
 #xo.go.quick video { transition: opacity .5s ease; }
@@ -120,3 +122,10 @@ nav { transition: background .3s, border-color .3s, opacity .6s; }
 }
 
 @media (orientation: portrait) { .xmas footer button { display: none; } } /* until the upright video is there */
+
+/* short laptop screens: keep the hat below the menu */
+@media (max-height: 790px) and (min-width: 761px) {
+  .xmas .hero { min-height: 700px; }
+  .xmas .hero-inner { padding-top: 72px; }
+  .xmas .hero .xhatted .logo, .xmas .hero .xhatted > img:first-child { width: 68px; height: 68px; }
+}
