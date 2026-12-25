@@ -1,5 +1,6 @@
 // The owner's ban menu (Ctrl+F1, typing admin, five taps on the big logo, or #admin). This is only the form: the password is checked on the server and every action there needs
 // the sign-in it hands out, so there is nothing in here to get around. The sign-in lives in this page's memory only, never saved.
+// What is saved is a number that says "signed in from here before", so strangers guessing passwords can't lock the owner out. It opens nothing.
 (() => {
   if (window.top !== window.self) return;   // never inside somebody else's page
   const API = location.hostname === "127.0.0.1" ? "http://127.0.0.1:8832/api/boss/" : "https://questshade-presets.questshade.workers.dev/api/boss/";
@@ -49,6 +50,7 @@
   #boss hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
   @media (max-width: 520px) { #boss .in { padding: 18px 16px; } #boss .own { grid-template-columns: 1fr 1fr; } }`;
 
+  const here = v => { try { if (v) localStorage.setItem("qs-here", v); return localStorage.getItem("qs-here") || undefined; } catch { } };
   const ask = async (what, body) => {
     let r, j = null;
     try { r = await fetch(API + what, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer", headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body || {}) }); j = await r.json(); }
@@ -69,7 +71,7 @@
 
   function signIn(note) {
     const p = el("input", { type: "password", name: "password", autocomplete: "current-password", required: true, maxLength: 200 }), err = el("p", { className: "err", role: "alert" }), go = el("button", { className: "go", textContent: "Sign in" });
-    show("Ban menu", note ? el("p", { textContent: note }) : null, el("form", { onsubmit: e => { e.preventDefault(); work(go, err, async () => { const r = await ask("in", { password: p.value }); p.value = ""; token = r.token; data = await ask("list"); main(); }); } },
+    show("Ban menu", note ? el("p", { textContent: note }) : null, el("form", { onsubmit: e => { e.preventDefault(); work(go, err, async () => { const r = await ask("in", { password: p.value, device: here() }); p.value = ""; token = r.token; here(r.device); data = await ask("list"); main(); }); } },
       el("input", { type: "text", name: "username", autocomplete: "username", value: "QuestShade", hidden: true }), el("label", { className: "t" }, "Password", p), err, go));
     p.focus();
   }
@@ -79,7 +81,7 @@
     show("Choose your password", el("p", { textContent: "Only you will know it: the server keeps a scrambled version that can't be turned back. Four random words are strong and easy to remember." }),
       el("form", { onsubmit: e => { e.preventDefault(); work(go, err, async () => {
         if (a.value !== b.value) throw new Error("The two passwords aren't the same");
-        const r = await ask("new", { code, password: a.value }); code = null; a.value = b.value = ""; token = r.token; data = await ask("list"); main("Password saved. You're signed in.");
+        const r = await ask("new", { code, password: a.value, device: here() }); code = null; a.value = b.value = ""; token = r.token; here(r.device); data = await ask("list"); main("Password saved. You're signed in.");
       }); } }, el("input", { type: "text", name: "username", autocomplete: "username", value: "QuestShade", hidden: true }), el("label", { className: "t" }, el("span", {}, "New password ", el("small", { textContent: "at least 12 characters" })), a), el("label", { className: "t" }, "Same password again", b), err, go));
     a.focus();
   }
