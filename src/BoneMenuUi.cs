@@ -774,7 +774,7 @@ namespace QuestShade
         }
 
         // Beta page highlights: the active slow-mo level and camera style are shown in green; the record button says what it does.
-        private static readonly FunctionElement[] _slowBtns = new FunctionElement[4], _styleBtns = new FunctionElement[10];
+        private static readonly FunctionElement[] _styleBtns = new FunctionElement[10];
         private static FunctionElement _moveRecBtn;
         // Timeline page: live status, play / render labels and the time slider following the playhead.
         private static FunctionElement _tlStatus, _tlPlay, _tlRender;
@@ -799,16 +799,11 @@ namespace QuestShade
                 SettingTimeSlider = false;
             }
         }
-        private static int _markedSlow = -1; private static CamMode _markedMode = (CamMode)(-1); private static string _markedRec;
+        private static CamMode _markedMode = (CamMode)(-1); private static string _markedRec;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void MarkBeta(int slowLevel, CamMode mode, bool recordingMove, float seconds, float fov)
+        public static void MarkBeta(CamMode mode, bool recordingMove, float seconds, float fov)
         {
-            if (slowLevel != _markedSlow)
-            {
-                _markedSlow = slowLevel;
-                for (int i = 0; i < _slowBtns.Length; i++) if (_slowBtns[i] != null) _slowBtns[i].ElementColor = i == slowLevel ? Color.green : Color.white;
-            }
             if (mode != _markedMode) MarkStyles(mode);
             // The slider belongs to the place the camera sits in now: body cameras have a wider view of their own.
             if (_zoom != null && Mathf.Abs(fov - _zoomShown) > 0.05f)
@@ -843,12 +838,12 @@ namespace QuestShade
             if (h.headFollower != null) foreach (var r in h.headFollower.GetComponentsInChildren<Renderer>(true)) if (r != null && !_noteParts.Exists(x => x.Pointer == r.Pointer)) _noteParts.Add(r);
         }
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void Notify(string msg, float seconds = 2f)
+        public static void Notify(string msg, float seconds = 2f, string title = "QuestShade")
         {
             try { FindNote(); } catch { }
             Notifier.Send(new Notification
             {
-                Title = "QuestShade",
+                Title = title,
                 Message = msg,
                 Type = NotificationType.Information,
                 PopupLength = seconds,

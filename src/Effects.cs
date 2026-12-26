@@ -435,7 +435,7 @@ namespace QuestShade
                 _data = main.GetComponent<UniversalAdditionalCameraData>();
                 Mod.Log.Msg($"Bound to camera '{main.name}'");
             }
-            RegisterCameraEvent(); // hiding your body needs it even with effects off
+            RegisterCameraEvent(); // QS Extras (hiding your body) needs it even with effects off
             if (_data == null) return;
 
             bool want = cfg.Enabled && !Bans.All && _hasAnything && EnsureShader();
@@ -511,7 +511,7 @@ namespace QuestShade
         {
             if (cam == null) return;
             bool head = _cam != null && cam.Pointer == _cam.Pointer, lens = !head && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer;
-            SelfHide.BeginCamera(head); Blood.BeginCamera(head); Panels.BeginCamera(head);
+            ExtrasLink.Camera(head); Panels.BeginCamera(head);
             if ((WorldFx.Active && (head || lens)) || (head && _liveDof)) ShadowMap.Matrices(cam, lens, _cfg);
             WorldFx.BeginCamera(cam, head, lens, _mat);
         }

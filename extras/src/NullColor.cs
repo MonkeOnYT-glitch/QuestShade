@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace QuestShade
+namespace QuestShadeExtras
 {
     // Nullbodies in any colour. Everything orange about them sits in four pictures on one material (skin, wires, edge ramp, wounds),
     // so those are repainted and the game keeps drawing the body itself: same detail, both eyes, every camera.

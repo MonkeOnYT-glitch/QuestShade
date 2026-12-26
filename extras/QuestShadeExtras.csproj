@@ -1,0 +1,72 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- QS Extras: its own mod next to QuestShade. Always the same version as QuestShade, in the same release. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputPath>bin\Quest\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AssemblyName>QuestShadeExtras</AssemblyName>
+    <RootNamespace>QuestShadeExtras</RootNamespace>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\QuestShade.csproj')), '&lt;Version&gt;([0-9.]+)&lt;').Groups[1].Value)</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS0618;CS8632</NoWarn>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\BONELAB</GameDir>
+    <ML Condition="'$(ML)' == ''">C:\QSBuild\quest\ml</ML>
+    <IA Condition="'$(IA)' == ''">C:\QSBuild\quest\ia</IA>
+    <Bundles Condition="'$(Bundles)' == ''">C:\QSBuild\bundles</Bundles>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="updater\**;bin\**;obj\**" />
+    <!-- Small parts without anything of QuestShade in them, shared as source. Extras runs without QuestShade.dll too. -->
+    <Compile Include="..\src\Ini.cs" Link="Shared\Ini.cs" />
+    <Compile Include="..\src\BanList.cs" Link="Shared\BanList.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="MelonLoader"><HintPath>$(ML)\MelonLoader.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(ML)\Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>$(ML)\Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>$(IA)\Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppSystem"><HintPath>$(IA)\Il2CppSystem.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(IA)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.XRModule"><HintPath>$(IA)\UnityEngine.XRModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.VRModule"><HintPath>$(IA)\UnityEngine.VRModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(IA)\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(IA)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>$(IA)\UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UIModule"><HintPath>$(IA)\UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AssetBundleModule"><HintPath>$(IA)\UnityEngine.AssetBundleModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.Il2CppAssetBundleManager"><HintPath>$(ML)\UnityEngine.Il2CppAssetBundleManager.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(IA)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppSLZ.Marrow"><HintPath>$(IA)\Il2CppSLZ.Marrow.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.RenderPipelines.Core.Runtime"><HintPath>$(IA)\Unity.RenderPipelines.Core.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BoneLib"><HintPath>$(GameDir)\Mods\BoneLib.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(Bundles)\android\questshadeextras" LogicalName="QuestShadeExtras.Bundles.android" Condition="Exists('$(Bundles)\android\questshadeextras')" />
+  </ItemGroup>
+
+  <Target Name="RequireShaderPack" BeforeTargets="Build" Condition="!Exists('$(Bundles)\android\questshadeextras')">
+    <Error Text="Shader pack missing at $(Bundles)\android\questshadeextras. Build it with Unity first (see README)." />
+  </Target>
+
+  <!-- Calls that compile fine and then close the whole game on Quest (the same check as in QuestShade.csproj). -->
+  <Target Name="NoGameKillers" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Killer Include="@(Compile)" Condition="$([System.IO.File]::ReadAllText('%(Compile.FullPath)').Contains('NonAlloc%28'))" />
+      <Killer Include="@(Compile)" Condition="$([System.IO.File]::ReadAllText('%(Compile.FullPath)').Contains('Process.Start%28'))" />
+    </ItemGroup>
+    <Error Condition="'@(Killer)' != ''" Text="Physics NonAlloc calls and Process.Start close the game on Quest: @(Killer)" />
+  </Target>
+  <Target Name="QSVersion" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)QSVersion.cs" Lines="namespace QuestShadeExtras { internal static class BuildInfo { public const string Version = &quot;$(Version)&quot;%3B } }" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)QSVersion.cs" /></ItemGroup>
+  </Target>
+
+</Project>

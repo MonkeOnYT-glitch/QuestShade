@@ -270,7 +270,7 @@ namespace QuestShadeInstaller
             WaitForDevice();
             Step(2);
             Status("Removing QuestShade...");
-            Adb($"shell rm -f {MlDir}/Mods/QuestShade.dll {MlDir}/Plugins/QuestShadeUpdater.dll");
+            Adb($"shell rm -f {MlDir}/Mods/QuestShade.dll {MlDir}/Plugins/QuestShadeUpdater.dll {MlDir}/Mods/QuestShadeExtras.dll {MlDir}/Plugins/QuestShadeExtrasUpdater.dll");
             Log("QuestShade removed. Settings are still in UserData/QuestShade if you reinstall.");
             Step(4);
         }
@@ -688,6 +688,18 @@ namespace QuestShadeInstaller
             Push(plugin, $"{MlDir}/Plugins/QuestShadeUpdater.dll");
             Log($"QuestShade {tag} installed.");
             Detail($"QuestShade {tag}");
+            // QS Extras comes along, like in the zip. QuestShade works without it, so a problem here doesn't stop the install.
+            try
+            {
+                foreach (var (name, folder) in new[] { ("QuestShadeExtras.dll", "Mods"), ("QuestShadeExtrasUpdater.dll", "Plugins") })
+                {
+                    var f = Path.Combine(tmp, name);
+                    Download(Asset(name), f);
+                    Push(f, $"{MlDir}/{folder}/{name}");
+                }
+                Log("QS Extras installed.");
+            }
+            catch (Exception e) { Log("QS Extras not installed (get it in the game: BoneMenu, QuestShade, Download QS Extras): " + e.Message); }
 
             var mods = Adb($"shell ls {MlDir}/Mods");
             if (mods.IndexOf("BoneLib.dll", StringComparison.OrdinalIgnoreCase) < 0)
@@ -711,7 +723,7 @@ namespace QuestShadeInstaller
             }
             else Log("BoneLib is already installed.");
 
-            var others = Adb($"shell ls {MlDir}/Mods").Split('\n').Select(s => s.Trim()).Where(s => s.EndsWith(".dll") && s != "QuestShade.dll" && s != "BoneLib.dll").ToList();
+            var others = Adb($"shell ls {MlDir}/Mods").Split('\n').Select(s => s.Trim()).Where(s => s.EndsWith(".dll") && !s.StartsWith("QuestShade") && s != "BoneLib.dll").ToList();
             if (others.Count > 0) Log($"Kept your other mods: {string.Join(", ", others)}");
             try { Directory.Delete(tmp, true); } catch { }
         }

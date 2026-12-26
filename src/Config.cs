@@ -33,23 +33,25 @@ namespace QuestShade
         public float ShadowMapRange = 6f, ShadowMapBias = 0.02f, ShadowMapSoftness = 1f;
         public float MotionBlurStrength = 0.5f;
         public bool ControllerShortcuts = true;
-        public float DarkMaps = 0.8f, FlashlightBoost = 1f;
+        public float DarkMaps = 0.8f;
         public bool LeftHanded;
         public bool HurtEffect = true;
-        public bool HeadsetHurt = true;                  // PCVR-style hurt (red pulse) and death (colour drains) in your headset
-        public bool NullbodyGlow = true; public Color NullbodyColor = new Color(0.72f, 0.32f, 1f, 1f);
-        public bool SlowMoZoom = true;                   // cinematic auto zoom on the camera while slow-mo is on
+        // Set by QS Extras (ExtrasLink), never from QuestShade.ini. Without Extras they stay off.
+        public bool HeadsetHurt;                         // PCVR-style hurt (red pulse) and death (colour drains) in your headset
+        public float FlashlightBoost;
+        public bool SlowMoZoom;                          // cinematic auto zoom on the camera while slow-mo is on
+        public bool SlowFx;                              // effects while the game is slowed down: all of them on or off
+        public float SlowFxFringe, SlowFxSaturation, SlowFxGrain, SlowFxVignette; // how strong each one is (they fade in and out)
+        public float Wet, Clouds, CloudSpeed = 1f;
         public float TimelineSeconds = 3f;               // seconds between camera timeline keyframes
         public bool TimelineFilm = false, TimelineAutoRecord = false; // Timeline mod: follow its camera during playback, and record it
-        public bool SlowFx = true;                       // effects while the game is slowed down: all of them on or off
-        public float SlowFxFringe = 0.4f, SlowFxSaturation = -0.35f, SlowFxGrain = 0f, SlowFxVignette = 0.35f; // slow-mo effects (fade in and out)
         public bool DirectorPreview;
 #if QS_SHADOW_DEBUG
         public const bool ShadowDebug = true;
 #else
         public const bool ShadowDebug = false;
 #endif
-        public bool RealLights = true, FlashlightBeams = true, Shadows = true;
+        public bool RealLights = true, Shadows = true;
         public float ShadowDarkness = 0.55f;
         public StampMode Timestamp = StampMode.PoliceBodycam;
         public float LessShine = 0.6f, Fisheye = 0f;
@@ -274,25 +276,14 @@ namespace QuestShade
             ControllerShortcuts = ini.Bool("Controls", "Shortcuts", true);
             LeftHanded = ini.Bool("Controls", "LeftHanded", false);
             DarkMaps = Mathf.Clamp(ini.Float("General", "DarkMaps", 0.8f), 0f, 1f);
-            FlashlightBoost = Mathf.Clamp(ini.Float("General", "FlashlightBoost", 1f), 0f, 2f);
             HurtEffect = ini.Bool("Camera", "HurtEffect", true);
-            HeadsetHurt = ini.Bool("General", "HeadsetHurt", true);
-            NullbodyGlow = ini.Bool("Lighting", "NullbodyGlow", true);
-            if (ColorUtility.TryParseHtmlString((ini.Str("Lighting", "NullbodyGlowColor", "#B852FF") ?? "").Trim(), out var nbc)) NullbodyColor = nbc;
-            SlowMoZoom = ini.Bool("Camera", "SlowMoZoom", true);
             TimelineSeconds = Mathf.Clamp(ini.Float("Camera", "TimelineSeconds", 3f), 0.5f, 30f);
             TimelineFilm = ini.Bool("Camera", "TimelineFilm", false);
             TimelineAutoRecord = ini.Bool("Camera", "TimelineAutoRecord", false);
             _filmMigrated = !ini.HasKey("Camera", "TimelineFilmDefaultOff"); // 2.0.17: off once for everyone, after that it stays how you set it
             if (_filmMigrated) TimelineFilm = TimelineAutoRecord = false;
-            SlowFx = ini.Bool("Camera", "SlowFx", true);
-            SlowFxFringe = Mathf.Clamp01(ini.Float("Camera", "SlowFxFringe", 0.4f));
-            SlowFxSaturation = Mathf.Clamp(ini.Float("Camera", "SlowFxSaturation", -0.35f), -1f, 1f);
-            SlowFxGrain = Mathf.Clamp01(ini.Float("Camera", "SlowFxGrain", 0f));
-            SlowFxVignette = Mathf.Clamp01(ini.Float("Camera", "SlowFxVignette", 0.35f));
             RealLights = ini.Bool("Lighting", "RealLights", true);
             LessShine = Mathf.Clamp01(ini.Float("Lighting", "LessShine", 0.6f));
-            FlashlightBeams = ini.Bool("Lighting", "FlashlightBeams", true);
             Shadows = ini.Bool("Lighting", "BodyShadow3", true);
             ShadowMap = ini.Bool("Lighting", "ShadowMap", true);
             ShadowMapCpuMatrices = ini.Bool("Lighting", "ShadowMapCpuMatrices", false);
@@ -705,12 +696,8 @@ namespace QuestShade
             SetKey("Controls", "LeftHanded", LeftHanded ? "true" : "false");
             SetKey("General", "DarkMaps", DarkMaps.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("General", "LampLight", LampLight ? "true" : "false"); SetKey("Lighting", "SoftShadows", SoftShadows ? "true" : "false");
-            SetKey("General", "FlashlightBoost", FlashlightBoost.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("Camera", "HurtEffect", HurtEffect ? "true" : "false");
-            SetKey("General", "HeadsetHurt", HeadsetHurt ? "true" : "false");
-            SetKey("Lighting", "NullbodyGlow", NullbodyGlow ? "true" : "false"); SetKey("Lighting", "NullbodyGlowColor", Hex(NullbodyColor));
             
-            SetKey("Camera", "SlowMoZoom", SlowMoZoom ? "true" : "false");
             SetKey("DLSS5", "On", Dlss ? "true" : "false"); SetKey("DLSS5", "SendEverything", DlssAuto ? "true" : "false"); SetKey("DLSS5", "LosslessFiles", DlssLossless ? "true" : "false"); SetKey("DLSS5", "Look", DlssLook.ToString()); SetKey("DLSS5", "KeepFaceLighting", DlssKeepFaces ? "true" : "false"); SetKey("DLSS5", "DeleteNormalPhoto", DlssDeletePhoto ? "true" : "false"); SetKey("DLSS5", "Passes", DlssPasses.ToString());
             SetKey("DLSS5", "Strength", F(DlssStrength)); SetKey("DLSS5", "Light", F(DlssLight)); SetKey("DLSS5", "Detail", F(DlssDetail)); SetKey("DLSS5", "Skin", F(DlssSkin)); SetKey("DLSS5", "Colours", F(DlssColours));
             SetKey("Camera", "CameraSeesMenu", CameraSeesMenu ? "true" : "false");
@@ -718,11 +705,7 @@ namespace QuestShade
             SetKey("Camera", "TimelineSeconds", F(TimelineSeconds));
             SetKey("Camera", "TimelineFilm", TimelineFilm ? "true" : "false");
             SetKey("Camera", "TimelineAutoRecord", TimelineAutoRecord ? "true" : "false"); SetKey("Camera", "TimelineFilmDefaultOff", "true");
-            SetKey("Camera", "SlowFx", SlowFx ? "true" : "false");
-            SetKey("Camera", "SlowFxFringe", F(SlowFxFringe)); SetKey("Camera", "SlowFxSaturation", F(SlowFxSaturation));
-            SetKey("Camera", "SlowFxGrain", F(SlowFxGrain)); SetKey("Camera", "SlowFxVignette", F(SlowFxVignette));
             SetKey("Lighting", "RealLights", RealLights ? "true" : "false");
-            SetKey("Lighting", "FlashlightBeams", FlashlightBeams ? "true" : "false");
             SetKey("Lighting", "BodyShadow3", Shadows ? "true" : "false");
             SetKey("Lighting", "ShadowDarkness", ShadowDarkness.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("Lighting", "LessShine", LessShine.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));

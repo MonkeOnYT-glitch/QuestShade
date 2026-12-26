@@ -16,7 +16,7 @@ namespace QuestShade
         public float CamLightPower = 1f, Steady = 0f, GunShake = 0.5f;
         public float GunCamUp = 0.07f, GunCamBack = 0.14f, GunCamSide = 0f;
         // Headset
-        public bool HeadsetEffects = true, HeadsetDof, HideSelf, HeadOnNeck = true;
+        public bool HeadsetEffects = true, HeadsetDof, HeadOnNeck = true;
         public float HeadsetBlur = 0f, HeadsetDirt = 0f, HeadsetZoom = 1f, HeadsetGlow = 1f;
         public Overlay OverlayHeadset = Overlay.Off, OverlayCamera = Overlay.Off;
         public float OverlayStrength = 0.7f;
@@ -28,10 +28,9 @@ namespace QuestShade
             return b.ToString().Trim();
         }
         // World
-        public float Wet = 0f, Reflections = 1f, Clouds = 0f, CloudSpeed = 1f;
+        public float Reflections = 1f;
         public bool LateDepth = true; // ini only: false = the old, slower way of getting the headset's depth
         public bool PlayerShadows = true, WallShadows = true, GuessSun = true;
-        public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow = 0f; public string BloodTexture = "";
         // Menu
         public bool MenuSkin = true, DynamicPerf = true, SmoothTurning = true; public ShadowRes ShadowQuality = ShadowRes.High; public PerfMode Perf = PerfMode.Custom;
 
@@ -63,7 +62,6 @@ namespace QuestShade
             GunCamSide = Mathf.Clamp(ini.Float("Camera", "GunCamSide", 0f), -0.3f, 0.3f);
             HeadsetEffects = ini.Bool("General", "HeadsetEffects", true);
             HeadsetDof = ini.Bool("General", "HeadsetDepthOfField", false);
-            HideSelf = ini.Bool("General", "HideOwnBody", false);
             HeadOnNeck = ini.Bool("Camera", "HeadOnNeck", true);
             HeadsetBlur = _blurMigrated ? 0f : Mathf.Clamp01(ini.Float("General", "HeadsetMotionBlur", 0f));
             HeadsetDirt = Mathf.Clamp(ini.Float("General", "HeadsetLensDirt", 0f), 0f, 2f);
@@ -74,16 +72,9 @@ namespace QuestShade
             OverlayName = OverlayLine(ini.Str("General", "OverlayName", "Alex Rivera")); OverlayNumber = OverlayLine(ini.Str("General", "OverlayNumber", "X81079338"));
             OverlayCamera = Enum.TryParse<Overlay>(ini.Str("General", "OverlayCamera", "Off"), true, out var oc) ? oc : Overlay.Off;
             OverlayStrength = Mathf.Clamp01(ini.Float("General", "OverlayStrength", 0.7f));
-            Wet = Mathf.Clamp01(ini.Float("Lighting", "WetFloors", 0f));
             Reflections = Mathf.Clamp(ini.Float("Lighting", "Reflections", 1f), 0f, 3f);
-            Clouds = Mathf.Clamp01(ini.Float("Lighting", "Clouds", 0f));
-            CloudSpeed = Mathf.Clamp(ini.Float("Lighting", "CloudSpeed", 1f), 0f, 5f);
             LateDepth = ini.Bool("Lighting", "LateDepth", true);
             PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true); WallShadows = ini.Bool("Lighting", "WallShadows", true); GuessSun = ini.Bool("Lighting", "GuessSun", true);
-            BloodOn = ini.Bool("Blood", "Enabled", false);
-            if (ColorUtility.TryParseHtmlString((ini.Str("Blood", "Color", "#26E6FF") ?? "").Trim(), out var bc)) BloodColor = bc;
-            BloodGlow = Mathf.Clamp(ini.Float("Blood", "Glow", 0f), 0f, 5f);
-            BloodTexture = (ini.Str("Blood", "Texture", "") ?? "").Trim();
             MenuSkin = ini.Bool("General", "NewMenuLook", true);
             DynamicPerf = ini.Bool("General", "DynamicPerformance", true);
             SmoothTurning = ini.Bool("General", "SmoothTurning", true);
@@ -101,16 +92,12 @@ namespace QuestShade
             SetKey("Camera", "Steady", F(Steady)); SetKey("Camera", "GunShake", F(GunShake));
             SetKey("Camera", "GunCamUp", F(GunCamUp)); SetKey("Camera", "GunCamBack", F(GunCamBack)); SetKey("Camera", "GunCamSide", F(GunCamSide));
             SetKey("General", "HeadsetEffects", B(HeadsetEffects)); SetKey("General", "HeadsetDepthOfField", B(HeadsetDof));
-            SetKey("General", "HideOwnBody", B(HideSelf));
             SetKey("General", "HeadsetMotionBlur", F(HeadsetBlur)); SetKey("General", "HeadsetLensDirt", F(HeadsetDirt)); SetKey("General", "HeadsetZoom", F(HeadsetZoom)); SetKey("General", "HeadsetGlow", F(HeadsetGlow));
             SetKey("General", "OverlayHeadset", OverlayHeadset.ToString()); SetKey("General", "OverlayCamera", OverlayCamera.ToString());
             SetKey("General", "OverlayStrength", F(OverlayStrength));
             SetKey("General", "OverlayName", OverlayName); SetKey("General", "OverlayNumber", OverlayNumber);
-            SetKey("Lighting", "WetFloors", F(Wet)); SetKey("Lighting", "Reflections", F(Reflections));
-            SetKey("Lighting", "Clouds", F(Clouds)); SetKey("Lighting", "CloudSpeed", F(CloudSpeed));
+            SetKey("Lighting", "Reflections", F(Reflections));
             SetKey("Lighting", "PlayerShadows", B(PlayerShadows)); SetKey("Lighting", "WallShadows", B(WallShadows)); SetKey("Lighting", "GuessSun", B(GuessSun));
-            SetKey("Blood", "Enabled", B(BloodOn)); SetKey("Blood", "Color", Hex(BloodColor));
-            SetKey("Blood", "Glow", F(BloodGlow)); SetKey("Blood", "Texture", BloodTexture);
             SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
             SetKey("General", "DynamicPerformance", B(DynamicPerf)); SetKey("General", "SmoothTurning", B(SmoothTurning)); SetKey("Lighting", "ShadowQuality", ShadowQuality.ToString());
         }
@@ -127,11 +114,12 @@ namespace QuestShade
             BloomDofCapture = true;
             HeadsetBloom = best;
             HeadsetBlur = 0f; HeadsetDof = false;
-            RealLights = !max; FlashlightBeams = !max;
-            FlashlightWorldShadows = !max; NullbodyGlow = !max;
+            RealLights = !max;
+            FlashlightWorldShadows = !max;
             Shadows = !max;
             ShadowQuality = max ? ShadowRes.Low : ShadowRes.High;
-            if (max) { Wet = 0f; Clouds = 0f; OverlayHeadset = Overlay.Off; }
+            if (max) OverlayHeadset = Overlay.Off;
+            ExtrasLink.PerfMax = max; ExtrasLink.PerfPicks++; // QS Extras turns its own expensive things off (or back on)
             SetKey("Lighting", "FlashlightWorldShadows", B(FlashlightWorldShadows));
             SaveMenuSettings();
         }

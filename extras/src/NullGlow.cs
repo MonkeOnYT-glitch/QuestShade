@@ -4,14 +4,13 @@ using Il2CppSLZ.Marrow.Pool;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace QuestShade
+namespace QuestShadeExtras
 {
     // Glowing Nullbodies: every Nullbody NPC gets a glowing rim, drawn on a copy of its skinned mesh that shares its bones
     // (so it animates with it). Two copies each: one for the headset (stereo) and one for the in-game camera (mono),
     // on layers only that view draws, like the flashlight beams.
     internal static class NullGlow
     {
-        public static Func<int> HeadsetLayer, LensLayer;
         private const int MaxNpcs = 6;
 
         private sealed class Glow { public Transform Npc; public bool Sparks; public readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer head, SkinnedMeshRenderer lens)> Copies = new List<(SkinnedMeshRenderer, SkinnedMeshRenderer, SkinnedMeshRenderer)>(); }
@@ -22,16 +21,16 @@ namespace QuestShade
         private static bool _on, _logged, _namesLogged, _stereo;
         private static Color _color;
 
-        public static void OnLevel() { _glows.Clear(); _not.Clear(); Shadows.Npcs.Clear(); _nextFull = 0f; NullColor.Sweep(); NullZap.Sweep(); _nextScan = Time.unscaledTime + 4f; }
+        public static void OnLevel() { _glows.Clear(); _not.Clear(); _nextFull = 0f; NullColor.Sweep(); NullZap.Sweep(); _nextScan = Time.unscaledTime + 4f; }
 
-        public static void Tick(Config cfg, Vector3 player, bool beta)
+        public static void Tick(Config cfg, Vector3 player, bool on)
         {
-            bool want = beta && cfg.NullbodyGlow && cfg.Enabled && ShaderPack.Glow != null;
+            bool want = on && cfg.NullbodyGlow && ShaderPack.Load() && ShaderPack.Glow != null;
             if (!want) { if (_on) { Clear(); NullColor.Restore(); NullZap.Restore(); _on = false; } return; }
             _on = true;
             if (!Ensure(cfg)) return;
             float now = Time.unscaledTime;
-            int hl = HeadsetLayer != null ? HeadsetLayer() : -1, ll = LensLayer != null ? LensLayer() : -1;
+            int hl = Link.HeadsetLayer, ll = Link.LensLayer;
             // Keep the camera copies on whatever layer the camera currently draws alone (it changes when the camera opens / closes).
             // One of them a frame: asking every mesh of six NPCs every frame took up to 1 ms.
             int turn = 0, at = _glows.Count > 0 ? Time.frameCount % Math.Max(3, _glows.Count) : 0;
@@ -109,12 +108,12 @@ namespace QuestShade
                     if (!IsNullbody(root, p)) { _not.Add(root.Pointer); return; }
                     found.Add((root, p, (root.position - player).sqrMagnitude));
                 }
-                // The ones near you are known already from the shadows. Searching the whole game takes 8 ms, so that happens rarely.
-                foreach (var t in Shadows.Npcs) if (t != null && t.gameObject.activeInHierarchy) Look(t, t.GetComponent<Poolee>());
+                // With QuestShade the ones near you are known already, from the shadows. Searching the whole game takes 8 ms, so that happens rarely.
+                foreach (var t in Link.Npcs) if (t != null && t.gameObject.activeInHierarchy) Look(t, t.GetComponent<Poolee>());
                 float now = Time.unscaledTime; bool full = now >= _nextFull;
                 if (full)
                 {
-                    _nextFull = now + (cfg.Shadows ? 15f : 5f);
+                    _nextFull = now + (Link.NpcsKnown ? 15f : 5f);
                     foreach (var brain in UnityEngine.Object.FindObjectsOfType<Il2CppSLZ.Marrow.AI.AIBrain>())
                     {
                         if (brain == null || !brain.gameObject.activeInHierarchy) continue;

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-namespace QuestShade
+namespace QuestShadeExtras
 {
     // "Hide my body in the headset": your avatar, holsters and body slots stop drawing for your eyes only. The in-game
     // camera (photos, videos, streams), your shadow and other players still see all of it.

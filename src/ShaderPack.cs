@@ -7,7 +7,7 @@ namespace QuestShade
 {
     internal static class ShaderPack
     {
-        public static Shader FinalBlit, Screen, Yuv, Scene, Post, Body, Outline, Beam, Shadow, ShadowCaster, WallCaster, Glow, Blood, BloodPaint;
+        public static Shader FinalBlit, Screen, Yuv, Scene, Post, Body, Outline, Shadow, ShadowCaster, WallCaster;
         private static Il2CppAssetBundle _bundle; private static readonly System.Collections.Generic.Dictionary<string, Texture2D> _tex = new System.Collections.Generic.Dictionary<string, Texture2D>();
 
         // Overlay pictures are big: each one is only loaded when you pick it.
@@ -45,10 +45,6 @@ namespace QuestShade
                 Post = Get(bundle, "Assets/QuestShade/QSPost.shader");
                 Body = Get(bundle, "Assets/QuestShade/QSBody.shader");
                 Outline = Get(bundle, "Assets/QuestShade/QSOutline.shader");
-                Beam = Get(bundle, "Assets/QuestShade/QSBeam.shader");
-                Glow = Get(bundle, "Assets/QuestShade/QSGlow.shader");
-                Blood = Get(bundle, "Assets/QuestShade/QSBlood.shader"); BloodPaint = Get(bundle, "Assets/QuestShade/QSBloodPaint.shader");
-                if (BloodPaint == null) Blood = null;
                 Shadow = Get(bundle, "Assets/QuestShade/QSShadow.shader");
                 ShadowCaster = Get(bundle, "Assets/QuestShade/QSShadowCaster.shader");
                 WallCaster = Get(bundle, "Assets/QuestShade/QSWallCaster.shader");

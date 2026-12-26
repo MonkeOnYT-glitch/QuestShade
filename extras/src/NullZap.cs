@@ -6,7 +6,7 @@ using Il2CppSLZ.Data;
 using Il2CppSLZ.Marrow;
 using UnityEngine;
 
-namespace QuestShade
+namespace QuestShadeExtras
 {
     // What sprays out of a Nullbody when you hit it, in the colour you gave them. They don't use blood: each kind has its own surface
     // (Zapper: orange, green for agents, purple for corrupted ones) and all of them share one spark effect that the game tints with the

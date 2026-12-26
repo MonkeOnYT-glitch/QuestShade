@@ -61,9 +61,7 @@ QuestShade
     Blur far things = on/off, depth of field in the headset, off by default because it costs fps
     Lens dirt = 0 to 2
     Overlay = Off, War, Concussed, NightVision, Frost, Underwater, OldFilm or Blood
-    Hurt effects = on/off, red pulse when you get hurt
-    Hide your own body = on/off, only in the headset, the camera still films your body
-  World (shadows, blood)
+  Shadows
     Shadows = on/off
     Shadow darkness = 0.1 to 1
     Shadow quality = Low, Medium, High or Ultra
@@ -71,17 +69,6 @@ QuestShade
     Walls cast shadows too = on/off
     Guess the sun if a map has none = on/off
     Lamps cast shadows and light = on/off
-    Blood
-      Custom blood = on/off
-      Glow = 0 to 5
-      Pick a colour = list of colours
-      Colour code = your own colour, like #26E6FF
-      Your own texture = your own .png files from UserData/QuestShade/Blood, restart the game after adding one
-    Wet floors = 0 to 1, 0 = off, costs fps
-    Clouds = 0 to 1, 0 = off, costs fps
-    Nullbodies
-      Glowing Nullbodies = on/off, off = the game's own look and spark colours
-      Colour code = your own colour
   Performance
     Max FPS = button, turns off the heavy things (shadows, wet floors, clouds, lamp light, flashlight beams)
     Balanced = button
@@ -109,12 +96,6 @@ QuestShade
       Detail = 0 to 3
       Skin = 0 to 3, only for Strong and Extreme
   More
-    Slow-mo = Off, A little, More or Full
-      Camera zooms in while it's slow = on/off
-      Slow-mo effects (all) = on/off, off = no effects while the game is slow (new in 2.0.47)
-      Effect: dark edges = on/off, the slow-mo vignette (new in 2.0.47)
-      Effect: colour fringes = on/off (new in 2.0.47)
-      Effect: faded colours = on/off (new in 2.0.47)
     Filmmaking
       Record a camera move = record how the camera moves and play it again
       Timeline = film and render clips made with the separate Timeline mod
@@ -133,12 +114,34 @@ QuestShade
       Camera light brightness = 0.2 to 3
     More look settings
       Brighten very dark maps = 0 to 1
-      Flashlight beams = on/off
-      Flashlight boost = 0 to 2
       Other players' shadows = on/off
       Reflections = 0 to 3
       Eyes adjust to the dark = on/off
       Overlay strength = 0 to 1
+  Download QS Extras = button, only there when QS Extras isn't installed. Downloads that mod, restart the game after it
+
+QS Extras (its own page in BoneMenu, NOT inside the QuestShade page; its own mod since 2.1.0)
+  Blood
+    Custom blood = on/off
+    Glow = 0 to 5
+    Pick a colour = list of colours
+    Colour code = your own colour, like #26E6FF
+    Your own texture = your own .png files from UserData/QuestShade/Blood, restart the game after adding one
+  Nullbodies
+    Glowing Nullbodies = on/off, off = the game's own look and spark colours
+    Colour code = your own colour
+  Slow-mo = Off, A little, More or Full
+    Camera zooms in while it's slow = on/off
+    Slow-mo effects (all) = on/off, off = no effects while the game is slow
+    Effect: dark edges = on/off, the slow-mo vignette
+    Effect: colour fringes = on/off
+    Effect: faded colours = on/off
+  Hide your own body = on/off, only in the headset, the camera still films your body
+  Flashlight beams = on/off
+  Flashlight boost = 0 to 2
+  Hurt effects = on/off, red pulse when you get hurt
+  Clouds = 0 to 1, 0 = off, costs fps
+  Wet floors = 0 to 1, 0 = off, costs fps
 `;
 
 export const FACTS = `
@@ -153,6 +156,14 @@ Website: https://monkeonyt-glitch.github.io/QuestShade/
 Download: https://github.com/MonkeOnYT-glitch/QuestShade/releases/latest
 QuestShade is NOT on Thunderstore. It is only on the website and on GitHub.
 
+QS EXTRAS
+QS Extras is its own mod since 2.1.0: blood, glowing Nullbodies, slow-mo, clouds, wet floors, flashlight beams and boost, hurt effects and hiding your own body. They were moved out of the QuestShade menu to make it easier to navigate. They are in BoneMenu > QS Extras now.
+QS Extras is already inside QuestShade.zip. If you updated from an older QuestShade you don't have it yet: QuestShade > Download QS Extras, then restart the game. Or the purple Download QS Extras button on the website.
+By hand: QuestShadeExtras.dll goes in Mods, QuestShadeExtrasUpdater.dll goes in Plugins (optional, updates it when the game starts).
+Your old blood, Nullbody and slow-mo settings are taken over the first time. After that they are in UserData/QuestShade/Extras.ini.
+QS Extras also works without QuestShade, but then clouds, wet floors, hurt effects, flashlight boost and the slow-mo picture effects are missing. Don't want QS Extras: delete QuestShadeExtras.dll and QuestShadeExtrasUpdater.dll.
+If the QS Extras page says to update QuestShade first: QuestShade is older than 2.1.0.
+
 INSTALL AND UPDATE
 Easiest install: the PC installer from the website. It runs on a Windows PC with the Quest plugged in by USB, not on the headset.
 Install by hand: put QuestShade.dll in /sdcard/MelonLoader/com.StressLevelZero.BONELAB/Mods/ and have BoneLib there too.
@@ -161,7 +172,7 @@ QuestShade updates itself: it downloads the new version while you play, and full
 QuestShadeUpdater.dll in the Plugins folder is optional, it installs updates when the game starts.
 To turn off updates: AutoUpdate = false in QuestShade.ini. Then it stays on the version you have.
 You can't go back to an older version (since 2.0.46): if an older QuestShade.dll is put in, it gets replaced by the newest one. If the newest one has a problem, say what happens and send Latest.log.
-To uninstall: delete QuestShade.dll from the Mods folder.
+To uninstall: delete QuestShade.dll from the Mods folder (and QuestShadeExtras.dll if you have it).
 If QuestShade isn't in BoneMenu: check that BoneLib is in Mods, that there is only one QuestShade.dll, and restart the game. After a crash QuestShade can turn itself off for one launch.
 The settings file is /sdcard/MelonLoader/com.StressLevelZero.BONELAB/UserData/QuestShade/QuestShade.ini. Close BONELAB before changing it.
 Betas are for testers and are posted in <#1569084693112950945>.
@@ -182,8 +193,8 @@ The cameras you wear, like first person and helmet cam, stay on your avatar's he
 FOV: there are two separate settings, so if somebody does not say which one they mean, always give both. For photos, videos and clips it's QuestShade > Camera > Zoom (field of view). For what you see in the headset it's QuestShade > Your view (headset) > Field of view.
 Blur / depth of field in photos and videos comes from the preset. How strong it is: BlurStrength in QuestShade.ini, 1 = normal, 0 = none, 3 = most. That isn't in the menu. It changes the headset blur too.
 Depth of field in the headset: turn on QuestShade > Your view (headset) > Blur far things. How strong: also BlurStrength in QuestShade.ini.
-Slow-mo effects (the vignette = dark edges, colour fringes and less colour): they come up by themselves whenever the game is slowed down, also with BONELAB's own slow-mo. To turn them off: QuestShade > More > Slow-mo > Slow-mo effects (all). Or one by one on the same page: Effect: dark edges, Effect: colour fringes, Effect: faded colours. The switches are new in 2.0.47, works right away. Setting Slow-mo itself to Off does NOT remove the effects.
-The camera zooming in by itself during slow-mo is something else: QuestShade > More > Slow-mo > Camera zooms in while it's slow.
+Slow-mo effects (the vignette = dark edges, colour fringes and less colour): they come up by themselves whenever the game is slowed down, also with BONELAB's own slow-mo. To turn them off: QS Extras > Slow-mo > Slow-mo effects (all). Or one by one on the same page: Effect: dark edges, Effect: colour fringes, Effect: faded colours. Works right away. Without QS Extras there are no slow-mo effects. Setting Slow-mo itself to Off does NOT remove the effects.
+The camera zooming in by itself during slow-mo is something else: QS Extras > Slow-mo > Camera zooms in while it's slow.
 Motion blur strength for videos: MotionBlurStrength in QuestShade.ini, 0 to 1, normal is 0.5. On/off is QuestShade > Camera > Motion blur.
 Livestreams go to YouTube, Twitch, Kick, TikTok or any RTMP server. Set it up in QuestShade > Livestream.
 
@@ -237,7 +248,7 @@ FIXED IN (so updating helps)
 2.0.36: DLSS 5 videos come back about 4 times faster.
 2.0.40: the black frame at the start of videos.
 2.0.46: a switch to delete the normal photo once the DLSS 5 one is saved, and older versions get replaced by the newest one.
-2.0.45: what sprays out of a nullbody when you hit it now has the colour picked for glowing nullbodies (always on with Glowing Nullbodies, no extra switch). Everyone else's blood stays the same, that is the Blood page.
+2.0.45: what sprays out of a nullbody when you hit it now has the colour picked for glowing nullbodies (always on with Glowing Nullbodies, no extra switch). Everyone else's blood stays the same, that is QS Extras > Blood.
 2.0.44: DLSS 5 gets real 3D data (see DLSS 5), and the zoom pop-up is gone: while you zoom by hand, the text above the camera shows it live, like 1.7x.
 2.0.42: your head and hair sit on your neck in the in-game camera and in your shadow (they used to be pushed away from it). Nothing changes in the headset. If the Head Offset Fixer mod is installed, QuestShade leaves the camera to it and only fixes the shadow. Off switch: HeadOnNeck = false under [Camera] in QuestShade.ini. The DLSS 5 look Realistic also got better, that part runs on the server so 2.0.41 has it too.
 2.0.41: new DLSS 5 look Realistic, and face protection is now a switch ("Don't reconstruct face lighting"), off by default.
@@ -247,7 +258,7 @@ Not possible: DLSS 5 or DLSS live in the headset, or for more fps.
 Not possible: real ray tracing, it is too heavy for a Quest.
 Not possible: several lamp shadows at once, too heavy.
 Not possible: 1080p recording on the headset.
-QuestShade has no gore mods, only custom blood colours and textures.
+QuestShade has no gore mods. QS Extras has custom blood colours and textures.
 Friends, dates of updates and what comes next: you don't know these.
 
 CHANNELS

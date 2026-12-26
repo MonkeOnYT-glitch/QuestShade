@@ -39,7 +39,7 @@ namespace QuestShade
                 _cfg.LoadAll();
                 if (!CheckGame()) return;
                 Bans.Load(Config.Root, _cfg);
-                if (Bans.All) { StartBanned(); return; }
+                if (Bans.All) { ExtrasLink.Banned = true; StartBanned(); return; }
                 StartGuard.Step("settings");
                 BetaOn = Beta; // before the saved camera mode is applied (beta-only modes)
                 Shadows.PlayersOn = _cfg.PlayerShadows && BetaOn;
@@ -58,11 +58,15 @@ namespace QuestShade
                 _cam.Feedback += (msg, left) => { _ctl.Buzz(_cfg, left, 0.5f, 0.05f); if (msg != null) Notify(msg, 1f); };
                 _cam.ZoomChanged = f => { _cfg.SetKey("Camera", "FieldOfView", _cfg.Fov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); _cfg.SetKey("Camera", "ChestFieldOfView", _cfg.ChestFov.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)); };
                 Flashlights.CameraLight = () => _cam.LightOn;
-                _ready = true;
+                ExtrasLink.HeadsetLayer = () => _cam.LensHiddenLayer; ExtrasLink.LensLayer = () => _cam.LensOnlyLayer; ExtrasLink.NpcsKnown = () => _cfg.Shadows; ExtrasLink.Cfg = _cfg; ExtrasLink.Changed = SlowFxChanged;
+                _ready = ExtrasLink.Ready = true;
                 Diag.Head = () => BoneMenuUi.Hmd; Diag.Avatar = () => _boneLib ? BoneMenuUi.AvatarRoot() : null;
                 Diag.State = () => $"load level {Perf.Level}{(Perf.Light ? " (lighter)" : "")}, dynamic performance {(_cfg.DynamicPerf ? "on" : "off")}, shadows {_cfg.ShadowQuality}, preset {_cfg.Perf}";
                 Diag.HookUnityLog();
                 _startNotice = VideoRecorder.RecoverInterrupted();
+#if !THUNDERSTORE
+                _startNotice ??= ExtrasLink.MovedNote();
+#endif
                 Log.Msg($"Ready on {Application.platform}. Config: {Config.Root}  Presets: {string.Join(", ", _cfg.Presets)}");
             }
             catch (Exception e) { StartGuard.Finish(); Log.Error("Init failed, QuestShade disabled: " + e); return; }
@@ -75,11 +79,12 @@ namespace QuestShade
             {
                 Panels.Screens = l => _cam.AddScreens(l); Panels.Menu = BoneMenuUi.MenuPanel;
                 try { BoneMenuUi.Build(this, _cfg); _cam.ChestProvider = BoneMenuUi.Chest; Focus.PlayerRoot = BoneMenuUi.PlayerRoot; _cam.HideHead = BoneMenuUi.HideHead; _cam.RestoreHead = BoneMenuUi.RestoreHead; _cam.UiLayerMask = BoneMenuUi.UiLayerMask; _cam.ActorPose = BoneMenuUi.ActorPose; _cam.HideHeadOf = BoneMenuUi.HideHeadOf; _cam.HeadToLayer = BoneMenuUi.HeadToLayer; Effects.LensHide = BoneMenuUi.LensHide; _cam.HeadRestore = BoneMenuUi.RestoreHeadLayer; _cam.OwnBodyToLayer = BoneMenuUi.OwnBodyToLayer;
-                    Shadows.OtherPlayer = BoneMenuUi.RigOf; WallShadows.InRig = BoneMenuUi.InRig; _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; _cam.GunMuzzle = BoneMenuUi.GunMuzzle; _cam.OwnRoot = BoneMenuUi.PlayerRoot; FlashBeams.HeadsetLayer = () => _cam.LensHiddenLayer; FlashBeams.LensLayer = () => _cam.LensOnlyLayer; NullGlow.HeadsetLayer = () => _cam.LensHiddenLayer; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.BodyLimp = BoneMenuUi.BodyLimp; _cam.PlayerDying = () => _dyingNow; NullGlow.LensLayer = () => _cam.LensOnlyLayer; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
+                    Shadows.OtherPlayer = BoneMenuUi.RigOf; WallShadows.InRig = BoneMenuUi.InRig; _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; _cam.GunMuzzle = BoneMenuUi.GunMuzzle; _cam.OwnRoot = BoneMenuUi.PlayerRoot; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.BodyLimp = BoneMenuUi.BodyLimp; _cam.PlayerDying = () => _dyingNow; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
                 catch (Exception e) { _boneLib = false; Log.Warning("BoneLib found but menu failed (gestures still work): " + e.Message); }
                 if (_boneLib) HeadFix.Install(HarmonyInstance, _cfg.HeadOnNeck);
                 try { if (_boneLib) BoneMenuUi.OnGunshot(_cam.Gunshot); } catch (Exception e) { Log.Warning("Camera shake isn't possible here: " + e.Message); }
             }
+            if (_boneLib) ExtrasLink.Say = (title, text, seconds) => BoneMenuUi.Notify(text, seconds, title);
             else Log.Msg("BoneLib not found - using controller gestures only");
             StartGuard.Step(StartGuard.OtherMods);
         }
@@ -124,6 +129,7 @@ namespace QuestShade
         {
             Bans.Tick(_cfg, now);
             if (Bans.News != null) { var s = Bans.News; Bans.News = null; _fx.MarkDirty(); if (Bans.Online) Dlss5.Cancel(); if (_boneLib) DlssMenu.Redraw(); Notify(s, 8f); }
+            ExtrasLink.Banned = Bans.All;
             if (!Bans.All || now < _nextBanLook) return;
             _nextBanLook = now + 1f;
             if (Streaming) ToggleStreaming();
@@ -166,9 +172,8 @@ namespace QuestShade
             Flashlights.Reset();
             Lighting.OnLevel();
             Shadows.OnLevel();
-            NullGlow.OnLevel(); WristChat.OnLevel(); WorldFx.OnLevel(); SelfHide.OnLevel(); HeadFix.OnLevel(); Blood.OnLevel(); Panels.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
+            Shadows.Npcs.Clear(); WristChat.OnLevel(); WorldFx.OnLevel(); HeadFix.OnLevel(); Panels.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
             Director.Clear(); _tlManual = _tlRender = false;
-            SlowMo.OnLevel();
             _fx.ResetCalibration();
             if (_startNotice != null) _noticeAt = Time.unscaledTime + 6f;
             Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); Diag.OnLevel(sceneName);
@@ -223,15 +228,12 @@ namespace QuestShade
                 // stacked made those surfaces blow out to white next to dull ones. QuestShade's light treats every surface the same.
                 bool ownLight = _cfg.ShadowMap && _cfg.FlashlightShadows && _cfg.FlashlightLight > 0.01f && ShadowMap.Available;
                 Flashlights.Scale = ownLight ? 0.25f : 1f;
-                Flashlights.Tick(_cfg.FlashlightBoost, _cfg.FlashlightBeams);
+                Flashlights.Tick(_cfg.FlashlightBoost);
                 { long t0 = Prof.Now; Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
-                StartGuard.In('n');
-                if (StartGuard.Calm) { long t0 = Prof.Now; try { var hc = _fx.BoundCamera; if (hc != null) NullGlow.Tick(_cfg, hc.transform.position, BetaOn); } catch { } Prof.Add("nullbody glow", t0); }
                 BetaOn = Beta;
                 StartGuard.In('v');
                 { long t0 = Prof.Now; V2Tick(); Prof.Add("2.0 effects", t0); }
                 { long t0 = Prof.Now; TickChat(); Prof.Add("wrist chat", t0); }
-                SlowMo.Tick(Time.unscaledDeltaTime);
                 {
                     // Slow-mo effects: ease in as the game slows down, ease back out as it speeds up.
                     float sfx = BetaOn && _cfg.SlowFx ? SlowMo.Intensity : 0f;
@@ -251,6 +253,9 @@ namespace QuestShade
                 TimerTick(now);
                 FocusGuard(now);
                 Updater.Tick();
+#if !THUNDERSTORE
+                ExtrasGet.Tick();
+#endif
                 if (_boneLib)
                 {
                     try { BoneMenuUi.KeepMenusOffCamera(); } catch { }
@@ -374,7 +379,7 @@ namespace QuestShade
         }
 
         // Each 2.0 feature on its own: one that breaks gets switched off instead of taking the rest of QuestShade down with it.
-        private readonly int[] _v2Fails = new int[5];
+        private readonly int[] _v2Fails = new int[3];
         private void V2Tick()
         {
             for (int i = 0; i < _v2Fails.Length; i++)
@@ -386,14 +391,12 @@ namespace QuestShade
                     switch (i)
                     {
                         case 0: WorldFx.Tick(_cfg, _fx.BoundCamera, _cam.Open ? _cam.LensCamera : null, _fx.HeadsetMaterial); break;
-                        case 1: if (_boneLib) SelfHide.Tick(_cfg.HideSelf && BetaOn); break;
-                        case 2: if (_boneLib) MenuSkin.Tick(); break;
-                        case 3: Blood.Tick(_cfg, BetaOn); break;
-                        case 4: WideFov.Tick(_cfg, _fx.BoundCamera); break;
+                        case 1: if (_boneLib) MenuSkin.Tick(); break;
+                        case 2: WideFov.Tick(_cfg, _fx.BoundCamera); break;
                     }
                 }
-                catch (Exception e) { _v2Fails[i]++; Log.Error($"2.0 {(i == 0 ? "world effects" : i == 1 ? "hide body" : i == 2 ? "menu look" : i == 3 ? "blood" : "wide view")} failed{(_v2Fails[i] >= 3 ? ", off until you restart" : "")}: {e}"); }
-                if (i == 3) Prof.Add("(blood colors)", t0); else if (i == 2) Prof.Add("(menu look)", t0);
+                catch (Exception e) { _v2Fails[i]++; Log.Error($"2.0 {(i == 0 ? "world effects" : i == 1 ? "menu look" : "wide view")} failed{(_v2Fails[i] >= 3 ? ", off until you restart" : "")}: {e}"); }
+                if (i == 1) Prof.Add("(menu look)", t0);
             }
         }
 
@@ -639,7 +642,7 @@ namespace QuestShade
 
         // ---------- Livestream ----------
         private float _slowFx;
-        // The slow-mo effect switches in the menu work at once, also while the game is slowed down.
+        // The slow-mo effect switches in QS Extras work at once, also while the game is slowed down.
         internal void SlowFxChanged() { if (!_cfg.SlowFx) _slowFx = 0f; _fx?.SlowMoFxChanged(); }
         // New features that aren't ready for everyone check this. Everything up to 2.0 is out, so it is on.
         internal static bool BetaOn = true;
@@ -1001,16 +1004,14 @@ namespace QuestShade
             TimelineModTick();
             // "Play + record": stop the recording when the move ends.
             if (_timelineRec && !_cam.AnyPlayback) { _timelineRec = false; if (_cam.Recording && !Streaming) ToggleRecording(); }
-            // Keep the beta menu's highlights (active slow-mo / camera style, record button) in step, also after gestures.
+            // Keep the menu's highlights (camera style, record button) in step, also after gestures.
             if (BetaOn && _boneLib && StartGuard.Calm && Time.unscaledTime >= _betaMarkAt)
             {
                 _betaMarkAt = Time.unscaledTime + 0.25f;
-                try { BoneMenuUi.MarkBeta(SlowMo.Level, _cam.Mode, _cam.MoveRecording, _cam.MoveRecordedSoFar, LiveFov); } catch { }
+                try { BoneMenuUi.MarkBeta(_cam.Mode, _cam.MoveRecording, _cam.MoveRecordedSoFar, LiveFov); } catch { }
                 try { BoneMenuUi.MarkTimeline(TimelineLink.Installed ? TimelineLine : "Timeline mod: not installed", _tlManual, _tlRender, TimelineLink.Installed ? TimelineLink.PlayHead : 0f); } catch { }
             }
         }
-
-        internal void SetSlowMo(int level) { SlowMo.Set(level); Notify("Slow-mo: " + SlowMo.Names[SlowMo.Level], 1.2f); _betaMarkAt = 0f; }
 
         internal void ToggleRecording()
         {

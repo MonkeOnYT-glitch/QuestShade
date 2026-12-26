@@ -8,7 +8,9 @@ using System.Threading.Tasks;
 using MelonLoader;
 using MelonLoader.Utils;
 
-#if QS_TEST_CHANNEL
+#if QS_EXTRAS
+[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QS Extras Updater", "1.0.0", "MonkeOnYT")]
+#elif QS_TEST_CHANNEL
 [assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater (test builds)", "1.0.4", "MonkeOnYT")]
 #else
 [assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater", "1.0.4", "MonkeOnYT")]
@@ -20,8 +22,15 @@ namespace QuestShadeUpdater
     public sealed class Plugin : MelonPlugin
     {
         private const string Repo = "MonkeOnYT-glitch/QuestShade";
-        private const string Asset = "QuestShade.dll";
-        private const int BudgetMs = 8000;
+#if QS_EXTRAS
+        // The same plugin for QS Extras (extras/updater): both mods come out together, in one release with one version number.
+        private const string Name = "QuestShadeExtras", Title = "QS Extras", Files = "extras-";
+        private const int BudgetMs = 5000, Smallest = 16 * 1024;
+#else
+        private const string Name = "QuestShade", Title = "QuestShade", Files = "";
+        private const int BudgetMs = 8000, Smallest = 64 * 1024;
+#endif
+        private const string Asset = Name + ".dll";
 
         private static MelonLogger.Instance Log;
         private static volatile bool _givenUp, _back;
@@ -32,6 +41,11 @@ namespace QuestShadeUpdater
             try
             {
                 string dir = Path.Combine(MelonEnvironment.UserDataDirectory, "QuestShade");
+#if QS_EXTRAS
+                if (!AutoUpdateOn()) { Log.Msg("Auto-update is off ([General] AutoUpdate in Extras.ini or QuestShade.ini)"); return; }
+                // Taken out of the Mods folder by hand: don't put it back in.
+                if (!File.Exists(ModPath) && File.Exists(Path.Combine(dir, "Extras.ini"))) { Log.Msg("QS Extras isn't in the Mods folder any more, not updating"); return; }
+#else
                 if (!AutoUpdateOn())
                 {
                     // Auto-update off means staying on a version, not going back: an older one than what ran here before is replaced by the newest.
@@ -40,10 +54,13 @@ namespace QuestShadeUpdater
                     Log.Msg($"QuestShade {has} is older than the {had} you had. Going back isn't possible, getting the newest");
                     _back = true;
                 }
-                string lockFile = Path.Combine(dir, "updater-boot.lock"), strikesFile = Path.Combine(dir, "updater-strikes.txt");
+#endif
+                string lockFile = Path.Combine(dir, Files + "updater-boot.lock"), strikesFile = Path.Combine(dir, Files + "updater-strikes.txt");
                 Directory.CreateDirectory(dir);
+#if !QS_EXTRAS
                 // Old builds turned boot updates off for good after one interrupted boot, so every update then needed a restart.
                 TryDelete(Path.Combine(dir, "updater-disabled.txt"));
+#endif
                 int strikes = 0; DateTime lastStrike = DateTime.MinValue;
                 try { var s = File.ReadAllText(strikesFile).Split('|'); int.TryParse(s[0], out strikes); if (s.Length > 1) DateTime.TryParse(s[1], null, System.Globalization.DateTimeStyles.RoundtripKind, out lastStrike); } catch { }
                 if (File.Exists(lockFile))
@@ -52,11 +69,11 @@ namespace QuestShadeUpdater
                     TryDelete(lockFile);
                     strikes++;
                     try { File.WriteAllText(strikesFile, strikes + "|" + DateTime.UtcNow.ToString("o")); } catch { }
-                    Log.Warning($"The last boot stopped during the update check ({strikes} in a row), skipping it this launch. The in-game updater still works.");
+                    Log.Warning($"The last boot stopped during the update check ({strikes} in a row), skipping it this launch.");
                     return;
                 }
                 if (strikes >= 3 && DateTime.UtcNow - lastStrike < TimeSpan.FromDays(1))
-                { Log.Warning("Boot-time updates paused for a day after 3 interrupted boots in a row. The in-game updater still works."); return; }
+                { Log.Warning("Boot-time updates paused for a day after 3 interrupted boots in a row."); return; }
                 File.WriteAllText(lockFile, DateTime.UtcNow.ToString("o"));
                 var work = Task.Run(Run);
                 bool finished = work.Wait(BudgetMs);
@@ -68,7 +85,7 @@ namespace QuestShadeUpdater
             catch (Exception e) { Log.Warning("Update check failed: " + (e.InnerException ?? e).Message); }
         }
 
-        private static string ModPath => Path.Combine(MelonEnvironment.ModsDirectory, "QuestShade.dll");
+        private static string ModPath => Path.Combine(MelonEnvironment.ModsDirectory, Asset);
         private static Version Installed()
         {
             try { var v = File.Exists(ModPath) ? AssemblyName.GetAssemblyName(ModPath).Version : null; if (v != null) return new Version(v.Major, v.Minor, Math.Max(0, v.Build)); } catch { }
@@ -106,7 +123,7 @@ namespace QuestShadeUpdater
 #endif
             string tag = root.GetProperty("tag_name").GetString() ?? "";
             if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) { Log.Warning($"Can't read the release version '{tag}'"); return; }
-            if (latest <= current) { Log.Msg($"QuestShade is up to date ({current})"); return; }
+            if (latest <= current) { Log.Msg($"{Title} is up to date ({current})"); return; }
 
             string url = null, digest = null;
             foreach (var a in root.GetProperty("assets").EnumerateArray())
@@ -118,9 +135,9 @@ namespace QuestShadeUpdater
             if (url == null || !url.StartsWith($"https://github.com/{Repo}/releases/download/", StringComparison.OrdinalIgnoreCase))
             { Log.Warning($"Release {tag} has no {Asset}"); return; }
 
-            Log.Msg($"Downloading QuestShade {latest} (you have {(current.Major == 0 && current.Minor == 0 ? "none / an older build" : current.ToString())})...");
+            Log.Msg($"Downloading {Title} {latest} (you have {(current.Major == 0 && current.Minor == 0 ? "none / an older build" : current.ToString())})...");
             byte[] bytes = Http.GetBytes(url);
-            if (bytes == null || bytes.Length < 64 * 1024) throw new Exception($"download too small ({bytes?.Length ?? 0} bytes)");
+            if (bytes == null || bytes.Length < Smallest) throw new Exception($"download too small ({bytes?.Length ?? 0} bytes)");
             if (digest != null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
             {
                 string got = Convert.ToHexString(SHA256.HashData(bytes));
@@ -129,21 +146,28 @@ namespace QuestShadeUpdater
 
             string tmp = modPath + ".boot.download";
             File.WriteAllBytes(tmp, bytes);
-            try { if (AssemblyName.GetAssemblyName(tmp).Name != "QuestShade") throw new Exception("downloaded file isn't QuestShade"); }
+            try { if (AssemblyName.GetAssemblyName(tmp).Name != Name) throw new Exception("downloaded file isn't " + Title); }
             catch { TryDelete(tmp); throw; }
             // Too late for this start. With auto-update on, the game's own updater does it; somebody who went back has nothing else, so it goes in for the next start.
             bool late = _givenUp;
             if (late && !_back) { TryDelete(tmp); return; }
             File.Move(tmp, modPath, true);
+#if !QS_EXTRAS
             try { File.WriteAllText(Path.Combine(MelonEnvironment.UserDataDirectory, "QuestShade", "just-updated.txt"), latest.ToString()); } catch { }
-            Log.Msg($"QuestShade updated to {latest}, it loads {(late ? "next time you start the game" : "now")}");
+#endif
+            Log.Msg($"{Title} updated to {latest}, it loads {(late ? "next time you start the game" : "now")}");
         }
 
-        private static bool AutoUpdateOn()
+#if QS_EXTRAS
+        private static bool AutoUpdateOn() => On("Extras.ini") && On("QuestShade.ini");
+#else
+        private static bool AutoUpdateOn() => On("QuestShade.ini");
+#endif
+        private static bool On(string file)
         {
             try
             {
-                var ini = Path.Combine(MelonEnvironment.UserDataDirectory, "QuestShade", "QuestShade.ini");
+                var ini = Path.Combine(MelonEnvironment.UserDataDirectory, "QuestShade", file);
                 if (!File.Exists(ini)) return true;
                 foreach (var raw in File.ReadAllLines(ini))
                 {

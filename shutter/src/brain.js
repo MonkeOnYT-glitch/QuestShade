@@ -21,7 +21,7 @@ Being right matters more than having an answer:
 
 Answer the message marked >>>. If it replies to another message, or is only a mention of you, the question is usually in that other message or in what the same person wrote just before. Older messages about something else are only background: don't answer those.
 
-Style: like a friendly person who knows the mod. Plain words, straight to the answer, 1 to 3 sentences, or a short numbered list for steps. Full menu paths like QuestShade > World > Shadows, with the names exactly as in MENU. Thanks gets a warm "you're welcome", frustration gets a short sorry and then real help. No "I'm here to help with QuestShade questions", no headings, no signature. Don't repeat questions or steps that are already in the conversation, and don't tell people to update to a version they already have.
+Style: like a friendly person who knows the mod. Plain words, straight to the answer, 1 to 3 sentences, or a short numbered list for steps. Full menu paths like QuestShade > Shadows > Shadow quality or QS Extras > Blood, with the names exactly as in MENU. Thanks gets a warm "you're welcome", frustration gets a short sorry and then real help. No "I'm here to help with QuestShade questions", no headings, no signature. Don't repeat questions or steps that are already in the conversation, and don't tell people to update to a version they already have.
 If LOG is there you have read their log: say what it shows in one or two sentences. Never blame a mod unless the crash report names it.
 If asked, say you are an automated bot. Never claim to be a person or MonkeOnYT. Off-topic: one short friendly line. Rude or silly messages: stay relaxed, one short line.
 Answer in the language the person uses.
@@ -121,11 +121,12 @@ const same = (said, name) => said === name || (name.length > 3 && said.startsWit
 // The menu paths in a text that don't exist, like "QuestShade > Camera > Depth of field".
 export function badPaths(text) {
   const bad = [];
-  for (const m of text.replace(/[*_`]/g, "").replace(/\s*(→|›|->)\s*/g, " > ").matchAll(/QuestShade((?:\s*>\s*(?:(?!QuestShade >)[^>\n])+)+)/g)) {
-    const said = m[1].split(">").map(x => plain(x.trim().replace(/^(turn (on|off)|press|pick|set|open|choose|switch (on|off)|enable|disable) /i, "").split(/[.;!?](?:\s|$)|,\s|\s(?:and|to|then|or|is|for|on|off)\s/)[0])).filter(Boolean);
+  if (/QuestShade\s*(>|→)\s*QS Extras\s*(>|→)/.test(text.replace(/[*_`]/g, ""))) bad.push("QuestShade > QS Extras (it is its own page: BoneMenu > QS Extras)");
+  for (const m of text.replace(/[*_`]/g, "").replace(/\s*(→|›|->)\s*/g, " > ").matchAll(/(QuestShade|QS Extras)((?:\s*>\s*(?:(?!(?:QuestShade|QS Extras) >)[^>\n])+)+)/g)) { // two pages in BoneMenu, each its own mod
+    const root = plain(m[1]), said = m[2].split(">").map(x => plain(x.trim().replace(/^(turn (on|off)|press|pick|set|open|choose|switch (on|off)|enable|disable) /i, "").split(/[.;!?](?:\s|$)|,\s|\s(?:and|to|then|or|is|for|on|off)\s/)[0])).filter(Boolean);
     if (!said.length) continue;
-    const ok = TREE.some(p => { let i = 1; return said.every(s => { while (i < p.length && !same(s, p[i])) i++; return i++ < p.length; }); });
-    if (!ok) bad.push("QuestShade > " + said.join(" > "));
+    const ok = TREE.some(p => { let i = 1; return p[0] === root && said.every(s => { while (i < p.length && !same(s, p[i])) i++; return i++ < p.length; }); });
+    if (!ok) bad.push(m[1] + " > " + said.join(" > "));
   }
   return bad;
 }
@@ -141,7 +142,7 @@ export function check(a, known, talk) {
   if (q.length) {
     const has = new Set(words(known)), hit = known.split("\n").some(l => { const w = new Set(words(l)); return q.filter(x => w.has(x)).length >= q.length * 0.8; });
     if (!hit && q.filter(x => has.has(x)).length < q.length * 0.95) return "the quote is not one of your lines";
-  } else if (/QuestShade\s*(>|→)|\.ini\b|\b\d+\.\d+\.\d+\b/.test(a.text)) return "you gave a menu path, file or version without the line it comes from in quote";
+  } else if (/(QuestShade|QS Extras)\s*(>|→)|\.ini\b|\b\d+\.\d+\.\d+\b/.test(a.text)) return "you gave a menu path, file or version without the line it comes from in quote";
   if (/\b(you can'?t|you cannot|can'?t be (changed|done)|(is|it'?s|are) not possible|isn'?t possible|impossible|there (is|are) no|there isn'?t|there aren'?t|doesn'?t (have|support))\b/i.test(a.text.replace(/\u2019/g, "'"))
     && !/\b(no|not|never|only|isn'?t|doesn'?t|can'?t|none|nothing|without)\b/i.test(a.quote.replace(/\u2019/g, "'"))) return "you say something isn't possible or doesn't exist, but your quote doesn't say that";
   return "";

@@ -1206,7 +1206,7 @@ namespace QuestShade
             foreach (var cm in _cutMats.Values) if (cm != null) cm.SetFloat(KId, dark);
             S("place npcs and props"); PlaceOthers(d); PlaceHeld(d, av);
 
-            int layer = FlashBeams.HeadsetLayer != null ? FlashBeams.HeadsetLayer() : -1;
+            int layer = ExtrasLink.HeadsetLayer != null ? ExtrasLink.HeadsetLayer() : -1;
             if (layer < 0) layer = 0;
             if (layer != _layer)
             {
@@ -1219,7 +1219,7 @@ namespace QuestShade
                 foreach (var g in _partsWall) if (g != null) g.layer = layer;
                 foreach (var g in _others) if (g != null) g.layer = layer;
             }
-            int lensLayer = CameraOpen && FlashBeams.LensLayer != null ? FlashBeams.LensLayer() : -1;
+            int lensLayer = CameraOpen && ExtrasLink.LensLayer != null ? ExtrasLink.LensLayer() : -1;
             if (lensLayer != _lensLayer)
             {
                 _lensLayer = lensLayer;

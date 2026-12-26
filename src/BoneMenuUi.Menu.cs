@@ -6,6 +6,7 @@ using UnityEngine;
 namespace QuestShade
 {
     // The menu: only what people really change. Everything else keeps a good default and lives in QuestShade.ini.
+    // Fun things that aren't about pictures or the camera go into QS Extras (its own mod, extras/), not in here.
     // Before adding a row here, take one out: people couldn't find what they needed any more.
     internal static partial class BoneMenuUi
     {
@@ -38,10 +39,13 @@ namespace QuestShade
             Try("DLSS 5", () => DlssMenu.Build(root, cfg));
             Try("Presets", () => PresetsPage(root, mod, cfg));
             Try("Your view", () => HeadsetPage(root, mod, cfg));
-            Try("World", () => WorldPage(root, mod, cfg));
+            Try("Shadows", () => ShadowPage(root, cfg));
             Try("Performance", () => MenuV2.Performance(root, mod, cfg));
             Try("More", () => MorePage(root, mod, cfg));
             Try("Preset list", () => RefreshPresets(cfg));
+#if !THUNDERSTORE
+            if (!ExtrasLink.Installed) Try("Download QS Extras", () => { FunctionElement get = null; get = root.CreateFunction("Download QS Extras", new Color(0.72f, 0.32f, 1f), () => ExtrasGet.Start(s => { get.ElementName = s; })); });
+#endif
             StreamSetup.Say = (t, s) => Notify(t, s); StreamSetup.Changed = DrawLive; StreamSetup.Apply = mod.ApplyStream;
             MenuSkin.Install(root, cfg);
         }
@@ -144,45 +148,25 @@ namespace QuestShade
             head.CreateBool("Blur far things", Color.white, cfg.HeadsetDof, v => { cfg.HeadsetDof = v; SaveFx(); });
             head.CreateFloat("Lens dirt (near bright light)", Color.white, cfg.HeadsetDirt, 0.25f, 0f, 2f, v => { cfg.HeadsetDirt = v; SaveFx(); });
             head.CreateEnum("Overlay", Color.white, (HeadsetOverlay)(int)cfg.OverlayHeadset, v => { cfg.OverlayHeadset = (Overlay)(int)(HeadsetOverlay)v; SaveFx(); });
-            head.CreateBool("Hurt effects", Color.white, cfg.HeadsetHurt, v => { cfg.HeadsetHurt = v; Save(); });
-            head.CreateBool("Hide your own body", Color.white, cfg.HideSelf, v => { cfg.HideSelf = v; Save(); });
         }
 
-        // ---------- World ----------
-        private static void WorldPage(Page root, Mod mod, Config cfg)
+        // ---------- Shadows ----------
+        private static void ShadowPage(Page root, Config cfg)
         {
             void Save() => cfg.SaveMenuSettings();
-            var world = root.CreatePage("World (shadows, blood)", Warm, 0, true);
-            world.CreateBool("Shadows", Color.white, cfg.Shadows, v => { cfg.Shadows = v; Save(); if (v) Shadows.Retry(); });
-            world.CreateFloat("Shadow darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; Save(); });
-            world.CreateEnum("Shadow quality", Color.white, cfg.ShadowQuality, v => { cfg.ShadowQuality = (ShadowRes)v; Save(); });
-            world.CreateBool("Soft shadow edges (costs fps)", Color.white, cfg.SoftShadows, v => { cfg.SoftShadows = v; Save(); });
-            world.CreateBool("Walls cast shadows too", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; cfg.FlashlightWorldShadows = v; Save(); });
-            world.CreateBool("Guess the sun if a map has none", Color.white, cfg.GuessSun, v => { cfg.GuessSun = v; Save(); });
-            world.CreateBool("Lamps cast shadows and light", Color.white, cfg.LampLight, v => { cfg.LampLight = v; Save(); });
-            MenuV2.BloodPage(world, cfg);
-            world.CreateFloat("Wet floors", Color.white, cfg.Wet, 0.1f, 0f, 1f, v => { cfg.Wet = v; Save(); });
-            world.CreateFloat("Clouds", Color.white, cfg.Clouds, 0.1f, 0f, 1f, v => { cfg.Clouds = v; Save(); });
-            MenuV2.NullbodyPage(world, cfg);
-        }
-
-        // One slow-mo effect: off = 0, on = the strength from QuestShade.ini (or the normal one if that was 0).
-        private static void SlowFxSwitch(Page page, Mod mod, Config cfg, string name, float now, float normal, Action<float> set)
-        {
-            float on = now != 0f ? now : normal;
-            page.CreateBool(name, Color.white, now != 0f, v => { set(v ? on : 0f); mod.SlowFxChanged(); cfg.SaveMenuSettings(); });
+            var page = root.CreatePage("Shadows", Warm, 0, true);
+            page.CreateBool("Shadows", Color.white, cfg.Shadows, v => { cfg.Shadows = v; Save(); if (v) Shadows.Retry(); });
+            page.CreateFloat("Shadow darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; Save(); });
+            page.CreateEnum("Shadow quality", Color.white, cfg.ShadowQuality, v => { cfg.ShadowQuality = (ShadowRes)v; Save(); });
+            page.CreateBool("Soft shadow edges (costs fps)", Color.white, cfg.SoftShadows, v => { cfg.SoftShadows = v; Save(); });
+            page.CreateBool("Walls cast shadows too", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; cfg.FlashlightWorldShadows = v; Save(); });
+            page.CreateBool("Guess the sun if a map has none", Color.white, cfg.GuessSun, v => { cfg.GuessSun = v; Save(); });
+            page.CreateBool("Lamps cast shadows and light", Color.white, cfg.LampLight, v => { cfg.LampLight = v; Save(); });
         }
 
         private static void MorePage(Page root, Mod mod, Config cfg)
         {
             var more = root.CreatePage("More", Color.gray, 0, true);
-            var slow = more.CreatePage("Slow-mo", Color.white, 0, true);
-            for (int i = 0; i < 4; i++) { int lvl = i; _slowBtns[i] = slow.CreateFunction(SlowMo.Names[i], i == 0 ? Color.green : Color.white, () => mod.SetSlowMo(lvl)); }
-            slow.CreateBool("Camera zooms in while it's slow", Color.white, cfg.SlowMoZoom, v => { cfg.SlowMoZoom = v; cfg.SaveMenuSettings(); });
-            slow.CreateBool("Slow-mo effects (all)", new Color(1f, 0.85f, 0.4f), cfg.SlowFx, v => { cfg.SlowFx = v; mod.SlowFxChanged(); cfg.SaveMenuSettings(); });
-            SlowFxSwitch(slow, mod, cfg, "Effect: dark edges", cfg.SlowFxVignette, 0.35f, v => cfg.SlowFxVignette = v);
-            SlowFxSwitch(slow, mod, cfg, "Effect: colour fringes", cfg.SlowFxFringe, 0.4f, v => cfg.SlowFxFringe = v);
-            SlowFxSwitch(slow, mod, cfg, "Effect: faded colours", cfg.SlowFxSaturation, -0.35f, v => cfg.SlowFxSaturation = v);
             FilmPage(more, mod, cfg);
             ExtrasPages(more, mod, cfg);
             more.CreateFunction("Join the QuestShade Discord", new Color(0.35f, 0.4f, 0.95f), () => mod.OpenDiscord());
@@ -209,8 +193,6 @@ namespace QuestShade
 
             var look = more.CreatePage("More look settings", Color.white, 0, true);
             look.CreateFloat("Brighten very dark maps", Color.white, cfg.DarkMaps, 0.1f, 0f, 1f, v => { cfg.DarkMaps = v; SaveFx(); });
-            look.CreateBool("Flashlight beams", Color.white, cfg.FlashlightBeams, v => { cfg.FlashlightBeams = v; Save(); });
-            look.CreateFloat("Flashlight boost", Color.white, cfg.FlashlightBoost, 0.25f, 0f, 2f, v => { cfg.FlashlightBoost = v; Save(); });
             look.CreateBool("Other players' shadows", Color.white, cfg.PlayerShadows, v => { cfg.PlayerShadows = v; Save(); });
             look.CreateFloat("Reflections", Color.white, cfg.Reflections, 0.25f, 0f, 3f, v => { cfg.Reflections = v; Save(); Lighting.Reapply(); });
             look.CreateBool("Eyes adjust to the dark", Color.white, cfg.EyeAdapt, v => { cfg.EyeAdapt = v; SaveFx(); });

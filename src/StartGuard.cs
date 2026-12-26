@@ -22,7 +22,7 @@ namespace QuestShade
         public static bool SitOut { get; private set; } // this launch runs without QuestShade
         public static string Last { get; private set; } // where the last launch ended, null when it was fine
         public static char LastAt { get; private set; } // what QuestShade's code was doing at that moment: see In()
-        // The first seconds in a level on the hotfix: only what has to run does. Measuring, menu highlights and NPC colours come right after.
+        // The first seconds in a level on the hotfix: only what has to run does. Measuring and menu highlights come right after.
         public static bool Calm { get; private set; } = true;
 
         // A step in which only QuestShade's own start-up code runs. While drawing, the game and every other mod run too.
@@ -54,8 +54,7 @@ namespace QuestShade
             {
                 case 'U': return "its per-frame update";
                 case 'e': return "finding the camera and setting up the effects";
-                case 'n': return "nullbody glow";
-                case 'v': return "blood, menu look and world effects";
+                case 'v': return "menu look and world effects";
                 case 'i': return "controls";
                 case 'm': return "menus and notifications";
                 case 'L': return "its late update";

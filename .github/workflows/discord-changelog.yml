@@ -39,6 +39,7 @@ jobs:
                                 + "\n\n🔄 **On 1.3.1 or newer?** It updates itself next time you start BONELAB."),
                   fields: [
                     (if asset("QuestShade.dll") then {name: "🥽 Quest", value: ("[QuestShade.dll](" + asset("QuestShade.dll") + ")"), inline: true} else empty end),
+                    (if asset("QuestShadeExtras.zip") then {name: "🎁 QS Extras", value: ("[QuestShadeExtras.zip](" + asset("QuestShadeExtras.zip") + ")"), inline: true} else empty end),
                     (if asset("QuestShade-PC.dll") then {name: "🖥️ PC", value: ("[QuestShade-PC.dll](" + asset("QuestShade-PC.dll") + ")"), inline: true} else empty end),
                     {name: "🌐 Website", value: "[Download page](https://monkeonyt-glitch.github.io/QuestShade/)", inline: true}
                   ],

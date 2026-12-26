@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace QuestShade
 {
-    // Nicer rows on QuestShade's own BoneMenu pages: cards, green / grey switches and bars that show where a slider is.
+    // Nicer rows on QuestShade's own BoneMenu pages (and those of QS Extras): cards, green / grey switches and bars that show where a slider is.
     // Listens to BoneLib's own page events and paints after it has drawn (no code patching: patching managed code is risky on Quest).
     // Other mods' pages keep the normal look.
     internal static class MenuSkin
@@ -33,7 +33,7 @@ namespace QuestShade
 
         private static bool Ours(Page p)
         {
-            for (int i = 0; p != null && i < 12; i++) { if (ReferenceEquals(p, _root)) return true; p = p.Parent; }
+            for (int i = 0; p != null && i < 12; i++) { if (ReferenceEquals(p, _root) || (ExtrasLink.MenuRoot != null && ReferenceEquals(p, ExtrasLink.MenuRoot))) return true; p = p.Parent; }
             return false;
         }
 

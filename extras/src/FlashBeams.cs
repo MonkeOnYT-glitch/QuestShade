@@ -3,12 +3,11 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace QuestShade
+namespace QuestShadeExtras
 {
+    // A faint cone of light in front of flashlights you pick up.
     internal static class FlashBeams
     {
-        public static Func<int> HeadsetLayer, LensLayer;
-
         private sealed class Beam { public Light L; public GameObject Head, Lens; public MeshRenderer HeadR, LensR; }
         private static readonly Dictionary<IntPtr, Beam> _beams = new Dictionary<IntPtr, Beam>();
         private static Mesh _mesh;
@@ -16,7 +15,28 @@ namespace QuestShade
         private static MaterialPropertyBlock _mpb;
         private static readonly int ColorId = Shader.PropertyToID("_Color");
 
-        public static void Track(Light l)
+        // Looks for flashlights in your hands. Everything you held once keeps its beam, also on the floor.
+        private static float _next; private static IntPtr _left, _right;
+        public static void Frame(bool on, float now)
+        {
+            if (now < _next) return;
+            _next = now + 0.25f;
+            if (on) { Look(1, ref _left); Look(2, ref _right); }
+            Tick(on);
+        }
+
+        private static void Look(int hand, ref IntPtr last)
+        {
+            var go = Hands.Held(hand);
+            IntPtr p = go != null ? go.Pointer : IntPtr.Zero;
+            if (p == last) return;
+            last = p;
+            if (go == null) return;
+            var root = Hands.Item(go); if (root == null) root = go.transform;
+            foreach (var l in root.GetComponentsInChildren<Light>(true)) if (l != null && l.type == LightType.Spot) Track(l);
+        }
+
+        private static void Track(Light l)
         {
             if (l != null && !_beams.ContainsKey(l.Pointer)) _beams[l.Pointer] = new Beam { L = l };
         }
@@ -24,15 +44,15 @@ namespace QuestShade
         public static void Reset()
         {
             foreach (var b in _beams.Values) { Kill(b.Head); Kill(b.Lens); }
-            _beams.Clear();
+            _beams.Clear(); _left = _right = IntPtr.Zero;
         }
 
-        public static void Tick(bool on)
+        private static void Tick(bool on)
         {
-            if (_beams.Count == 0 || ShaderPack.Beam == null) return;
+            if (_beams.Count == 0 || !ShaderPack.Load() || ShaderPack.Beam == null) return;
             if (!Ensure()) return;
-            int hl = HeadsetLayer != null ? HeadsetLayer() : -1;
-            int ll = LensLayer != null ? LensLayer() : -1;
+            int hl = Link.HeadsetLayer;
+            int ll = Link.LensLayer;
             List<IntPtr> dead = null;
             foreach (var kv in _beams)
             {

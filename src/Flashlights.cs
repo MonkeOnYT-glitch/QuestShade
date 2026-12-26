@@ -30,14 +30,13 @@ namespace QuestShade
             try { return CameraLight?.Invoke(); } catch { return null; }
         }
 
-        public static void Tick(float boost, bool beams)
+        public static void Tick(float boost)
         {
             if (Held == null) return;
             float now = Time.unscaledTime;
             if (now >= _nextDim) { _nextDim = now + 0.05f; try { Dim(boost); } catch { } }
             if (now < _next) return;
             _next = now + 0.25f;
-            try { FlashBeams.Tick(beams); } catch { }
             if (!Mathf.Approximately(boost + Scale * 1000f, _applied))
             {
                 _applied = boost + Scale * 1000f;
@@ -53,7 +52,7 @@ namespace QuestShade
             Check(2, ref _lastR, boost);
         }
 
-        public static void Reset() { FlashBeams.Reset(); _lights.Clear(); _dim.Clear(); AnyOn = false; _lastL = _lastR = IntPtr.Zero; }
+        public static void Reset() { _lights.Clear(); _dim.Clear(); AnyOn = false; _lastL = _lastR = IntPtr.Zero; }
 
         private static void Check(int hand, ref IntPtr last, float boost)
         {
@@ -80,7 +79,6 @@ namespace QuestShade
                     var o = new Orig { L = l, Root = root, I = l.intensity, R = l.range, A = l.spotAngle, IA = l.innerSpotAngle };
                     _lights[l.Pointer] = o;
                     Apply(o, boost);
-                    FlashBeams.Track(l);
                     n++;
                 }
                 if (n > 0 && !_logged) { _logged = true; Mod.Log.Msg($"Flashlight boost: {n} light(s) on '{root.name}'"); }

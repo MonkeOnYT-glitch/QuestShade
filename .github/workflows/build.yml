@@ -25,6 +25,8 @@ jobs:
         run: dotnet build QuestShade.csproj -c Release -p:QSTarget=Quest -p:ML=${{ github.workspace }}\refs\ml -p:IA=${{ github.workspace }}\refs\ia -p:GameDir=${{ github.workspace }}\refs\game
       - name: Build updater
         run: dotnet build updater/QuestShadeUpdater.csproj -c Release -p:QSTarget=Quest -p:ML=${{ github.workspace }}\refs\ml
+      - name: Build the Extras updater
+        run: dotnet build extras/updater/QuestShadeExtrasUpdater.csproj -c Release -p:ML=${{ github.workspace }}\refs\ml
       - uses: actions/upload-artifact@v4
         with:
           name: QuestShade-dll
