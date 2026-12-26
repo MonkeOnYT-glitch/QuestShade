@@ -49,10 +49,23 @@ namespace QuestShade
 
         public static bool On => _at == Stage.On && !_dead;
 
+        // Off since 2.2.1: the first real headset it ran on (Quest 3S, 2026-12-26) went down within a second of the first comparison. Until that is
+        // understood nothing in here runs for players, and the engine's tables are left alone. For testing only: a file "headset-picture.on" next to
+        // the settings switches it on, and every step is written to headset-picture-steps.txt before it is taken, so the last line says where it ended.
+        private static readonly bool Allowed = Asked();
+        private static bool Asked() { try { return File.Exists(Path.Combine(Config.Root, "headset-picture.on")); } catch { return false; } }
+        private static int _said;
+        private static void Say(string what)
+        {
+            if (!Allowed || _said >= 400) return;
+            _said++; try { File.AppendAllText(Path.Combine(Config.Root, "headset-picture-steps.txt"), Time.frameCount + " " + what + "\n"); } catch { }
+        }
+
         // Once per frame, right before the headset's camera draws. True: this frame goes the new way and needs no copy of the depth picture.
         public static bool Begin(UniversalRenderer r, Camera cam, Material mat, bool depth)
         {
             _now = _go = _bound = false;
+            if (!Allowed) return false;
             if (_dead || r == null || cam == null || mat == null) return false;
             try
             {
@@ -113,7 +126,7 @@ namespace QuestShade
         private static void Bind(IntPtr context, byte* data)
         {
             if (!_go) return;
-            _go = false;
+            _go = false; Say("bind");
             byte* cam = data + _oCam, xr = *(byte**)(cam + _oXr), r = *(byte**)(cam + _oRenderer);
             // The engine asks for the same pictures again before every step, and leaves them alone as long as nothing about them changes.
             bool keep = _depth || xr[_oCopy] != 0;
@@ -133,7 +146,7 @@ namespace QuestShade
             }
             ref var rec = ref Scene((RenderTargetIdentifier*)(r + _oColor), (RenderTargetIdentifier*)(r + _oDepth), (RenderTargetIdentifier*)(xr + _oEye), keep);
             var ctx = *(ScriptableRenderContext*)&context;
-            ctx.ExecuteCommandBuffer(rec.Cb);
+            Say("bind: run"); ctx.ExecuteCommandBuffer(rec.Cb); Say("bind: done");
             _bound = true;
         }
 
@@ -160,14 +173,16 @@ namespace QuestShade
             if (o.Cb != null && o.Eye.Is(e) && o.Color.Is(c) && o.Depth.Is(d) && o.Keep == keep && o.Back.r == back.r && o.Back.g == back.g && o.Back.b == back.b && o.Back.a == back.a) return ref o;
             if (_pics == null)
             {
+                Say("lists: make");
                 _pics = new Il2CppStructArray<RenderTargetIdentifier>(2); _load = new Il2CppStructArray<RenderBufferLoadAction>(2); _store = new Il2CppStructArray<RenderBufferStoreAction>(2);
                 _load[0] = _load[1] = RenderBufferLoadAction.DontCare; _store[0] = RenderBufferStoreAction.Store; _store[1] = RenderBufferStoreAction.DontCare;
             }
+            Say("lists: ready");
             o.Cb ??= new CommandBuffer { name = "QuestShade headset picture" };
             o.Cb.Clear();
-            _pics[0] = *color; _pics[1] = *eye;
+            Say("lists: fill"); _pics[0] = *color; _pics[1] = *eye; Say("lists: filled");
             o.Cb.SetRenderTarget(new RenderTargetBinding(_pics, _load, _store, *depth, RenderBufferLoadAction.DontCare, keep ? RenderBufferStoreAction.Store : RenderBufferStoreAction.DontCare), 0, CubemapFace.Unknown, -1);
-            o.Cb.ClearRenderTarget(true, true, back);
+            Say("target set"); o.Cb.ClearRenderTarget(true, true, back);
             o.Color = c; o.Depth = d; o.Eye = e; o.Keep = keep; o.Back = back; o.EndMat = IntPtr.Zero;
             return ref o;
         }
@@ -213,7 +228,7 @@ namespace QuestShade
                 o.EndMat = _matAt; o.EndDepth = _depth; o.EndGamma = gamma; o.EndRect = rect;
             }
             var ctx = *(ScriptableRenderContext*)&context;
-            ctx.ExecuteCommandBuffer(o.End);
+            Say("end: run"); ctx.ExecuteCommandBuffer(o.End); Say("end: done");
             _missed = 0; _drawn++;
         }
 
@@ -312,7 +327,7 @@ namespace QuestShade
         private static RenderTextureDescriptor _like;
         private static void Make()
         {
-            _made = true;
+            Say("make"); _made = true;
             var d = _like; int* a = (int*)&d;
             a[0] = a[1] = Side; a[2] = 1; a[3] = 2; a[_oMips] = 1; a[_oStencil] = a[_oStencil2] = 0; if (a[_oFormat] != 8) a[_oFormat] = 4; // plain 8 bit colours
             a[_oFlags] &= ~(1 | 2 | 1024); // no smaller copies, never resized
@@ -327,7 +342,7 @@ namespace QuestShade
         private static void Shoot(IntPtr context, byte* data, bool mine)
         {
             byte* r = *(byte**)(data + _oCam + _oRenderer);
-            var cb = _shotCb; cb.Clear();
+            Say("shoot " + (mine ? "new" : "old")); var cb = _shotCb; cb.Clear();
             cb.SetGlobalTexture(SourceId, *(RenderTargetIdentifier*)(r + _oColor));
             cb.SetRenderTarget(new RenderTargetIdentifier(_small, 0, CubemapFace.Unknown, -1), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
             cb.SetViewport(new Rect(0f, 0f, Side, Side));
@@ -335,18 +350,18 @@ namespace QuestShade
             cb.DrawProcedural(_one, _mat, 0, MeshTopology.Quads, 4);
             var ctx = *(ScriptableRenderContext*)&context;
             ctx.ExecuteCommandBuffer(cb);
-            _shot = true; _shotMine = mine;
+            _shot = true; _shotMine = mine; Say("shoot: done");
         }
 
         private static AsyncGPUReadbackRequest Ask(RenderTexture to)
         {
-            for (int eye = 0; eye < 2; eye++) Graphics.CopyTexture(_small, eye, 0, 0, 0, Side, Side, to, 0, 0, eye * Side, 0);
-            return AsyncGPUReadback.Request(to, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
+            Say("ask"); for (int eye = 0; eye < 2; eye++) Graphics.CopyTexture(_small, eye, 0, 0, 0, Side, Side, to, 0, 0, eye * Side, 0);
+            Say("ask: copied"); return AsyncGPUReadback.Request(to, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
         }
 
         private static bool Read(AsyncGPUReadbackRequest req, float[] to)
         {
-            if (req.hasError || req.layerDataSize != Side * 2 * Side * 4) return false;
+            Say("read"); if (req.hasError || req.layerDataSize != Side * 2 * Side * 4) return false;
             var p = (byte*)req.GetDataRaw(0); if (p == null) return false;
             Array.Clear(to, 0, to.Length);
             for (int y = 0; y < Side; y++)
