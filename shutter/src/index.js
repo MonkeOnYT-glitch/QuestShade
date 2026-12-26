@@ -1,5 +1,4 @@
-import { think, looksLikeQuestion, aboutUs, logFacts, wantsLimits } from "./brain.js";
-import { LIMITS } from "../private/limits.js"; // not in git: files only for DMs. To build without them: export const LIMITS = [];
+import { think, looksLikeQuestion, aboutUs, logFacts } from "./brain.js";
 
 const API = "https://discord.com/api/v10", REPO = "https://github.com/MonkeOnYT-glitch/QuestShade";
 const GUILD = "1569078623376515165", BOT = "1569084025652650146", MODLOG = "1569084701615067216";
@@ -23,10 +22,6 @@ export default {
     return Response.json(await think({ AI: env.AI, TRY_MODEL: b.model, TRY_EFFORT: b.effort }, b.kind, b.turns, b.releases ?? await releases(), b.log ? logFacts(b.log, b.newest) : "", b.learned));
   },
 };
-const LIMITS_TEXT = `Here are the official Limits presets, made by Limits and shared with his permission:
-1. Put the .ini files in UserData/QuestShade/ReShade on your headset.
-2. In the game: QuestShade > Presets (the look) > ReShade imports > Reload.
-They were made for PC ReShade, so QuestShade converts them and some effects can look a bit different.`;
 const RANK = { maybe: 0, follow: 1, direct: 2, dm: 2 };
 const stub = env => env.SHUTTER.get(env.SHUTTER.idFromName("one"));
 
@@ -169,7 +164,6 @@ export class Shutter extends DurableObject {
       if (msgs.some(m => BigInt(m.id) > BigInt(q.id) && m.author.id !== q.uid)) return; // someone answered meanwhile
     }
     if (!await this.count("u" + (q.by || q.uid), PER_HOUR, 3600_000)) return;
-    if (kind === "dm" && LIMITS.length && wantsLimits(msgs.find(m => m.id === q.id)?.content) && await this.sendLimits(q)) return;
     const loud = kind === "dm" || kind === "direct";
     if (await this.used() >= NEURONS_A_DAY) {
       if (loud && await this.count("full" + q.uid, 1)) await this.reply(q, `I've hit my limit of answers for today, sorry! I'm back after midnight UTC. You can also post in <#${FORUMS.help}>.`);
@@ -207,17 +201,6 @@ export class Shutter extends DurableObject {
     return false;
   }
 
-  // Limits' own ReShade presets, with his permission. Only ever into a DM: asks Discord what kind of channel it is instead of trusting the message.
-  async sendLimits(q) {
-    if ((await this.channel(q.ch))?.type !== 1) return false;
-    if (!await this.count("limits" + q.uid, 3)) { await this.reply(q, "I've sent you those a few times today already, scroll up a bit and they should be there."); return true; }
-    const f = new FormData();
-    f.set("payload_json", JSON.stringify({ content: LIMITS_TEXT, flags: 4, allowed_mentions: { parse: [], replied_user: true }, message_reference: { message_id: q.id, fail_if_not_exists: false } }));
-    LIMITS.forEach(([name, b64], i) => f.set(`files[${i}]`, new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: "text/plain" }), name));
-    if (!await this.api("POST", `/channels/${q.ch}/messages`, f)) await this.reply(q, "Sending the files didn't work, sorry! Please ask me again in a few minutes.");
-    return true;
-  }
-
   async reply(q, content) {
     if (q.kind !== "dm") {
       const now = Date.now(); this.talks = Object.fromEntries(Object.entries(this.talks).filter(([, t]) => now - t < FOLLOW)); this.talks[q.ch + ":" + q.uid] = now;
@@ -242,9 +225,8 @@ export class Shutter extends DurableObject {
 
   async api(method, path, body) {
     for (let i = 0; i < 3; i++) {
-      const form = body instanceof FormData; // files: fetch sets the content type itself
-      const r = await fetch(API + path, { method, body: form ? body : body && JSON.stringify(body),
-        headers: { Authorization: `Bot ${this.env.DISCORD_TOKEN}`, ...(form ? {} : { "Content-Type": "application/json" }), "User-Agent": `QuestShadeBot (${REPO}, 1.0)` } });
+      const r = await fetch(API + path, { method, body: body && JSON.stringify(body),
+        headers: { Authorization: `Bot ${this.env.DISCORD_TOKEN}`, "Content-Type": "application/json", "User-Agent": `QuestShadeBot (${REPO}, 1.0)` } });
       if (r.status === 429) { const j = await r.json().catch(() => ({})); await new Promise(s => setTimeout(s, Math.min(10, j.retry_after || 2) * 1000)); continue; }
       if (!r.ok) { console.log(`${method} ${path.replace(/\d{6,}/g, "#")} -> ${r.status}`); return null; }
       return r.status === 204 ? {} : r.json();
