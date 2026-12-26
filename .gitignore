@@ -16,6 +16,7 @@ dist/thunderstore/
 dist/discord/
 docs/
 discord/
+shutter/private/
 dist/notes-*.md
 installer/bin/
 installer/obj/

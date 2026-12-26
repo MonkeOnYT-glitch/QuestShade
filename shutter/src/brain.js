@@ -157,6 +157,13 @@ export function clean(t) {
 export function looksLikeQuestion(t) {
   return /\?|^\s*(?:(?:how|why|what|where|when|who)(?:['’]?(?:s|re))?|can|could|does|do|is|are|will|should|help)\b|\b(crash\w*|broken|bug\w*|lag\w*|doesn'?t work|not working|won'?t|can'?t|how do|how to)\b/i.test(t || "");
 }
+// "can i have the limits presets", but not "is there a daily limit". Limits is a preset maker.
+export const wantsLimits = t => {
+  t = (t || "").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim();
+  if (/^(the |official |real )*(limits'?|limit's)( (pls|plz|please|files?))*[.!?]*$/i.test(t)) return true;
+  if (/\b(daily|upload|cloudflare|size|minutes?|how (many|long|much|big)|per (person|day)|no limits?|time limits?)\b/i.test(t) || /\b(don'?t|do not|stop)\b/i.test(t)) return false;
+  return /\blimit'?s?\b/i.test(t) && /preset|re ?sha[dp]|\bshaders?\b|\bfiles?\b|\.?\bini\b|body ?cam|dark ?place|night ?vision|security (cam|foot)|vibrant|\bpack\b/i.test(t);
+};
 export const aboutUs = t => /quest ?shade|shutter|preset|shadow|camera|record|stream|fps|lag|crash|update|version|download|install|bonemenu|blood|reshade|fov|\bmod\b|beta/i.test(t || "");
 
 const newer = (a, b) => { const x = a.split("."), y = b.split("."); for (let i = 0; i < 3; i++) if (+x[i] !== +y[i]) return +x[i] > +y[i]; return false; };

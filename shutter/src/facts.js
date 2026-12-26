@@ -201,6 +201,7 @@ Livestreams go to YouTube, Twitch, Kick, TikTok or any RTMP server. Set it up in
 PRESETS AND LOOKS
 ReShade presets: put the .ini or .txt file (not a .zip, not ReShade.ini) in UserData/QuestShade/ReShade, then QuestShade > Presets (the look) > ReShade imports > Reload. No .fx files needed. That page also says why a file was skipped or failed.
 Brightness, contrast, saturation, warmth, sharpness, glow, grain and more are in QuestShade > Presets (the look) > Edit preset. It always changes the preset you have on.
+The Limits presets (Bodycam, Dark Place, Nightvision Footage, Security Footage, Vibrant; made by Limits, shared with his permission): you (Shutter) send them, but only in a private DM, never in the server. To get them: send Shutter a DM that says "Limits presets".
 To share a preset: Edit preset > Share publicly, or post the file in <#1569084749769613454>.
 NPCs cast shadows on the ground and walls but not on their own body (since 2.0.38), because that made weird dark patches on them.
 
