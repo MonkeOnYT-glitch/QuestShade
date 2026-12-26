@@ -49,15 +49,15 @@ namespace QuestShade
 
         public static bool On => _at == Stage.On && !_dead;
 
-        // Off since 2.2.1: the first real headset it ran on (Quest 3S, 2026-12-26) went down within a second of the first comparison. Until that is
-        // understood nothing in here runs for players, and the engine's tables are left alone. For testing only: a file "headset-picture.on" next to
-        // the settings switches it on, and every step is written to headset-picture-steps.txt before it is taken, so the last line says where it ended.
-        private static readonly bool Allowed = Asked();
+        // 2.2.0 took a Quest 3S down here (see List), 2.2.1 had this off, and since 2.2.2 it's on again after a run on that same headset.
+        // For testing: with a file "headset-picture.on" next to the settings every step is written to headset-picture-steps.txt before it is taken,
+        // so after a crash the last line says where it ended.
+        private static readonly bool Steps = Asked();
         private static bool Asked() { try { return File.Exists(Path.Combine(Config.Root, "headset-picture.on")); } catch { return false; } }
         private static int _said;
         private static void Say(string what)
         {
-            if (!Allowed || _said >= 400) return;
+            if (!Steps || _said >= 400) return;
             _said++; try { File.AppendAllText(Path.Combine(Config.Root, "headset-picture-steps.txt"), Time.frameCount + " " + what + "\n"); } catch { }
         }
 
@@ -65,7 +65,6 @@ namespace QuestShade
         public static bool Begin(UniversalRenderer r, Camera cam, Material mat, bool depth)
         {
             _now = _go = _bound = false;
-            if (!Allowed) return false;
             if (_dead || r == null || cam == null || mat == null) return false;
             try
             {
@@ -160,7 +159,24 @@ namespace QuestShade
         }
         private struct Pic { public long A, B, C, D, E; public bool Is(Pic o) => A == o.A && B == o.B && C == o.C && D == o.D && E == o.E; }
         private static readonly Rec[] _recs = new Rec[4]; private static int _recNext, _recNow;
-        private static Il2CppStructArray<RenderTargetIdentifier> _pics; private static Il2CppStructArray<RenderBufferLoadAction> _load; private static Il2CppStructArray<RenderBufferStoreAction> _store;
+        // The three lists for the engine, made and filled by hand. The mod loader's own wrapper (Il2CppStructArray) took the game down on a Quest 3S
+        // right here: asked for the length of a list it had just made, it handed on a bad address. The two with load and store actions are plain
+        // numbers, which is what the engine reads anyway. Pinned and never let go, so their addresses stay good.
+        private static IntPtr _pics, _load, _store;
+        private static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, RenderTargetIdentifier*, IntPtr, IntPtr, int, int, int, int, int, void> _target =
+            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, RenderTargetIdentifier*, IntPtr, IntPtr, int, int, int, int, int, void>)Call("UnityEngine.Rendering.CommandBuffer::SetRenderTargetMultiSubtarget_Injected");
+        private static IntPtr Call(string name) { try { return IL2CPP.il2cpp_resolve_icall(name); } catch { return IntPtr.Zero; } }
+        private static IntPtr List(IntPtr cls, int size, string what)
+        {
+            if (cls == IntPtr.Zero) throw new Exception("no " + what);
+            int each = (int)IL2CPP.il2cpp_class_array_element_size(cls); Say("list of " + what + ": class " + cls.ToString("x") + ", " + each + " bytes each");
+            if (each != size) throw new Exception(what + " are " + each + " bytes");
+            IntPtr l = IL2CPP.il2cpp_array_new(cls, 2); Say("list at " + l.ToString("x"));
+            if (l == IntPtr.Zero) throw new Exception("no list of " + what);
+            IL2CPP.il2cpp_gchandle_new(l, true);
+            if (*(long*)(l + 24) != 2) throw new Exception("a list of " + what + " looks different");
+            return l;
+        }
         private static ref Rec Scene(RenderTargetIdentifier* color, RenderTargetIdentifier* depth, RenderTargetIdentifier* eye, bool keep)
         {
             if (Time.frameCount - _backAt > 30) { _backAt = Time.frameCount; _back = _cam.backgroundColor.linear; }
@@ -171,17 +187,22 @@ namespace QuestShade
             _recNow = slot;
             ref var o = ref _recs[slot];
             if (o.Cb != null && o.Eye.Is(e) && o.Color.Is(c) && o.Depth.Is(d) && o.Keep == keep && o.Back.r == back.r && o.Back.g == back.g && o.Back.b == back.b && o.Back.a == back.a) return ref o;
-            if (_pics == null)
+            if (_pics == IntPtr.Zero)
             {
                 Say("lists: make");
-                _pics = new Il2CppStructArray<RenderTargetIdentifier>(2); _load = new Il2CppStructArray<RenderBufferLoadAction>(2); _store = new Il2CppStructArray<RenderBufferStoreAction>(2);
-                _load[0] = _load[1] = RenderBufferLoadAction.DontCare; _store[0] = RenderBufferStoreAction.Store; _store[1] = RenderBufferStoreAction.DontCare;
+                if (_target == null) throw new Exception("no way to draw into two pictures");
+                var plain = Il2CppClassPointerStore<int>.NativeClassPtr;
+                _load = List(plain, 4, "numbers"); _store = List(plain, 4, "numbers");
+                var pics = List(Il2CppClassPointerStore<RenderTargetIdentifier>.NativeClassPtr, sizeof(RenderTargetIdentifier), "pictures");
+                int* l = (int*)(_load + 32), t = (int*)(_store + 32);
+                l[0] = l[1] = (int)RenderBufferLoadAction.DontCare; t[0] = (int)RenderBufferStoreAction.Store; t[1] = (int)RenderBufferStoreAction.DontCare;
+                _pics = pics;
             }
             Say("lists: ready");
             o.Cb ??= new CommandBuffer { name = "QuestShade headset picture" };
             o.Cb.Clear();
-            Say("lists: fill"); _pics[0] = *color; _pics[1] = *eye; Say("lists: filled");
-            o.Cb.SetRenderTarget(new RenderTargetBinding(_pics, _load, _store, *depth, RenderBufferLoadAction.DontCare, keep ? RenderBufferStoreAction.Store : RenderBufferStoreAction.DontCare), 0, CubemapFace.Unknown, -1);
+            Say("lists: fill"); var into = (RenderTargetIdentifier*)(_pics + 32); into[0] = *color; into[1] = *eye; Say("lists: filled");
+            _target(o.Cb.Pointer, _pics, depth, _load, _store, (int)RenderBufferLoadAction.DontCare, (int)(keep ? RenderBufferStoreAction.Store : RenderBufferStoreAction.DontCare), 0, (int)CubemapFace.Unknown, -1);
             Say("target set"); o.Cb.ClearRenderTarget(true, true, back);
             o.Color = c; o.Depth = d; o.Eye = e; o.Keep = keep; o.Back = back; o.EndMat = IntPtr.Zero;
             return ref o;
@@ -393,7 +414,7 @@ namespace QuestShade
             return off < 1.2f + light * 0.02f && spots <= Blocks * Blocks / 12;
         }
 
-        // The game went down twice in a row right after this was switched on: leave it off in this version.
+        // The game went down right after this was switched on: leave it off in this version.
         private static string File1 => Path.Combine(Config.Root, "headset-picture.try"); private static bool _guard; private static int _starts = -1;
         private static bool Trial()
         {
@@ -401,7 +422,7 @@ namespace QuestShade
             {
                 _starts = 0;
                 try { if (File.Exists(File1)) { var s = File.ReadAllText(File1).Split(' '); if (s.Length == 2 && s[0] == Mod.BuildVersion) int.TryParse(s[1], out _starts); } } catch { }
-                if (_starts >= 2) { _guard = false; Fail("the game closed twice right after it started, delete headset-picture.try to try again"); return false; }
+                if (_starts >= 1) { _guard = false; Fail("the game closed right after it started last time, delete headset-picture.try to try again"); return false; }
             }
             try { File.WriteAllText(File1, Mod.BuildVersion + " " + (_starts + 1)); _guard = true; } catch { }
             return true;
