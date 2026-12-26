@@ -259,9 +259,7 @@ namespace QuestShade
                 if (_boneLib)
                 {
                     try { BoneMenuUi.KeepMenusOffCamera(); } catch { }
-                    bool was = EyeAdaptation.Hold;
-                    try { EyeAdaptation.Hold = BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { EyeAdaptation.Hold = false; }
-                    if (EyeAdaptation.Hold && !was && _cfg.EyeAdapt) Log.Msg($"Eye adaptation paused while menu '{BoneMenuUi.LastMenu}' is open");
+                    try { BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { } // finds the open menu, for Panels
                 }
                 Sharing.Tick(); Presence.Tick(_cfg, now); BanTick(now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (_boneLib) DlssMenu.Tick();
                 if (Updater.Notice != null && _noticeAt < 0f) { Notify(Updater.Notice, 6f); Updater.Notice = null; }

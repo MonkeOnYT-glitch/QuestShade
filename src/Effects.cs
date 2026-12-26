@@ -793,6 +793,7 @@ namespace QuestShade
             float strength = _adaptStrength >= 0f ? _adaptStrength : cfg.EyeAdaptStrength;
             EyeAdaptation.Tick(BoundTransform, cfg.EyeAdapt, strength, cfg.EyeAdaptSpeed, Time.unscaledDeltaTime);
             float ev = EyeAdaptation.Ev;
+            Panels.EyeGain = _plainHeadset ? 1f : MathF.Pow(2f, ev);
             float lift = _adaptStrength == 0f ? 0f : 0.6f * cfg.DarkMaps * EyeAdaptation.DarkMap;
             if (!float.IsNaN(_appliedEv) && Mathf.Abs(ev - _appliedEv) < 0.004f && Mathf.Abs(lift - _appliedLift) < 0.004f) return;
             _appliedEv = ev; _appliedLift = lift;

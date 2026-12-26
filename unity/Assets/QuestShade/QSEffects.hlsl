@@ -143,6 +143,11 @@ half3 QSStack(float2 uv, float2 pixelPos)
     }
 
     col *= _QS_Tone.x;
+#ifdef QS_MENU
+    // Eyes adjusted to the dark make the picture up to four times brighter. On a menu the dark parts get the same, so it fits in with the
+    // world around it, but white stays white instead of burning out.
+    UNITY_BRANCH if (_QS_Panels.w > 1.0) col /= 1.0 + saturate(col / _QS_Panels.w) * ((_QS_Panels.w - 1.0) * QS_MENU(suv));
+#endif
     col = Tonemap(col);
     UNITY_BRANCH if (_QS_Tone.z > 0.001)
     {

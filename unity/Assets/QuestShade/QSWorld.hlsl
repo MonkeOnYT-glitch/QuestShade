@@ -149,7 +149,7 @@ struct QSGeo
 // Menus and the in-game camera's screen don't write scene depth, so effects meant for whatever is behind them were drawn over them.
 // The mod sends their rectangles (world -> -1..1 on the panel, z along its normal). Headset only.
 float4x4 _QS_Panel0, _QS_Panel1, _QS_Panel2;
-float4 _QS_Panels; // xyz: each one on?
+float4 _QS_Panels; // xyz: each one on?  w: how much eye adaptation brightens the picture while a menu (always panel 0) is open, else 0
 half QSPanelHit(float4x4 m, float on, float3 o, float3 dir, float dist)
 {
     if (on < 0.5) return 0;

@@ -15,6 +15,8 @@ namespace QuestShade
         public static Func<(Transform t, Rect r)?> Menu;   // the open menu, if any
         private static readonly List<MeshRenderer> _screens = new List<MeshRenderer>();
         private static readonly Dictionary<int, Bounds> _bounds = new Dictionary<int, Bounds>();
+        // How much brighter eye adaptation makes the picture. The world keeps it while a menu is open, only the menu's bright text is held back.
+        public static float EyeGain = 1f;
         private static bool _was;
 
         public static void OnLevel() => _bounds.Clear();
@@ -22,11 +24,11 @@ namespace QuestShade
         public static void BeginCamera(bool head)
         {
             if (!head) { if (_was) { Shader.SetGlobalVector(OnId, Vector4.zero); _was = false; } return; }
-            int n = 0;
+            int n = 0; float gain = 0f;
             try
             {
                 var m = Menu?.Invoke();
-                if (m != null && m.Value.t != null) Set(n++, FromRect(m.Value.t, m.Value.r));
+                if (m != null && m.Value.t != null) { Set(n++, FromRect(m.Value.t, m.Value.r)); gain = EyeGain > 1.01f ? EyeGain : 0f; } // always slot 0
                 var c = WristChat.Panel();
                 if (c != null) Set(n++, FromRect(c.Value.Item1, c.Value.Item2));
                 _screens.Clear(); Screens?.Invoke(_screens);
@@ -38,7 +40,7 @@ namespace QuestShade
             }
             catch { }
             _was = n > 0;
-            Shader.SetGlobalVector(OnId, new Vector4(n > 0 ? 1 : 0, n > 1 ? 1 : 0, n > 2 ? 1 : 0, 0));
+            Shader.SetGlobalVector(OnId, new Vector4(n > 0 ? 1 : 0, n > 1 ? 1 : 0, n > 2 ? 1 : 0, gain));
         }
 
         private static void Set(int i, Matrix4x4 m) => Shader.SetGlobalMatrix(Ids[i], m);

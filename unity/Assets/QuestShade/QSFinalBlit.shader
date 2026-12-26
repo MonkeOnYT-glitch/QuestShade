@@ -679,6 +679,14 @@ Shader "Hidden/QuestShade/FinalBlit"
                 return c;
             }
 
+            // How much the open menu covers this pixel.
+            half QSMenu(float2 uv)
+            {
+                float2 off = uv - qsV.uv;
+                float3 dir = qsV.ray + qsV.rayX * off.x + qsV.rayY * off.y; float len = max(length(dir), 1e-6);
+                return QSPanelHit(_QS_Panel0, 1, qsV.eye.xyz, dir / len, len / max(QSNear1(qsRaw), 1e-6));
+            }
+            #define QS_MENU(uv) QSMenu(uv)
             #define QS_FETCH(uv) FetchRaw(uv)
             #define QS_FETCH_MAIN_FROM(c, uv) FetchMainFrom(c, uv)
             #include "QSEffects.hlsl"
