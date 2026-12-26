@@ -97,7 +97,7 @@ namespace QuestShade
                 if ((Pos - _drawnAt).sqrMagnitude > 0.01f && now > _staticAt + 0.3f) WallsOld = true;
             }
             if (_cur.Kind == 1 && Vector3.Angle(Aim, head - Vector3.up * 0.5f - Pos) > 50f && now > _staticAt + 1f) { Aim = AimAt(head); WallsOld = true; }
-            if (now > _staticAt + 10f) WallsOld = true; // doors
+            if (now > _staticAt + 10f) { if (WallShadows.LampWallsMoved()) WallsOld = true; else _staticAt = now; } // doors
             if (WallsOld) { _staticAt = now; _drawnAt = Pos; }
         }
         private static Lamp _next; private static bool _gone, _baked;

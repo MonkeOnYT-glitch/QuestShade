@@ -15,7 +15,7 @@ LOOKS = {  # style, strength (does nothing above 1), light, detail, skin (only S
     "Strong": (2, 1.00, 1.40, 1.50, 1.0), "Extreme": (2, 1.00, 2.00, 2.00, 1.5),
     "Realistic": (1, 0.70, 0.90, 0.40, 0.8),   # the user's own RenoDX settings from BONELAB on PC: style Natural, everything at full, no mask, one pass. See REALISTIC
 }
-NORMAL = (0.55, 0.85)            # of all light and detail only about this much gets through, and at least this much of the clip's own colours stays
+NORMAL, NORMAL_LIGHT = 0.5, 9.0   # how much of the clip's own colours stay with "Keep my colours" at its usual 0.7, and how much light gets through the guard (0.55 until Dec 26: nobody saw a difference). The guard only takes the grey shine off dark skin now
 REALISTIC = (1.0, 1.0, 1.0, 1.0)     # strength, light, detail, skin: what the numbers in LOOKS (the headset sends those) really stand for
 USUAL, PASSES, COLOURS = "Strong", 2, 0.7    # colours: how much of the clip's own colours stay, DLSS 5 likes to wash them out
 
@@ -32,7 +32,7 @@ def settings(d):
     style, i, l, e, k = LOOKS[look]
     # Dark things stay dark and bright ones bright (light.py). The stronger the light somebody picks, the more it may change. Off for who wants all of DLSS 5: "Keep my colours" at 0.
     l, c = float(_num(d, "light", l, 0, 3)), float(_num(d, "colours", COLOURS, 0, 1)); calm = max(1.0, l) if c > 0 else 0.0; passes = int(_num(d, "passes", PASSES, 1, 3))
-    if look == "Normal" and c > 0: calm, c = max(0.2, NORMAL[0] * l), max(c, NORMAL[1])
+    if look == "Normal" and c > 0: calm = max(0.2, NORMAL_LIGHT * l); c = c * NORMAL / COLOURS if c <= COLOURS else NORMAL + (c - COLOURS) * (1 - NORMAL) / (1 - COLOURS)
     i, e, k = float(_num(d, "intensity", i, 0, 1)), float(_num(d, "detail", e, 0, 3)), float(_num(d, "skin", k, 0, 3))
     if look == "Realistic":
         # DLSS 5 and nothing else: no guard, no colour work. "Keep my colours" only does something above its usual 0.7.

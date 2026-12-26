@@ -556,7 +556,7 @@ namespace QuestShade
                 if (photo) CamDiag.Step(PhotoHQ ? "lens render (bloom/dof prepass)" : "lens render");
                 var pass = stereo ? _mat : head ? _matMono : photo ? (PhotoHQ && _matPre != null ? _matPre : _matMono) : null;
                 PickVariant(pass, head);
-                if (head) HeadDepth.Begin(_cfg, _renderer, _data);
+                if (head) { if (stereo && HeadPass.Begin(_renderer, cam, pass, HeadDepth.Wanted)) HeadDepth.NotNeeded(); else HeadDepth.Begin(_cfg, _renderer, _data); }
                 fbp.m_BlitMaterial = pass != null ? pass : _origBlit;
                 if (photo && cam.targetTexture != null)
                 {

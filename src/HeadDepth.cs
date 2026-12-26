@@ -21,6 +21,7 @@ namespace QuestShade
 
         // Anything that reads the headset's depth calls this every frame.
         public static void Want() => _want = Time.frameCount;
+        public static bool Wanted => Time.frameCount - _want <= 1;
 
         public static void Begin(Config cfg, UniversalRenderer r, UniversalAdditionalCameraData d)
         {
@@ -125,6 +126,9 @@ namespace QuestShade
         }
 
         public static void Unhooked() { Release(); _checked = false; _logged = false; }
+
+        // The headset picture is drawn the light way this frame (HeadPass): that needs no copy at all.
+        public static void NotNeeded() { if (_forced) Release(); }
 
         private static void Log(string how) { if (_logged) return; _logged = true; Mod.Log.Msg("Headset depth: " + how); }
     }

@@ -31,6 +31,27 @@ namespace QuestShade
             catch (Exception e) { _failed = true; Mod.Log.Warning("Shadow tiles: " + e.Message); }
         }
 
+        // The packed map: every square is looked up where it was put, and the copy remembers where that is (ShadowAtlas).
+        public bool CanPack => !_failed && ShaderPack.Post != null && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf) && ((_mat ??= new Material(ShaderPack.Post) { name = "QuestShade_ShadowTiles", hideFlags = HideFlags.HideAndDontSave }).passCount >= 19);
+        private static Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector4> _where;
+        private static readonly int WhereId = Shader.PropertyToID("_QS_TileG"), AtlasId = Shader.PropertyToID("_QS_TileA");
+        public void RecordPacked(CommandBuffer cb, RenderTexture map, int n, int count, Action<IntPtr> fill)
+        {
+            _recorded = false; if (!CanPack) return;
+            try {
+            _a ??= Make(128, 64, RenderTextureFormat.ARGBHalf); _b ??= Make(128, 64, RenderTextureFormat.ARGBHalf);
+            _where ??= new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector4>(32);
+            fill(_where.Pointer + 4 * IntPtr.Size);
+            cb.SetGlobalVectorArray(WhereId, _where);
+            cb.SetGlobalVector(ParamsId, new Vector4(128f, 64f, n, 1f));
+            cb.SetGlobalVector(AtlasId, new Vector4(map.width, map.height, count, 0f));
+            cb.Blit(new RenderTargetIdentifier(map), new RenderTargetIdentifier(_a), _mat, 17);
+            cb.Blit(new RenderTargetIdentifier(_a), new RenderTargetIdentifier(_b), _mat, 18);
+            _recorded = true;
+            }
+            catch (Exception e) { _failed = true; Mod.Log.Warning("Packed shadow map, using the whole one from now on: " + e.Message); }
+        }
+
         // Right after the recorded list was drawn.
         public void Use()
         {
@@ -50,9 +71,9 @@ namespace QuestShade
             Use();
         }
 
-        private static RenderTexture Make(int w, int h)
+        private static RenderTexture Make(int w, int h, RenderTextureFormat f = RenderTextureFormat.RGHalf)
         {
-            var rt = new RenderTexture(w, h, 0, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear)
+            var rt = new RenderTexture(w, h, 0, f, RenderTextureReadWrite.Linear)
             { name = "QuestShade_ShadowTiles", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
             rt.Create(); return rt;
         }

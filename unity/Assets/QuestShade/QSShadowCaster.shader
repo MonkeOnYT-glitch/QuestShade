@@ -22,6 +22,7 @@ Shader "Hidden/QuestShade/ShadowCaster"
             float4x4 _QS_SWVP;
             float _QS_SMZoom;       // 1: drawing the close-up half of the map now
             float4 _QS_SMZoomAt;    // xy: its middle, z: how much closer
+            float4 _QS_SMPlace;     // where in the packed map this part goes: xy: size - 1, zw: shift. All 0: not packed
             float _QS_SMMode;       // 0: distance along the light direction (sun), 1: distance from the light (flashlight)
             struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float dist : TEXCOORD1; };
@@ -31,6 +32,7 @@ Shader "Hidden/QuestShade/ShadowCaster"
                 float3 w = TransformObjectToWorld(i.positionOS.xyz);
                 o.positionCS = mul(_QS_SWVP, float4(w, 1));
                 if (_QS_SMZoom > 0.5) o.positionCS.xy = (o.positionCS.xy - _QS_SMZoomAt.xy) * _QS_SMZoomAt.z;
+                o.positionCS.xy = o.positionCS.xy * (1 + _QS_SMPlace.xy) + _QS_SMPlace.zw * o.positionCS.w;
                 o.uv = i.uv * _MainTex_ST.xy + _MainTex_ST.zw;
                 o.dist = _QS_SMMode > 0.5 ? length(w - _QS_SMOrigin.xyz) : dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz);
                 return o;

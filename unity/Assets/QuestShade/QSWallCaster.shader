@@ -5,11 +5,14 @@ Shader "Hidden/QuestShade/WallCaster"
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+        // The map is drawn in portions, a few objects a frame, each on top of the ones before: the nearest is kept, no depth buffer needed.
         Pass
         {
-            ZWrite On
-            ZTest LEqual
+            ZWrite Off
+            ZTest Always
             Cull Off
+            BlendOp Min
+            Blend One One
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag

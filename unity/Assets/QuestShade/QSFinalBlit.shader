@@ -266,18 +266,19 @@ Shader "Hidden/QuestShade/FinalBlit"
             // Soft edges: 16 plain reads (never GATHER, see above) on a grid k texels wide (at least three), blended with a smooth bump, so the edge fades
             // over about 7 cm with no steps or rings. slope: how the surface's own depth changes across the map, so it doesn't shade itself.
             float _QS_Soft;
+            static float2 qsMove = 0; // the map read now is packed: this far from where it would be. The grid stays where it was, or edges would crawl.
             float QSSoftK(float texel) { return max(3, round(0.023 / texel)); } // the same width in the world, however fine the map is
             half QSSoft(TEXTURE2D_PARAM(tex, smp), float2 uv, float d, float2 t, float2 slope, float k)
             {
                 float2 g = t * k; float off = fmod(k, 2) > 0.5 ? 0.5 : 0.5 + 0.5 / k; // always the middle of a texel
-                float2 p = uv / g - 0.5, b = floor(p), f = p - b, i = 1 - f;
+                float2 p = (uv - qsMove) / g - 0.5, b = floor(p), f = p - b, i = 1 - f;
                 float4 wx = float4(i.x * i.x * i.x, 4 + f.x * f.x * (3 * f.x - 6), 4 + i.x * i.x * (3 * i.x - 6), f.x * f.x * f.x);
                 float4 wy = float4(i.y * i.y * i.y, 4 + f.y * f.y * (3 * f.y - 6), 4 + i.y * i.y * (3 * i.y - 6), f.y * f.y * f.y);
                 half lit = 0;
                 UNITY_UNROLL for (int n = 0; n < 16; n++)
                 {
                     int x = n & 3, y = n >> 2;
-                    float2 c = (b + float2(x, y) - off) * g;
+                    float2 c = (b + float2(x, y) - off) * g + qsMove;
                     float r = SAMPLE_TEXTURE2D_LOD(tex, smp, c, 0).r;
                     lit += r >= d + dot(slope, c - uv) ? wx[x] * wy[y] : 0;
                 }
@@ -312,7 +313,9 @@ Shader "Hidden/QuestShade/FinalBlit"
 
             // Sun: world-space map along the light direction. Two halves side by side: a close-up one around you, where your own shadow
             // always falls, and one for everything else.
-            struct QSSunAt { float2 suv; bool nearby; int quick; float d; };
+            // It is kept packed: only the squares with something in them exist. The small copy says how far each one was moved.
+            float4 _QS_SMPack;   // xy: whole map -> packed one, zw: one square of it
+            struct QSSunAt { float2 suv, move; bool nearby; int quick; float d; };
             QSSunAt QSSunLook(float3 w)
             {
                 QSSunAt o;
@@ -320,7 +323,10 @@ Shader "Hidden/QuestShade/FinalBlit"
                 o.nearby = max(abs(nuv.x), abs(nuv.y)) < 0.48;
                 o.suv = o.nearby ? nuv + 0.5 : suv;
                 o.d = dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz);
-                o.quick = any(abs(o.suv - 0.5) > 0.52) ? QS_LIT : QSQuick(_QS_SMTile, _QS_SMTiles, float2(saturate(o.suv.x) * 0.4999 + (o.nearby ? 0 : 0.5), o.suv.y), o.d);
+                float2 at = float2(saturate(o.suv.x) * 0.4999 + (o.nearby ? 0 : 0.5), o.suv.y);
+                float4 q = _QS_SMTiles.z < 0.5 ? float4(-1000, 1000, 0, 0) : LOAD_TEXTURE2D_LOD(_QS_SMTile, int2(clamp(at * _QS_SMTiles.xy, 0, _QS_SMTiles.xy - 1)), 0);
+                o.move = q.zw;
+                o.quick = any(abs(o.suv - 0.5) > 0.52) || q.x >= o.d ? QS_LIT : q.y < o.d - 0.6 ? QS_DARK : QS_LOOK;
                 return o;
             }
             half QSSunShadow(QSSunAt o, float3 nrm, float vd)
@@ -340,12 +346,15 @@ Shader "Hidden/QuestShade/FinalBlit"
                 float2 edge = min(suv, 1 - suv);
                 if (edge.x <= 0 || edge.y <= 0) return 1;
                 float d = o.d + push * dot(nrm, _QS_SMDir.xyz) - _QS_SMOpts.z * close - texel * QSSlope(ndl);
-                float2 t = float2(_QS_SMDir.w * 0.5, _QS_SMDir.w);
+                float2 t = _QS_SMPack.zw * (_QS_SMDir.w * 64);
                 suv.x = suv.x * 0.5 + (o.nearby ? 0 : 0.5);
+                qsMove = o.move * _QS_SMPack.zw;
+                suv = suv * _QS_SMPack.xy + qsMove;
                 // One bilinear-filtered comparison (4 texels): a crisp edge one shadow-map texel wide. The old "4 quick samples,
                 // then blur near edges" left a sharp edge with a second, lighter ring around it; this is sharper and 4x cheaper.
                 half lit = 0;
-                UNITY_BRANCH if (o.quick != QS_DARK) lit = QS_EDGE(_QS_SMTex, suv, d, t, QSTilt(_QS_SM, nrm, ndl) * float2(2, 1) / zoom, QSSoftK(texel));
+                UNITY_BRANCH if (o.quick != QS_DARK) lit = QS_EDGE(_QS_SMTex, suv, d, t, QSTilt(_QS_SM, nrm, ndl) * float2(2, 1) / (zoom * _QS_SMPack.xy), QSSoftK(texel));
+                qsMove = 0;
                 half shade = (1 - lit) * face * (o.nearby ? 1 : saturate(min(edge.x, edge.y) * 10)); // fade out near the edge of the map
                 return 1 - shade * _QS_SMOrigin.w;
             }

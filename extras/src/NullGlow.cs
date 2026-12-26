@@ -16,12 +16,12 @@ namespace QuestShadeExtras
         private sealed class Glow { public Transform Npc; public bool Sparks; public readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer head, SkinnedMeshRenderer lens)> Copies = new List<(SkinnedMeshRenderer, SkinnedMeshRenderer, SkinnedMeshRenderer)>(); }
         private static readonly Dictionary<IntPtr, Glow> _glows = new Dictionary<IntPtr, Glow>();
         private static Material _matHead, _matLens;
-        private static float _nextScan, _nextFull;
+        private static float _nextScan, _nextFull; private static readonly HashSet<IntPtr> _bodies = new HashSet<IntPtr>(); // meshes and roots looked at already
         private static readonly HashSet<IntPtr> _not = new HashSet<IntPtr>(); // NPCs that turned out not to be nullbodies
         private static bool _on, _logged, _namesLogged, _stereo;
         private static Color _color;
 
-        public static void OnLevel() { _glows.Clear(); _not.Clear(); _nextFull = 0f; NullColor.Sweep(); NullZap.Sweep(); _nextScan = Time.unscaledTime + 4f; }
+        public static void OnLevel() { _bodies.Clear(); _glows.Clear(); _not.Clear(); _nextFull = 0f; NullColor.Sweep(); NullZap.Sweep(); _nextScan = Time.unscaledTime + 4f; }
 
         public static void Tick(Config cfg, Vector3 player, bool on)
         {
@@ -114,11 +114,12 @@ namespace QuestShadeExtras
                 if (full)
                 {
                     _nextFull = now + (Link.NpcsKnown ? 15f : 5f);
-                    foreach (var brain in UnityEngine.Object.FindObjectsOfType<Il2CppSLZ.Marrow.AI.AIBrain>())
+                    // Every NPC has a body, and a map has far fewer of those than scripts: searching for the scripts was an 8 ms stutter, more in big maps.
+                    foreach (var body in UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>())
                     {
-                        if (brain == null || !brain.gameObject.activeInHierarchy) continue;
-                        var p = brain.GetComponentInParent<Poolee>();
-                        Look(p != null ? p.transform : brain.transform.root, p);
+                        if (body == null || !_bodies.Add(body.Pointer)) continue;
+                        var p = body.GetComponentInParent<Poolee>(); var root = p != null ? p.transform : body.transform.root;
+                        if (root != null && _bodies.Add(root.Pointer) && root.GetComponentInChildren<Il2CppSLZ.Marrow.AI.AIBrain>() != null) Look(root, p);
                     }
                 }
                 if (full && found.Count == 0 && seen.Count > 0 && !_namesLogged)

@@ -11,6 +11,7 @@ namespace QuestShade
         private static bool _off, _started, _told; private static float _startAt = -1f;
         private static double _gpu, _cpu; private static int _n, _gpuN, _cpuN;
         private static string _levels = "";
+        public static float Graphics { get; private set; } // the last reading, in ms (0 = the headset doesn't say)
 
         public static void Tick()
         {
@@ -35,6 +36,7 @@ namespace QuestShade
             _n++;
             float g = Ms(Unity.XR.Oculus.Stats.PerfMetrics.AppGPUTime);
             if (g <= 0f) g = Ms(Unity.XR.Oculus.Stats.AdaptivePerformance.GPUAppTime);
+            Graphics = g;
             if (g > 0f) { _gpu += g; _gpuN++; }
             float c = Ms(Unity.XR.Oculus.Stats.PerfMetrics.AppCPUTime);
             if (c > 0f) { _cpu += c; _cpuN++; }

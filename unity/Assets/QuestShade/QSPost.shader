@@ -520,5 +520,56 @@ Shader "Hidden/QuestShade/Post"
             }
             ENDHLSL
         }
+        // 17: like 14, for the map that is kept packed: b, a = how far this square was moved.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 _QS_TileP, _QS_TileA; // A: xy: size of the packed map, z: how many areas it has
+            float4 _QS_TileG[32];        // 16 areas (first square, last square + 1), then how far each was moved
+            float4 Frag(V i) : SV_Target
+            {
+                float2 at = floor(i.pos.xy), m = 0; bool found = false;
+                UNITY_LOOP for (int k = 0; k < 16; k++)
+                {
+                    float4 g = _QS_TileG[k];
+                    if (k < _QS_TileA.z && at.x >= g.x && at.y >= g.y && at.x < g.z && at.y < g.w) { m = _QS_TileG[k + 16].xy; found = true; }
+                }
+                UNITY_BRANCH if (!found) return float4(1000, 1000, 0, 0);
+                int n = (int)(_QS_TileP.z + 0.5); float lo = 1000, hi = -1000; float2 b = (at + m) * _QS_TileP.z + 0.5;
+                UNITY_LOOP for (int y = 0; y < n; y++)
+                    UNITY_LOOP for (int x = 0; x < n; x++)
+                    {
+                        float d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (b + float2(x, y)) / _QS_TileA.xy, 0).r;
+                        lo = min(lo, d); hi = max(hi, d);
+                    }
+                return float4(lo, hi, m);
+            }
+            ENDHLSL
+        }
+        // 18: like 15, and the square's own shift stays.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 _QS_TileP;
+            float4 Frag(V i) : SV_Target
+            {
+                float2 at = floor(i.pos.xy); bool left = at.x < _QS_TileP.x * 0.5;
+                float x0 = left ? 0 : _QS_TileP.x * 0.5, x1 = left ? _QS_TileP.x * 0.5 - 1 : _QS_TileP.x - 1;
+                int r = left ? 2 : 1; float lo = 1000, hi = -1000;
+                UNITY_LOOP for (int y = -r; y <= r; y++)
+                    UNITY_LOOP for (int x = -r; x <= r; x++)
+                    {
+                        float2 p = float2(clamp(at.x + x, x0, x1), clamp(at.y + y, 0, _QS_TileP.y - 1));
+                        float2 d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (p + 0.5) / _QS_TileP.xy, 0).rg;
+                        lo = min(lo, d.x); hi = max(hi, d.y);
+                    }
+                return float4(lo, hi, SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (at + 0.5) / _QS_TileP.xy, 0).ba);
+            }
+            ENDHLSL
+        }
     }
 }

@@ -329,7 +329,6 @@ namespace QuestShade
         // ---- What the shadow map draws. Rigid things (guns, crates, cones) are drawn straight from the game's own object: no copy to make,
         // and none to move along every frame. Bodies too: they are told to keep moving while nobody looks at them (the game stops animating
         // those), which costs far less than a second copy of every body. Only parts the game hides get a copy.
-        private sealed class Caster { public Renderer R; public Material[] M; public SkinnedMeshRenderer Woken; public bool Npc; }
         private static readonly List<Caster> _bodyCasts = new List<Caster>(), _heldCasts = new List<Caster>();
         public static int CastVersion { get; private set; }
 
@@ -338,14 +337,14 @@ namespace QuestShade
             subs = Math.Clamp(subs, 1, 16);
             var m = new Material[subs];
             for (int i = 0; i < subs; i++) m[i] = !_solid[i] ? null : _cutTex[i] != null ? Cut(_shade, _cutTex[i], _cutAt[i], false) : _shade;
-            return new Caster { R = r, M = m };
+            return new Caster { R = r, P = Fast.Of(r), M = m, MP = Array.ConvertAll(m, x => Fast.Of(x)) };
         }
 
         private static void AddBody(List<Caster> to, string name, SkinnedMeshRenderer src, Mesh mesh, int subs, List<GameObject> copies)
         {
             if (src.enabled)
             {
-                var c = MakeCast(src, subs);
+                var c = MakeCast(src, subs); c.Room = 0.15f; // its bounds can be from a moment ago
                 if (!src.updateWhenOffscreen) { src.updateWhenOffscreen = true; c.Woken = src; }
                 to.Add(c);
                 return;
@@ -353,7 +352,8 @@ namespace QuestShade
             var copy = Skin(name, src, mesh, subs, _shade, _none);
             copies.Add(copy.gameObject);
             if (to == _bodyCasts && HeadFix.On) copy.forceMatrixRecalculationPerRender = true; // drawn once, with the head on the neck
-            to.Add(MakeCast(copy, subs));
+            copy.updateWhenOffscreen = true; // keeps its real size known (it starts with a huge one): the shadow map only has room for what is there
+            var cc = MakeCast(copy, subs); cc.Room = 0.35f; to.Add(cc); // the head can be moved onto the neck after that size was worked out
         }
         private static void Let(List<Caster> list)
         {
@@ -367,34 +367,17 @@ namespace QuestShade
             Let(_bodyCasts); _avatarId = 0; ClearOthers(); _nextOthers = 0f;
         }
 
-        // Only what can throw a shadow into this square of the sun's map. The list is kept for a quarter of a second, so with some room to move.
-        // Looked at once for both halves: every question asked of a game object costs time.
-        private static readonly List<Caster> _pickNear = new List<Caster>(), _pickFar = new List<Caster>();
-        public static void PickCasts(Vector3 at, Vector3 dir, float range)
+        // Everything that is there right now, for the map that is drawn every frame.
+        public static void PickCasts()
         {
-            _pickNear.Clear(); _pickFar.Clear();
-            Pick(_bodyCasts, true, at, dir, range); Pick(_heldCasts, false, at, dir, range);
-            foreach (var g in _groups) Pick(g.Casts, false, at, dir, range);
+            Pick(_bodyCasts, true); Pick(_heldCasts, false);
+            foreach (var g in _groups) Pick(g.Casts, false);
         }
-        private static void Pick(List<Caster> list, bool hiddenToo, Vector3 at, Vector3 dir, float range)
+        private static void Pick(List<Caster> list, bool hiddenToo)
         {
-            foreach (var c in list)
-            {
-                if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy) continue;
-                var b = c.R.bounds; Vector3 v = b.center - at; float size = b.extents.magnitude, off = (v - dir * Vector3.Dot(v, dir)).magnitude;
-                if (off - size < range * 1.42f + 0.6f) _pickNear.Add(c);
-                if (off + size > range * 0.96f - 0.6f) _pickFar.Add(c);
-            }
+            foreach (var c in list) if (hiddenToo ? Fast.Here(c.R, c.P) : Fast.Shown(c.R, c.P)) ShadowAtlas.Add(c);
         }
-        // NPCs are drawn on their own, before everything else: with their far side (second pass of the shader), so they never shade themselves.
-        public static bool NpcsPicked() => _pickNear.Exists(c => c.Npc) || _pickFar.Exists(c => c.Npc);
         public static bool NpcsCast() => _groups.Exists(g => g.Npc);
-        public static void DrawPicked(CommandBuffer cb, bool near, bool npcs)
-        {
-            foreach (var c in near ? _pickNear : _pickFar)
-                if (c.Npc == npcs) for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, npcs ? 1 : 0);
-        }
-
         public static void DrawCasts(CommandBuffer cb, Transform skip, bool npcs)
         {
             // Your body counts even while a camera has your head or body hidden: that is only for that camera's picture.
@@ -403,13 +386,12 @@ namespace QuestShade
         }
         private static void Draw(CommandBuffer cb, List<Caster> list, bool hiddenToo = false)
         {
+            IntPtr to = Fast.Of(cb);
             foreach (var c in list)
             {
-                if (c.R == null || (!hiddenToo && !c.R.enabled) || !c.R.gameObject.activeInHierarchy) continue;
-                for (int s = 0; s < c.M.Length; s++) if (c.M[s] != null) cb.DrawRenderer(c.R, c.M[s], s, c.Npc ? 1 : 0);
+                if (hiddenToo ? Fast.Here(c.R, c.P) : Fast.Shown(c.R, c.P)) ShadowAtlas.Draw(cb, to, c);
             }
         }
-
         private static GameObject Part(string name, Transform parent, Mesh mesh, int subs, Material mat, Material none)
         {
             var go = new GameObject(name);
@@ -488,7 +470,7 @@ namespace QuestShade
                     if (smr == null || !smr.enabled || smr.sharedMesh == null || _heldCasts.Count >= 12) continue;
                     if (smr.gameObject.name.StartsWith("QuestShade", StringComparison.Ordinal) || LowDetail(smr.transform)) continue;
                     int subs = smr.sharedMesh.subMeshCount;
-                    if (ReadSolid(smr, subs, true, 2900)) _heldCasts.Add(MakeCast(smr, subs));
+                    if (ReadSolid(smr, subs, true, 2900)) { var hc = MakeCast(smr, subs); hc.Room = 0.25f; _heldCasts.Add(hc); }
                 }
             _found.Sort((x, y) => y.size.CompareTo(x.size));
             for (int i = 0; i < _found.Count && _parts.Count + _heldCasts.Count < MaxParts; i++)
@@ -601,11 +583,13 @@ namespace QuestShade
         private static readonly Dictionary<int, int> _colBody = new Dictionary<int, int>(); // collider -> its body (0 = none)
         private static readonly HashSet<int> _mineBodies = new HashSet<int>();
         private static readonly Dictionary<int, (Transform chest, Transform avatar)> _bodyPlayer = new Dictionary<int, (Transform, Transform)>();
-        private static float _forgetAt;
+        private static float _forgetAt, _forgetWallsAt; private static readonly List<int> _loose = new List<int>(); // colliders that do have a body
 
         private static System.Collections.IEnumerator Others(Transform av, Vector3 at)
         {
-            if (Time.unscaledTime >= _forgetAt || _colBody.Count > 8000) { _forgetAt = Time.unscaledTime + 30f; _colBody.Clear(); _mineBodies.Clear(); _bodyPlayer.Clear(); _skipRoots.Clear(); _isNpc.Clear(); }
+            // Walls stay walls: asking every one of them again each half minute was most of the work in here, and in a big map it never ended.
+            if (Time.unscaledTime >= _forgetWallsAt || _colBody.Count > 60000) { _forgetWallsAt = Time.unscaledTime + 180f; _colBody.Clear(); }
+            if (Time.unscaledTime >= _forgetAt) { _forgetAt = Time.unscaledTime + 30f; if (_loose.Count > 0) { foreach (int k in _loose) _colBody.Remove(k); _loose.Clear(); } _mineBodies.Clear(); _bodyPlayer.Clear(); _skipRoots.Clear(); _isNpc.Clear(); }
             _near.Clear(); _seenRoots.Clear(); _seenBodies.Clear();
             Transform rig = RigRoot(av);
             T("npcs: overlap");
@@ -619,17 +603,18 @@ namespace QuestShade
             for (int i = 0; i < n; i++)
             {
                 if (i % per == per - 1) { yield return null; if (av == null || rig == null) yield break; }
-                var col = _cols[i];
-                if (col == null) continue;
-                int colId = col.GetInstanceID();
+                IntPtr cp = Fast.On ? Fast.At(_cols, i) : IntPtr.Zero;
+                Collider col = null;
+                if (Fast.On ? !Fast.Alive(cp) : (col = _cols[i]) == null) continue;
+                int colId = Fast.Id(col, cp);
                 Rigidbody rb = null;
                 if (!_colBody.TryGetValue(colId, out int rbId))
                 {
-                    rb = col.attachedRigidbody;
+                    col ??= _cols[i]; rb = col.attachedRigidbody;
                     Transform asleep = null;
                     // The game takes the body off things that lie still or are put away: they looked like a piece of wall and lost their shadow.
                     if (rb == null && _mapMode) { var me = col.GetComponentInParent<Il2CppSLZ.Marrow.Interaction.MarrowEntity>(); if (me != null) asleep = me.transform; }
-                    _colBody[colId] = rbId = rb != null ? rb.GetInstanceID() : asleep != null ? asleep.GetInstanceID() : 0;
+                    _colBody[colId] = rbId = rb != null ? rb.GetInstanceID() : asleep != null ? asleep.GetInstanceID() : 0; if (rbId != 0) _loose.Add(colId);
                     if (asleep != null && (WallShadows.InRig == null || !WallShadows.InRig(asleep))) { if (_bodyRoot.Count > 4000) _bodyRoot.Clear(); _bodyRoot[rbId] = asleep; }
                 }
                 if (rbId == 0) { noBody++; continue; } // static level geometry has no body: skip it
@@ -655,7 +640,7 @@ namespace QuestShade
                     _near.Add((pl.chest, (pl.chest.position - at).sqrMagnitude, kid, pl.avatar));
                     continue;
                 }
-                if (rb == null) rb = col.attachedRigidbody;
+                col ??= _cols[i]; if (rb == null) rb = col.attachedRigidbody;
                 if (rb == null) { _colBody.Remove(colId); continue; }
                 // Another player (Fusion): their body is an avatar beside the physics rig, so it was never found and only
                 // their holsters threw a shadow. Group everything under the avatar and measure from their chest.
