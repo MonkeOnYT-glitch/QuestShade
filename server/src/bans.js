@@ -127,7 +127,7 @@ export async function boss(req, env, action, who, notify) {
     // The try is written down before anything is checked, so a thousand tries at the same moment are still a thousand tries.
     // A device that has signed in before is counted by itself: strangers who use up all the tries can't lock the owner out. It still needs the password.
     const now = Date.now(), dev = /^[0-9a-f]{64}$/.test(body.device) ? "dev:" + await lock(env, "dev|" + body.device) : null;
-    const known = dev && await env.DB.prepare("SELECT v FROM boss WHERE k = ?1 AND until > ?2").bind(dev, now).first();
+    const known = dev && await env.DB.prepare("SELECT v FROM boss WHERE k = ?1 AND until > ?2").bind(dev, now).first(), home = who;   // home: the address the sign-in will count from
     if (known) who = dev;
     await env.DB.prepare("INSERT INTO tries (who, created) VALUES (?1, ?2)").bind(who, now).run();
     const t = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(who = ?1), 0) AS mine FROM tries WHERE created > ?2").bind(who, now - WINDOW_MS).first();
@@ -156,7 +156,7 @@ export async function boss(req, env, action, who, notify) {
     }
     const token = hex(crypto.getRandomValues(new Uint8Array(32))), device = known && action === "in" ? undefined : hex(crypto.getRandomValues(new Uint8Array(32)));
     if (device) await env.DB.prepare("INSERT INTO boss (k, v, until) VALUES (?1, '', ?2)").bind("dev:" + await lock(env, "dev|" + device), now + DEVICE_MS).run();
-    await env.DB.batch([env.DB.prepare("DELETE FROM tries WHERE who = ?1").bind(who), env.DB.prepare("INSERT INTO boss (k, v, until) VALUES (?1, ?2, ?3)").bind("in:" + await lock(env, "in|" + token), who, now + SIGNED_IN_MS)]);
+    await env.DB.batch([env.DB.prepare("DELETE FROM tries WHERE who = ?1").bind(who), env.DB.prepare("INSERT INTO boss (k, v, until) VALUES (?1, ?2, ?3)").bind("in:" + await lock(env, "in|" + token), home, now + SIGNED_IN_MS)]);
     return say({ token, until: now + SIGNED_IN_MS, device });
   }
 
