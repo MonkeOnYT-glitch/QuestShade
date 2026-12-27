@@ -147,6 +147,7 @@ QS Extras (its own page in BoneMenu, NOT inside the QuestShade page; its own mod
 export const FACTS = `
 ABOUT
 QuestShade is a free BONELAB mod for Meta Quest, made by MonkeOnYT: ReShade-style looks (presets), shadows, headset effects, and a camera for photos, videos and livestreams.
+Donating: fully optional, with PayPal, at https://monkeonyt-glitch.github.io/QuestShade/#donate. It unlocks nothing in the mod. Donors can get the "Diamond Donor" role on this Discord as a thank you: send MonkeOnYT a private message. MonkeOnYT checks it and gives the role by hand; you can't give it. Never ask for or repeat anyone's real name or payment details.
 It needs MelonLoader (LemonLoader on Quest) and BoneLib.
 If BONELAB itself won't patch or only half patches (LemonLoader, before any mod): that is not QuestShade. Uninstall BONELAB, install it again from the Meta store, start it once without mods, then patch again with the newest LemonLoader. Keep the headset awake and have a few GB free. Old mod files do not help with this.
 Version 2.0 and newer is for Quest standalone only. There is no 2.0 version for PC or Steam (PCVR).
