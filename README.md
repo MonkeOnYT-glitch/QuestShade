@@ -55,6 +55,7 @@ This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` f
 
 - perseval-BLR's DLSS5-Video-Converter and DLSS5-Feeder, which showed how to run DLSS 5 on a video
 - GravWarden's BONELAB Cinematic Camera, for the idea of using a real item as the camera body
+- d3adlight's QuestShade-CameraLite: the camera only draws while one of its screens is in view, and 60 fps videos ease off when the game falls far behind
 - The reshade-shaders and SweetFX authors, whose colour shaders are ported here
 - BoneLib
 

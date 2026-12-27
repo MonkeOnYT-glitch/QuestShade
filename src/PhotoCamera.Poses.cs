@@ -29,9 +29,9 @@ namespace QuestShade
                     Transform t = null;
                     try { t = HandTransform(h); } catch { }
                     if (t == null) continue;
-                    foreach (var p in new[] { t.position, t.position + t.forward * 0.1f })
+                    for (int k = 0; k < 2; k++) // the hand, and a bit in front of it
                     {
-                        var rel = p - pivot;
+                        var rel = t.position + t.forward * (k * 0.1f) - pivot;
                         float depth = Vector3.Dot(rel, fwd);
                         if (depth < -0.05f || depth > want + 0.2f) continue;
                         float side = (rel - fwd * depth).magnitude;
@@ -49,16 +49,22 @@ namespace QuestShade
         private const float PreviewFar = 200f;
         private void SetFar(float f) { if (_cam != null && Mathf.Abs(_cam.farClipPlane - f) > 0.5f) _cam.farClipPlane = f; }
 
+        // Can you see any of the camera's screens (on the camera, floating above it, on your wrist)? If not, nothing is drawn for them.
         private bool ScreenInView(Camera head)
         {
             if (head == null) return true;
-            var ht = head.transform;
-            var sp = _modelScreen != null ? _modelScreen.position : _devPos;
-            var to = sp - ht.position;
-            float d = to.magnitude;
-            if (d < 0.7f) return true;
-            if (d > 12f) return false;
-            return Vector3.Dot(ht.forward, to / d) > 0.26f;
+            var ht = head.transform; Vector3 eye = ht.position, fwd = ht.forward;
+            if (InView(eye, fwd, _modelScreen != null ? _modelScreen.position : _devPos, 0.15f)) return true;
+            if (_hoverWanted && _hover != null && InView(eye, fwd, _hover.transform.position, 0.19f)) return true;
+            return _wristShown && _wrist != null && InView(eye, fwd, _wrist.transform.position, 0.1f);
+        }
+        // Everything closer than 70 cm used to count as seen, so the camera kept drawing while it hung at your side or behind you.
+        // 72 degrees is just past the corner of the widest view; the size of the screen itself comes on top. From d3adlight's CameraLite.
+        private static bool InView(Vector3 eye, Vector3 fwd, Vector3 at, float half)
+        {
+            var to = at - eye; float d = to.magnitude;
+            if (d < 0.25f) return true;
+            return d < 12f && Vector3.Angle(fwd, to) < 72f + Mathf.Atan(half / d) * Mathf.Rad2Deg;
         }
         private float SmoothK(Config cfg, float dt) => _hasLensPose && cfg.Smoothing > 0f ? 1f - Mathf.Pow(cfg.Smoothing, dt * 10f) : 1f;
 

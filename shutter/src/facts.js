@@ -188,7 +188,7 @@ Holding the camera: squeeze grip on a handle to grab it, tap trigger = photo, ho
 PHOTOS AND VIDEOS
 Photos and videos go to the Quest gallery (Oculus/Screenshots and Oculus/VideoShots) as soon as you stop.
 Videos are 720p on every headset, on purpose: 1080p made the game lag too much. There is no setting for 1080p.
-Videos are 60 fps by default since 2.0.40. Lower it with QuestShade > Camera > Camera settings > Video fps.
+Videos are 60 fps by default since 2.0.40. Lower it with QuestShade > Camera > Camera settings > Video fps. Since 2.2.4 a 60 fps video goes on at 30 when the game falls far behind (Dynamic performance off = it stays at 60).
 To switch to first person, third person, chest cam and so on: QuestShade > Camera > Where the camera sits.
 The cameras you wear, like first person and helmet cam, stay on your avatar's head or body when you ragdoll (since 2.0.39). This is only for what the camera films, the headset view stays the same.
 FOV: there are two separate settings, so if somebody does not say which one they mean, always give both. For photos, videos and clips it's QuestShade > Camera > Zoom (field of view). For what you see in the headset it's QuestShade > Your view (headset) > Field of view.

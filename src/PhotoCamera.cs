@@ -788,7 +788,9 @@ namespace QuestShade
                 { long tr = Prof.Now; _rec.Tick(); Prof.Add("cam: encode + send", tr); }
                 SceneData.Tick();
                 _recAccum += dt;
-                float rstep = 1f / _recFps;
+                // Stays that way until the video ends, so it doesn't jump back and forth. Every picture carries its own time, so the sound still fits.
+                if (!_recSlow && _recFps > 30 && !Streaming && Perf.RecordingSlower) { _recSlow = true; Mod.Log.Msg($"Recording: the game is far behind, this video goes on at 30 fps instead of {_recFps}"); }
+                float rstep = 1f / (_recSlow ? 30 : _recFps);
                 bool rrender = _recAccum >= rstep;
                 if (rrender) SetFar(_fullFar);
                 if (rrender) { _recAccum = Mathf.Min(_recAccum - rstep, rstep); _recRendered = true; _recShotAt = Time.unscaledTime; }
@@ -816,7 +818,7 @@ namespace QuestShade
             _accum += dt;
             int pfps = Perf.PreviewFps(cfg.PreviewFps, HoldingHand != 0);
             float step = pfps > 0 ? 1f / pfps : float.MaxValue;
-            bool render = _accum >= step && !Hidden && cfg.PreviewEnabled && (_hoverWanted || _wristShown || ScreenInView(head));
+            bool render = _accum >= step && !Hidden && cfg.PreviewEnabled && !(Perf.Hitch(dt) && _accum < step * 2f) && ScreenInView(head); // after a stutter it waits one turn at most
             if (render) SetFar(Mathf.Min(_fullFar, PreviewFar));
             if (render) { _accum = Mathf.Min(_accum - step, step); _previewRendered = _previewHQ; }
             if (_cam.enabled != render) _cam.enabled = render;
