@@ -462,7 +462,7 @@ class Server:
                 (j.dir / "done").write_text(str(j.who or ""), encoding="utf8")       # a restart keeps this one, see clear()
                 j.state = "done"; j.moved = time.time(); s = j.settings; self.count.add(j.photo, info["seconds"], j.who)
                 show(f"done: {'photo' if j.photo else str(info['seconds']) + ' s'} {info['w']}x{info['h']}, {s['look']}, {s['passes']} pass{'es' if s['passes'] > 1 else ''}, "
-                     f"{'lossless' if info['lossless'] else 'compressed'}, {'3D data ' + str(info['exact']) + '%, ' if info.get('exact') else ''}took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
+                     f"{'lossless' if info['lossless'] else 'compressed'}, {'3D data ' + str(info['exact']) + '%, ' if info.get('exact') else ''}{info['overlay'] + ' overlay kept, ' if info.get('overlay') else ''}took {time.time() - j.began:.0f} s. {len(self.working())} more being worked on, {len(self.line)} waiting. {self.count.text()} so far" + (f" | {j.r.why}" if j.r.why else ""))
             else:
                 j.state = "failed"; j.error = j.r.error; show("one failed:", j.r.error, "|", j.r.why)
                 if j.r.p.returncode == 2: self.fake(j.who, j.error)              # the file was the problem, see render.py

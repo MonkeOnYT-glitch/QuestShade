@@ -19,6 +19,7 @@ import faces
 import light
 import limits
 import lowrights
+import overlay
 import scene
 
 RUN = os.environ.get("DLSS5_RUN", r"C:\QSBuild\dlss5\run")
@@ -210,6 +211,26 @@ def faces_photo(new, old):
     return new
 
 
+def overlay_of(greys, w, h, *finished):
+    """The camera overlay on it, ready to be taken off and put back. None if there isn't one, or if anything is odd: then it's treated like the rest of the picture."""
+    try:
+        name, sure = overlay.find(greys, w, h); return overlay.Overlay(name, w, h, *finished) if name else None
+    except (OSError, cv2.error, ValueError, IndexError) as e: print(f"overlay left alone: {type(e).__name__} {e}", file=sys.stderr, flush=True); return None
+
+
+def moments(src, turn, secs):
+    """A few pictures from all over the clip, brightness only."""
+    q = open_safely(src); g = q.streams.video[0]; out = []
+    try:
+        for i in range(overlay.LOOKS):
+            q.seek(int((g.start_time or 0) + secs * (i + 0.5) / overlay.LOOKS / g.time_base), stream=g)
+            f = next(q.decode(g), None)
+            if f is not None: out.append(np.ascontiguousarray(np.rot90(f.to_ndarray(format="gray"), turn)))
+    except (av.error.FFmpegError, OSError): pass
+    finally: q.close()
+    return [x for x in out if x.shape == out[0].shape]
+
+
 def photo(src, f, s):
     t = time.time()
     with open(src, "rb") as r: b = r.read(limits.MAX_PHOTO_BYTES + 1)
@@ -220,7 +241,7 @@ def photo(src, f, s):
     if max(w, h) > limits.MAX_PHOTO_SIDE or w * h > limits.MAX_PHOTO_PIXELS: raise Bad("The photo is too big")
     x = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
     if x is None or x.shape != (h, w, 3): raise Bad("That photo is damaged")
-    rgba = cv2.cvtColor(x, cv2.COLOR_BGR2RGBA); still = np.zeros((h, w, 2), np.float16); d = Dlss(w, h, s)
+    rgba = cv2.cvtColor(x, cv2.COLOR_BGR2RGBA); over = overlay_of([cv2.cvtColor(x, cv2.COLOR_BGR2GRAY)], w, h, w, h); had = over.off(rgba) if over else None; still = np.zeros((h, w, 2), np.float16); d = Dlss(w, h, s)
     try:
         def feed():
             try:
@@ -235,10 +256,11 @@ def photo(src, f, s):
     done = light_photo(done, rgba[..., :3], s["calm"], iz)
     if s["colours"] > 0: done = tint_photo(done, rgba[..., :3], s["colours"])
     if s["faces"]: done = faces_photo(done, rgba[..., :3])
+    if over: done = np.array(done); over.on(done, had)
     ok, png = cv2.imencode(".png", cv2.cvtColor(done, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 3])
     if not ok: raise RuntimeError("couldn't write the photo")
     f.write(png.tobytes())
-    return dict(frames=1, w=w, h=h, seconds=0, took=round(time.time() - t, 1), lossless=True)
+    return dict(frames=1, w=w, h=h, seconds=0, took=round(time.time() - t, 1), lossless=True, overlay=over.name if over else None)
 
 
 def encoder(out, w, h, rate, secs, s):
@@ -263,6 +285,7 @@ def video(src, dst, s):
     iw, ih = (sh, sw) if turn % 2 else (sw, sh); w, h = bigger(iw, ih)
     # Quest marks its videos "limited range" but not which colour standard. Same choice in both directions, so nothing shifts.
     space = 1 if v.codec_context.colorspace in (1, 2) else v.codec_context.colorspace
+    over = overlay_of(moments(src, turn, secs), iw, ih, w, h, 1 if space == 1 else 6)
     d = Dlss(iw, ih, s, (w, h), 1 if space == 1 else 6)              # takes a moment to start, so it starts now
     total = v.frames or max(1, int(secs * 30)); real = real_data(src, s); motion = Motion(w, h, real, turn)
     stop = threading.Event(); broke = []; cv2.setNumThreads(1)       # frames are shared out over the cores instead
@@ -302,12 +325,13 @@ def video(src, dst, s):
 
     def moment(pts): return round(float(pts * v.time_base) * 1e6)
 
-    def finish(x, pts):
+    def finish(x, pts, had):
         both = np.frombuffer(x, np.uint8); n = w * h
         def cut(at): return [both[at:at + n].reshape(h, w), both[at + n:at + n * 5 // 4].reshape(h // 2, w // 2), both[at + n * 5 // 4:at + n * 3 // 2].reshape(h // 2, w // 2)]
         new = cut(0); shot = real.shot(moment(pts)) if real else None
         if shot and shot.iz is not None: new = scene.lift(new, cut(n * 3 // 2)[0], np.ascontiguousarray(np.rot90(shot.iz, turn)), 16)
         for one in ahead.at(float(pts * v.time_base)) if ahead else (): own = cut(n * 3 // 2); faces.keep(new[0], own[0], new[1:], own[1:], one, 16.0)
+        if over: over.on(new, had)
         f = av.VideoFrame(w, h, "yuv420p")
         for p, a in zip(f.planes, new):
             if p.line_size != a.shape[1]: b = np.zeros((p.height, p.line_size), np.uint8); b[:, :a.shape[1]] = a; a = b
@@ -323,21 +347,21 @@ def video(src, dst, s):
                 if f.pts is None or (last is not None and f.pts <= last): continue
                 then, last = last, f.pts
                 rgba = f.reformat(format="rgba", src_colorspace=space, dst_colorspace=space).to_ndarray()
-                rgba = np.ascontiguousarray(np.rot90(rgba, turn) if turn else rgba); now = motion.small(rgba)
-                put(todo, (n, f.pts, rgba, pool.submit(motion.between, now, before, moment(f.pts), moment(then or 0))))
+                rgba = np.ascontiguousarray(np.rot90(rgba, turn) if turn else rgba); had = over.off(rgba) if over else None; now = motion.small(rgba)
+                put(todo, (n, f.pts, rgba, had, pool.submit(motion.between, now, before, moment(f.pts), moment(then or 0))))
                 before = now; n += 1
                 if n > limits.MAX_FRAMES: raise Bad("The video is too long")
             put(todo, None)
 
     def feed():
         while (x := get(todo)) is not None:
-            i, pts, rgba, fut = x; mv, cut = fut.result(); put(sent, (i, pts)); d.put(i, rgba, mv, cut)
+            i, pts, rgba, had, fut = x; mv, cut = fut.result(); put(sent, (i, pts, had)); d.put(i, rgba, mv, cut)
         put(sent, None)
 
     def collect():
         with ThreadPoolExecutor(3) as pool:
             while (x := get(sent)) is not None:
-                i, pts = x; put(back, pool.submit(finish, d.take(i), pts))
+                i, pts, had = x; put(back, pool.submit(finish, d.take(i), pts, had))
             put(back, None)
 
     out = av.open(dst, "w", format="mp4")
@@ -369,7 +393,7 @@ def video(src, dst, s):
         if n == 0: raise Bad("There was no picture in that video")
         out.close(); a.close()
         if ahead and ahead.why: print(f"no face finder: {ahead.why}", file=sys.stderr, flush=True)
-        return dict(frames=n, w=w, h=h, seconds=round(secs, 1), took=round(time.time() - t, 1), lossless=lossless, exact=round(100 * motion.exact / max(1, n - 1)))
+        return dict(frames=n, w=w, h=h, seconds=round(secs, 1), took=round(time.time() - t, 1), lossless=lossless, exact=round(100 * motion.exact / max(1, n - 1)), overlay=over.name if over else None)
     except RuntimeError:
         if broke: raise broke[0]
         raise

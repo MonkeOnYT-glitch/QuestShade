@@ -222,6 +222,7 @@ The result is saved next to the normal clip in the gallery, with -DLSS5 at the e
 Only want the DLSS 5 photo, or storage is full: turn on More DLSS 5 settings > Delete normal photo when done (new in 2.0.46, off by default). The normal photo goes away only once the DLSS 5 one is saved. Videos always keep the normal one, delete those yourself in the gallery.
 Only clips made after turning it on are sent by themselves. For the last one before that: More DLSS 5 settings > Send my last video again.
 The DLSS 5 version of a video is 1080p, the normal clip stays 720p.
+The bodycam overlay, the GoPro overlay and the date in the corner stay exactly as they are in DLSS 5 videos and photos (since December 27, 2026, on the server, so it works with every QuestShade version). Before that DLSS 5 painted the letters grey. Overlays that change the whole picture (night vision, frost, blood, old film and so on) still go through DLSS 5.
 Too strong or looks weird: set Look to Faithful (Normal is stronger since December 26), or Passes to 1, or lower Strength %. Too weak: Look on Strong or Extreme, or more Passes.
 Want it to look like real life: set Look to Realistic (new in 2.0.41). It is plain DLSS 5 with no colour filter on top. To keep the game's own colours with it, set Keep my colours to 1.
 It can make small things up, so faces and details may not look exactly like the game.
