@@ -29,6 +29,8 @@ namespace QuestShade
         private bool _ready, _boneLib;
         private int _errors;
 
+        public override void OnEarlyInitializeMelon() { Log = LoggerInstance; TimelineHost.Prepare(); }
+
         public override void OnInitializeMelon()
         {
             Log = LoggerInstance;

@@ -18,24 +18,43 @@ namespace QuestShade
         public static bool BuiltIn { get; private set; }
         public static string OwnVersion { get; private set; } // set when your own Timeline mod is used
         private static string _ownFile;
+        private static MelonAssembly _loaded; // the built-in one, loaded but not started yet
         public static string Why { get; private set; } // why there is no Timeline this time, for the menu
+
+        private static bool IsHere(string name) => AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == name);
+        private static string Guard => Path.Combine(MelonEnvironment.UserDataDirectory, "QuestShade", "timeline.try");
+        private static int Tries()
+        {
+            string was = File.Exists(Guard) ? File.ReadAllText(Guard).Trim() : "", me = Mod.BuildVersion + " ";
+            return was.StartsWith(me) && int.TryParse(was.Substring(me.Length), out int n) ? n : 0;
+        }
+
+        // All mods are loaded, none has started. Right after this MelonLoader looks through every mod's classes. A mod that builds on Timeline
+        // (Timeline Colliders) and doesn't find it then never finds it: .NET remembers that for as long as the game runs. So it's loaded here and
+        // started in Start(). The game itself isn't ready yet: nothing of Unity may be used here.
+        public static void Prepare()
+        {
+            if (OperatingSystem.IsWindows()) return; // Quest only
+            try { if (IsHere("BoneLib") && !IsHere("Timeline") && Tries() < 2) _loaded = Load(); }
+            catch (Exception e) { Mod.Log.Warning("Timeline: couldn't load the built-in one early: " + (e.InnerException ?? e)); }
+        }
 
         public static void Start(bool boneLib)
         {
             if (!boneLib) { Why = "Timeline needs BoneLib"; Mod.Log.Msg("Timeline: needs BoneLib, not started"); return; }
-            string guard = Path.Combine(Config.Root, "timeline.try");
+            string guard = Guard;
             try
             {
-                if (AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "Timeline")) { Own(); return; }
+                if (_loaded == null && IsHere("Timeline")) { Own(); return; }
                 // The game closed while it was starting: twice with the same version, and it stays off until the next one.
-                string me = Mod.BuildVersion, was = File.Exists(guard) ? File.ReadAllText(guard).Trim() : "";
-                int tries = was.StartsWith(me + " ") && int.TryParse(was.Substring(me.Length + 1), out int n) ? n : 0;
+                int tries = Tries();
                 if (tries >= 2) { Why = "Timeline is off: the game closed twice while it was starting"; Mod.Log.Warning($"Timeline: the game closed twice while it was starting, so it stays off. To try again delete {guard}"); return; }
-                File.WriteAllText(guard, $"{me} {tries + 1}");
+                File.WriteAllText(guard, $"{Mod.BuildVersion} {tries + 1}");
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                Load();
+                bool early = _loaded != null;
+                Begin(_loaded ??= Load());
                 File.Delete(guard);
-                Mod.Log.Msg($"Timeline: the built-in one is {(BuiltIn ? "on" : "NOT on")} ({sw.ElapsedMilliseconds} ms). Timeline Overhaul by d3adlight, based on Timeline by notnotnotswipez");
+                Mod.Log.Msg($"Timeline: the built-in one is {(BuiltIn ? "on" : "NOT on")} ({sw.ElapsedMilliseconds} ms{(early ? "" : ", loaded late: add-ons for Timeline may not work this time")}). Timeline Overhaul by d3adlight, based on Timeline by notnotnotswipez");
             }
             catch (Exception e)
             {
@@ -45,7 +64,7 @@ namespace QuestShade
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Load()
+        private static MelonAssembly Load()
         {
             byte[] dll;
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(Resource))
@@ -54,7 +73,12 @@ namespace QuestShade
                 using var m = new MemoryStream((int)s.Length); s.CopyTo(m); dll = m.ToArray();
             }
             var asm = MelonAssembly.LoadRawMelonAssembly("Timeline.dll", dll);
-            if (asm == null) throw new InvalidOperationException("MelonLoader couldn't load it (see above)");
+            return asm ?? throw new InvalidOperationException("MelonLoader couldn't load it (see above)");
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Begin(MelonAssembly asm)
+        {
             foreach (var melon in asm.LoadedMelons.ToArray())
             {
                 if (!melon.Register()) continue;
