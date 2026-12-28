@@ -197,6 +197,8 @@ namespace QuestShade
             if (Mathf.Abs(PlainFov - _flyFov) > 0.01f) { _flyFov = PlainFov; FreeCam.Fov = _flyFov; }
             FreeCam.Tick(_ctl.LeftStick, _ctl.RightStick, _ctl.LeftClick, _cfg.FlySpeed, Time.unscaledDeltaTime);
             if (_ctl.PressedA && !edit) StudioAddShot(ShotKind.FreeCam, -1);
+            // Pressed while looking around = by accident.
+            else if (_ctl.PressedRightStick && !edit && _ctl.RightStick.sqrMagnitude < 0.16f) StudioAddShot(ShotKind.FreeCam, -1, true);
         }
 
         internal void StudioShowEdit(bool on)
@@ -209,7 +211,7 @@ namespace QuestShade
         }
 
         // ---------- Camera keyframes ----------
-        internal int StudioAddShot(ShotKind kind, int actor)
+        internal int StudioAddShot(ShotKind kind, int actor, bool cut = false)
         {
             if (_reel != Reel.Off) { Notify("Pause first, then add a keyframe", 2f); return -1; }
             if (!TimelineReady()) return -1;
@@ -218,9 +220,10 @@ namespace QuestShade
             var s = new Director.Shot { T = TimelineLink.PlayHead, Kind = kind, Actor = actor, Rot = Quaternion.identity, Fov = _cam.LensFov };
             if (kind == ShotKind.FreeCam && !HereIs(ref s)) return -1;
             if (kind != ShotKind.FreeCam) s.Fov = kind == ShotKind.ThirdPerson ? 60f : _cfg.ChestFov;
-            int at = Director.Add(s);
+            int at = cut ? Director.AddCut(s) : Director.Add(s);
             _ctl.Buzz(_cfg, false, 0.5f, 0.05f);
-            Log.Msg($"Studio: {Director.KindName[(int)kind]} at {Director.Clock(s.T)}");
+            Log.Msg($"Studio: {Director.KindName[(int)kind]} at {Director.Clock(s.T)}{(cut ? ", jump cut" : "")}");
+            if (cut) { Notify(at > 0 ? $"Jump cut at {Director.Clock(s.T)}" : "This is the first keyframe, so there's nothing to cut from yet", 2f); return at; }
             Notify($"{Director.KindName[(int)kind]} at {Director.Clock(s.T)}. Now go to another time and add the next one", 2f);
             return at;
         }
@@ -276,8 +279,9 @@ namespace QuestShade
             bool edit = shown && (rolling || _reel != Reel.Off || _cfg.DirectorPreview), shots = edit && Director.Shots.Count > 0;
             FlyTick(shots);
             _cam.ExternalLens = shots ? _directorLens ??= DirectorLens : FreeCam.On ? _flyLens ??= FlyLens : null;
-            _cam.StudioLabel = FreeCam.On && !shots ? "<color=#ffa030>FLYING</color>   left stick = move, right stick = look\n<size=75%>A = add camera keyframe, press left stick = faster</size>" : null;
+            _cam.StudioLabel = FreeCam.On && !shots ? "<color=#ffa030>FLYING</color>   left stick = move, right stick = look\n<size=75%>A = add camera keyframe, press right stick = jump cut to here\npress left stick = faster</size>" : null;
             _cam.HideMe = Shadows.HideBody = _cfg.StudioHideMe && (_cam.ExternalLens != null || StudioRendering);
+            _cam.HideMenus = _cam.ExternalLens != null || StudioRendering;
             _ctl.Flying = FreeCam.On;
 
             float t = TimelineLink.PlayHead;
@@ -301,7 +305,7 @@ namespace QuestShade
         private void StudioOff()
         {
             FreeCam.Stop(); _fxLive = false; _ctl.Flying = false; Shadows.HideBody = false;
-            _cam.ExternalLens = null; _cam.StudioLabel = null; _cam.HideMe = false;
+            _cam.ExternalLens = null; _cam.StudioLabel = null; _cam.HideMe = _cam.HideMenus = false;
             _cam.StudioZoom = _cam.StudioShake = 0f;
         }
 

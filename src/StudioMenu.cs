@@ -42,13 +42,14 @@ namespace QuestShade
             _timeFine = p.CreateFloat("Time, small steps", Soft, 0f, 0.1f, 0f, 1f, mod.StudioGoTo);
             _fly = p.CreateBool("3. Fly the camera with the sticks", Blue, false, mod.StudioFly);
             p.CreateFunction("Add camera keyframe here", Gold, () => mod.StudioAddShot(ShotKind.FreeCam, -1));
+            p.CreateFunction("Jump cut to here", Gold, () => mod.StudioAddShot(ShotKind.FreeCam, -1, true));
             _cams = p.CreatePage("Camera keyframes", Gold, 0, false); p.CreatePageLink(_cams);
             _fxs = p.CreatePage("Effects", Pink, 0, false); p.CreatePageLink(_fxs);
             _play = p.CreateFunction("Play", Color.green, () => mod.StudioPlay());
             _edit = p.CreateBool("Show my edit while paused", Color.white, _cfg.DirectorPreview, mod.StudioShowEdit);
             _render = p.CreateFunction("4. RENDER THE VIDEO", Color.red, () => mod.StudioRender());
             p.CreateFunction("How it works", new Color(0.6f, 0.75f, 1f), () => BoneMenuUi.Notify(
-                "Record people: act, stop, act again. Everybody plays together.  Then go to a time, fly the camera there and press A (or the button) for a camera keyframe. Go to a later time and add the next one: the camera glides between them.  Effects work the same way: pick one, add keyframes or a quick hit.  Play shows it, Render saves the video.", 14f));
+                "Record people: act, stop, act again. Everybody plays together.  Then go to a time, fly the camera there and press A (or the button) for a camera keyframe. Go to a later time and add the next one: the camera glides between them. Jump cut (or press the right stick) jumps there instead.  Effects work the same way: pick one, add keyframes or a quick hit.  Play shows it, Render saves the video.", 14f));
             Text(p, TimelineLink.SavesEdits ? "Saving the scene in Timeline saves your keyframes too" : "Keyframes are only saved with the built-in Timeline", Soft);
             if (TimelineHost.OwnVersion != null)
             {
@@ -108,7 +109,7 @@ namespace QuestShade
             for (int i = 0; i < Director.Shots.Count; i++)
             {
                 int at = i; var s = Director.Shots[i];
-                string more = OnPerson(s.Kind) ? TimelineLink.ActorName(s.Actor) : Director.Moves(i) ? s.Way == ShotWay.Glide ? "glides on" : "straight on" : "";
+                string more = OnPerson(s.Kind) ? TimelineLink.ActorName(s.Actor) : Director.Moves(i) ? s.Way == ShotWay.Glide ? "glides on" : "straight on" : i + 1 < Director.Shots.Count ? "then a cut" : "";
                 rows.Add(($"{Director.Clock(s.T)}  {Director.KindName[(int)s.Kind]}{(more == "" ? "" : ", " + more)}", Director.KindColor[(int)s.Kind], () => { DrawShot(at); Menu.OpenPage(_shotPage); }));
             }
             _shotRows.Show(rows);

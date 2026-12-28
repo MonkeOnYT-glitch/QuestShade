@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace QuestShade
@@ -8,6 +9,13 @@ namespace QuestShade
         public float StudioZoom, StudioShake, StudioClock; // -1..1, 0..1, the second of the scene
         public float StudioBlack, StudioWhite;             // fade and flash, 0..1
         public bool HideMe;                                // you are the one filming: not in the picture
+        public bool HideMenus;                             // the studio's camera never films menus, also with "Camera can see menus" on
+        public Action<bool, bool> StudioHide; private bool _menusOut;
+        private void StudioHideTick()
+        {
+            if (_menusOut != HideMenus) { _menusOut = HideMenus; _layoutMode = -1; } // which layers it sees
+            if (StudioHide != null) try { StudioHide(Open && HideMe, Open && HideMenus); } catch (Exception e) { Mod.Log.Warning("Studio camera: couldn't leave you out: " + e.Message); StudioHide = null; }
+        }
         public string StudioLabel;                         // replaces the text above the camera while it flies
         private bool Covered => StudioBlack > 0.001f || StudioWhite > 0.001f;
 

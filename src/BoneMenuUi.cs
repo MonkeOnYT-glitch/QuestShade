@@ -411,6 +411,46 @@ namespace QuestShade
             _lensOff = off;
             foreach (var r in _noteParts) { try { if (r != null) r.forceRenderingOff = off; } catch { } }
             foreach (var r in _lensHidden) { try { if (r != null) r.forceRenderingOff = off; } catch { } }
+            foreach (var r in _studioHidden) { try { if (r != null) r.forceRenderingOff = off; } catch { } }
+        }
+
+        // Studio camera: you, what you hold and your menus are left out of its picture. The headset still shows all of it.
+        private static readonly System.Collections.Generic.List<Renderer> _studioHidden = new System.Collections.Generic.List<Renderer>();
+        private static readonly System.Collections.Generic.HashSet<IntPtr> _studioKnown = new System.Collections.Generic.HashSet<IntPtr>();
+        private static float _studioAt; private static IntPtr _studioL, _studioR; private static bool _studioBody, _studioLogged;
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void StudioHide(bool body, bool menus)
+        {
+            if (!body && !menus)
+            {
+                if (_studioAt == 0f) return;
+                LensHide(false); _studioHidden.Clear(); _studioKnown.Clear(); _studioAt = 0f; return;
+            }
+            var l = HeldObject(1); var r = HeldObject(2);
+            IntPtr lp = l != null ? l.Pointer : IntPtr.Zero, rp = r != null ? r.Pointer : IntPtr.Zero;
+            if (Time.unscaledTime < _studioAt && lp == _studioL && rp == _studioR && body == _studioBody) return;
+            LensHide(false); _studioHidden.Clear(); _studioKnown.Clear();
+            _studioAt = Time.unscaledTime + 1f; _studioL = lp; _studioR = rp; _studioBody = body;
+            void All(Component root)
+            {
+                if (root == null) return;
+                // Switched off by the game itself: leave it, or it would be switched on afterwards.
+                foreach (var x in root.GetComponentsInChildren<Renderer>(true)) if (x != null && !x.forceRenderingOff && _studioKnown.Add(x.Pointer)) _studioHidden.Add(x);
+            }
+            int me = 0;
+            if (body)
+            {
+                All(BoneLib.Player.RigManager); All(BoneLib.Player.Avatar);
+                if (l != null) All(ItemRoot(l)); if (r != null) All(ItemRoot(r));
+                me = _studioHidden.Count;
+            }
+            if (menus)
+            {
+                Component ui = BoneLib.Player.UIRig; All(ui);
+                // Text and buttons have no renderer, only a layer. BoneMenu makes new ones all the time.
+                if (ui != null) foreach (var c in ui.GetComponentsInChildren<Canvas>(true)) if (c != null && c.gameObject.layer == 0) c.gameObject.layer = UiLayer;
+            }
+            if (!_studioLogged) { _studioLogged = true; Mod.Log.Msg($"Studio camera: leaves out {me} parts of you and {_studioHidden.Count - me} of the menus"); }
         }
 
         private static readonly System.Collections.Generic.List<(GameObject go, int layer)> _bodyLayered = new System.Collections.Generic.List<(GameObject, int)>();

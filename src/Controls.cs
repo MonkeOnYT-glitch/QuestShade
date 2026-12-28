@@ -73,7 +73,8 @@ namespace QuestShade
         public Vector2 LeftStick, RightStick;
         public bool LeftClick, RightClick, LeftTouch, RightTouch;
         public bool PressedA; private bool _aWas; // right controller, only in the moment it goes down
-        public bool Flying; // the left stick flies the camera: pressing it means faster, not one of the shortcuts
+        public bool PressedRightStick; private bool _rcWas;
+        public bool Flying; // the sticks fly the camera: pressing one means faster or a jump cut, not one of the shortcuts
         public bool GripL => _lGrip;
         public bool GripR => _rGrip;
         private bool _lTrig, _rTrig;
@@ -107,7 +108,7 @@ namespace QuestShade
             Vector2 la = default, ra = default;
             if (_left.isValid) _left.TryGetFeatureValue(CommonUsages.primary2DAxis, out la);
             if (_right.isValid) _right.TryGetFeatureValue(CommonUsages.primary2DAxis, out ra);
-            LeftStick = la; RightStick = ra; LeftClick = l; RightClick = r;
+            LeftStick = la; RightStick = ra; LeftClick = l; RightClick = r; PressedRightStick = r && !_rcWas; _rcWas = r;
             bool lt = false, rt = false;
             if (_left.isValid) _left.TryGetFeatureValue(CommonUsages.primary2DAxisTouch, out lt);
             if (_right.isValid) _right.TryGetFeatureValue(CommonUsages.primary2DAxisTouch, out rt);
@@ -145,7 +146,7 @@ namespace QuestShade
         public bool Fired(Binding b)
         {
             var g = Hand(b.Gesture);
-            if (Flying && (g == Gesture.LeftStickHold || g == Gesture.LeftStickDoubleTap || g == Gesture.LeftGripStickHold || g == Gesture.BothSticks)) return false;
+            if (Flying && (g == Gesture.LeftStickHold || g == Gesture.LeftStickDoubleTap || g == Gesture.LeftGripStickHold || g == Gesture.RightStickHold || g == Gesture.RightStickDoubleTap || g == Gesture.RightGripStickHold || g == Gesture.BothSticks)) return false;
             switch (g)
             {
                 case Gesture.LeftStickHold: return _l.Hold && (!_lGrip || Holding(1));

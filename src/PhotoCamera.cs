@@ -479,7 +479,7 @@ namespace QuestShade
         public void Close()
         {
             if (_headOnLayer) { try { HeadRestore?.Invoke(); } catch { } _headOnLayer = false; }
-            UpdateOwnBody(false);
+            UpdateOwnBody(false); try { StudioHide?.Invoke(false, false); } catch { }
             StopRecording();
             LeavePreviewHQ();
             if (_photoHQ) { EndHQ(); _photoHQ = false; }
@@ -754,6 +754,7 @@ namespace QuestShade
             if (!hideBody) UpdateOwnBody(false);
             UpdateHeadLayer();
             if (hideBody) UpdateOwnBody(true);
+            StudioHideTick();
             CamDiag.Step("poses");
             UpdateLabel();
             UpdateStamp(cfg, head);

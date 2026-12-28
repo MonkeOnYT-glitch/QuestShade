@@ -57,6 +57,13 @@ namespace QuestShade
             Shots.Insert(at, s); Version++;
             return at;
         }
+        // Jump cut: the camera stays with the keyframe before this one until its time, then it's here from one picture to the next.
+        public static int AddCut(Shot s)
+        {
+            int at = Add(s);
+            if (at > 0 && Shots[at - 1].Kind == ShotKind.FreeCam) { var before = Shots[at - 1]; before.Way = ShotWay.Cut; Shots[at - 1] = before; }
+            return at;
+        }
         public static int Change(int i, Shot s)
         {
             if (i < 0 || i >= Shots.Count) return -1;

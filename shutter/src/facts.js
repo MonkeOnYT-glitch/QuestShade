@@ -31,8 +31,9 @@ QuestShade
   Timeline
     Record people = button, opens Timeline's own page for recording
     Go to a time (seconds) = jump to a moment, everybody stands still there
-    Fly the camera with the sticks = on/off, left stick moves, right stick looks, pressing the left stick is faster, A adds a camera keyframe
+    Fly the camera with the sticks = on/off, left stick moves, right stick looks, pressing the left stick is faster, A adds a camera keyframe, pressing the right stick makes a jump cut to that spot. You, what you hold and your menus are not in the picture
     Add camera keyframe here = button
+    Jump cut to here = button, the camera jumps to this spot at this time instead of gliding (since 2.3.1)
     Camera keyframes
       Add: where the camera is now = button
       Add: through a person's eyes = button
@@ -219,7 +220,7 @@ TIMELINE
 The Timeline studio is new in 2.3.0. It is in QuestShade > Timeline. It records scenes with yourself as every character, then you add camera keyframes and effect keyframes, and render it into a video.
 Timeline is built into QuestShade since 2.3.0, no other mod is needed for it. If somebody has their own Timeline mod, QuestShade uses that one. QuestShade > Timeline has a button to switch to the built-in one then. Add-ons made for Timeline (like Timeline Colliders) are meant to work with the built-in one too.
 The built-in one is Timeline Overhaul by d3adlight, used with permission. It is based on Timeline by notnotnotswipez. The full mod: https://d3adlight.github.io/Timeline-Overhaul/
-How to make a scene: QuestShade > Timeline > Record people, press Record and act, stop, and do it again for the next character. Then go to a time, fly the camera there and press A for a camera keyframe. Go to a later time and add the next one, the camera glides between them.
+How to make a scene: QuestShade > Timeline > Record people, press Record and act, stop, and do it again for the next character. Then go to a time, fly the camera there and press A for a camera keyframe. Go to a later time and add the next one, the camera glides between them. For a jump cut press the right stick (or Jump cut to here) instead of A: the camera stays where the keyframe before it is, then jumps.
 Effects at a certain time, like a colour fringe or a saturation spike: go to that time, then QuestShade > Timeline > Effects, click the effect, set the strength and press Add keyframe here. Quick hit here makes a short spike with one press.
 Effects need a recorded scene, they don't work on normal videos you already made.
 Keyframes are saved together with the scene: BoneMenu > Timeline > Save and Load.

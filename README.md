@@ -27,7 +27,7 @@ Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap th
 BoneMenu > QuestShade > Timeline. You don't need a Timeline mod for it, [Timeline Overhaul](https://d3adlight.github.io/Timeline-Overhaul/) by d3adlight is built in. If you have a Timeline mod of your own, QuestShade uses that one.
 
 1. **Record people**: act, stop, act again as somebody else. Everybody plays together
-2. **Go to a time**, then **fly the camera** there: left stick moves, right stick looks, pressing the left stick is faster. **A** adds a camera keyframe
+2. **Go to a time**, then **fly the camera** there: left stick moves, right stick looks, pressing the left stick is faster. **A** adds a camera keyframe, pressing the right stick makes a **jump cut** to that spot
 3. Go to a later time and add the next one. The camera glides from one to the next (or goes straight, or cuts). It can also look through a person's eyes, follow them, or sit on their chest
 4. **Effects** work the same way: colour fringe, saturation, brightness, zoom punch, shake, fades, flash, glitch, old TV and more, each with its own keyframes. **Quick hit** makes a short spike with one press
 5. **Play** shows it, **RENDER THE VIDEO** saves it to your gallery with everybody's voices

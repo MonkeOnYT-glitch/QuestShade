@@ -224,7 +224,7 @@ namespace QuestShade
         {
             float tx = Mathf.Abs(p.m00), ty = Mathf.Abs(p.m11), lx = Mathf.Sqrt(tx * tx + 1f), ly = Mathf.Sqrt(ty * ty + 1f); int n = 0;
             foreach (var g in _groups)
-                for (int i = g.Things.Count - 1; i >= 0; i--)
+                for (int i = Shadows.HideBody && (g == _me || g == _left || g == _right) ? -1 : g.Things.Count - 1; i >= 0; i--) // left out of the picture: not in its data either
                 {
                     var t = g.Things[i]; Matrix4x4 m;
                     try { t.T.get_localToWorldMatrix_Injected(out m); } catch { g.Things.RemoveAt(i); continue; } // it was destroyed
