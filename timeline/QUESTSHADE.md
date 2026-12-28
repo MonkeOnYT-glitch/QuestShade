@@ -12,4 +12,6 @@ QuestShade carries the built `Timeline.dll` inside its own DLL and starts it whe
 - Starting it twice does nothing.
 - Playing from the middle also works when the music is shorter than the scene.
 - Saving or loading a scene tells QuestShade its name, so the camera and effect keyframes get saved with it (`SaveManager`).
+- Scenes keep their real speed below 30 fps, so they stay together with the voices.
+- It loads before MelonLoader looks through the mods, so add-ons like Timeline Colliders find it.
 - The user interface for PC is left out.

@@ -790,8 +790,7 @@ namespace QuestShade
                 SceneData.Tick();
                 _recAccum += dt;
                 // Stays that way until the video ends, so it doesn't jump back and forth. Every picture carries its own time, so the sound still fits.
-                if (!_recSlow && _recFps > 30 && !Streaming && Perf.RecordingSlower) { _recSlow = true; Mod.Log.Msg($"Recording: the game is far behind, this video goes on at 30 fps instead of {_recFps}"); }
-                float rstep = 1f / (_recSlow ? 30 : _recFps);
+                float rstep = 1f / _recFps;
                 bool rrender = _recAccum >= rstep;
                 if (rrender) SetFar(_fullFar);
                 if (rrender) { _recAccum = Mathf.Min(_recAccum - rstep, rstep); _recRendered = true; _recShotAt = Time.unscaledTime; }

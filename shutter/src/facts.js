@@ -204,7 +204,7 @@ Holding the camera: squeeze grip on a handle to grab it, tap trigger = photo, ho
 PHOTOS AND VIDEOS
 Photos and videos go to the Quest gallery (Oculus/Screenshots and Oculus/VideoShots) as soon as you stop.
 Videos are 720p on every headset, on purpose: 1080p made the game lag too much. There is no setting for 1080p.
-Videos are 60 fps by default since 2.0.40. Lower it with QuestShade > Camera > Camera settings > Video fps. Since 2.2.4 a 60 fps video goes on at 30 when the game falls far behind (Dynamic performance off = it stays at 60).
+Videos are 60 fps by default since 2.0.40. Lower it with QuestShade > Camera > Camera settings > Video fps. Since 2.3.0 a video always stays at the fps you picked.
 To switch to first person, third person, chest cam and so on: QuestShade > Camera > Where the camera sits.
 The cameras you wear, like first person and helmet cam, stay on your avatar's head or body when you ragdoll (since 2.0.39). This is only for what the camera films, the headset view stays the same.
 FOV: there are two separate settings, so if somebody does not say which one they mean, always give both. For photos, videos and clips it's QuestShade > Camera > Zoom (field of view). For what you see in the headset it's QuestShade > Your view (headset) > Field of view.
@@ -217,7 +217,7 @@ Livestreams go to YouTube, Twitch, Kick, TikTok or any RTMP server. Set it up in
 
 TIMELINE
 The Timeline studio is new in 2.3.0. It is in QuestShade > Timeline. It records scenes with yourself as every character, then you add camera keyframes and effect keyframes, and render it into a video.
-Timeline is built into QuestShade since 2.3.0, no other mod is needed for it. If somebody has their own Timeline mod, QuestShade uses that one. QuestShade > Timeline has a button to switch to the built-in one then.
+Timeline is built into QuestShade since 2.3.0, no other mod is needed for it. If somebody has their own Timeline mod, QuestShade uses that one. QuestShade > Timeline has a button to switch to the built-in one then. Add-ons made for Timeline (like Timeline Colliders) are meant to work with the built-in one too.
 The built-in one is Timeline Overhaul by d3adlight, used with permission. It is based on Timeline by notnotnotswipez. The full mod: https://d3adlight.github.io/Timeline-Overhaul/
 How to make a scene: QuestShade > Timeline > Record people, press Record and act, stop, and do it again for the next character. Then go to a time, fly the camera there and press A for a camera keyframe. Go to a later time and add the next one, the camera glides between them.
 Effects at a certain time, like a colour fringe or a saturation spike: go to that time, then QuestShade > Timeline > Effects, click the effect, set the strength and press Add keyframe here. Quick hit here makes a short spike with one press.

@@ -154,7 +154,7 @@ namespace QuestShade
                 {
                     // Stopped from Timeline's own menu, or a long stutter took it past the end by itself.
                     if (!TimelineLink.Playing) { bool past = !TimelineLink.PeopleShown; if (past) TimelineLink.Scrub(_reelTo); ReelEnd(past); return; }
-                    end = TimelineLink.PlayHead >= _reelTo - Mathf.Max(0.02f, Time.deltaTime * 1.1f); // before Timeline gets there: it clears everybody away
+                    end = TimelineLink.PlayHead >= _reelTo - Mathf.Max(0.02f, Time.unscaledDeltaTime * 1.1f); // before Timeline gets there: it clears everybody away
                 }
                 else { _reelT += Time.unscaledDeltaTime; end = _reelT >= _reelTo; if (!end) TimelineLink.Scrub(_reelT); }
                 if (!end) return;

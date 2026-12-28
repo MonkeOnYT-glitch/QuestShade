@@ -116,7 +116,8 @@ namespace Timeline
 
         public override void OnUpdate()
         {
-            lastDeltaTime = Time.deltaTime;
+            // QuestShade: the game limits deltaTime to 1/30 s, so below 30 fps scenes ran too slowly and drifted away from the voices.
+            lastDeltaTime = Mathf.Min(Time.unscaledDeltaTime, 0.25f) * Time.timeScale;
 
             TimelineAudioManager.UpdateMicrophone();
 

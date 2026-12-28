@@ -46,7 +46,7 @@ namespace QuestShade
 
         public bool StartRecording(Config cfg, out string error) => StartRecording(cfg, out error, false);
 
-        private int _recFps = 30; private bool _recSlow;
+        private int _recFps = 30;
         private bool StartRecording(Config cfg, out string error, bool stream)
         {
             error = null;
@@ -91,7 +91,7 @@ namespace QuestShade
             if (cfg.PreviewEnabled) _screenMat.mainTexture = _recRT;
             _bezelMat.color = BezelRec;
             ApplyHidden();
-            _recAccum = 1f; _recRendered = false; _recSlow = false;
+            _recAccum = 1f; _recRendered = false;
             if (!stream && cfg.Dlss) { SceneData.Bend = Fx != null ? Fx.LensBend : null; SceneData.Begin(_cam, _camData); }
             return true;
         }

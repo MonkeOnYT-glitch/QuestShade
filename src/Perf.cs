@@ -57,6 +57,5 @@ namespace QuestShade
         public static bool PreviewExtras => Level < 4;
         public static bool RecordingExtras => Level < 4;
         // The game can't keep up with a 60 fps video: nearly every frame would draw the level twice, which slows it down even more.
-        public static bool RecordingSlower => Level >= 2;
     }
 }
