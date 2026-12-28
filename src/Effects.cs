@@ -9,7 +9,7 @@ using UnityEngine.XR;
 
 namespace QuestShade
 {
-    internal sealed class Effects
+    internal sealed partial class Effects
     {
         public bool Active { get; private set; }
         public Camera BoundCamera => _cam;
@@ -124,6 +124,7 @@ namespace QuestShade
                 _matGrade.CopyPropertiesFromMaterial(_matMono);
                 foreach (var id in GradeZeroIds)
                     _matGrade.SetVector(id, Vector4.zero);
+                if (_stOn) _matGrade.SetVector(ID.Tone, _toneCam); // the studio's brightness and saturation are in the picture already
                 _matGrade.SetFloat(ID.NoWorld, 1f);
                 _variant.Remove(_matGrade.Pointer); SetVariant(_matGrade, 1); // the copy above brought the other material's size along
                 _matGrade.SetVector(ID.Texel, new Vector4(1f / dst.width, 1f / dst.height, dst.width, dst.height));
@@ -150,7 +151,7 @@ namespace QuestShade
                 // Photos and videos have no anti-aliasing of their own: the last pass smooths the edges (not for the camera's little screen).
                 _post.SetVector(ID.SS, ss ? new Vector4(1, 0.25f / dst.width, 0.25f / dst.height, 0) : light ? Vector4.zero : new Vector4(0, 1f / w, 1f / h, 1));
                 if (extras && _bloomIntensity > 0f && !_calDone) Calibrate(raw);
-                var bloomV = BloomEff();
+                var bloomV = BloomEff(); if (_stOn) bloomV.x *= 1f + 4f * St(Fx.Glow);
                 _post.SetVector(ID.Bloom, extras ? bloomV : Vector4.zero);
                 bool lens = extras && LensFx;
                 _post.SetVector(ID.God, Vector4.zero);
@@ -438,7 +439,7 @@ namespace QuestShade
             RegisterCameraEvent(); // QS Extras (hiding your body) needs it even with effects off
             if (_data == null) return;
 
-            bool want = cfg.Enabled && !Bans.All && _hasAnything && EnsureShader();
+            bool want = cfg.Enabled && !Bans.All && (_hasAnything || _stOn) && EnsureShader();
             if (want) Hook(cfg); else Unhook();
             Active = want && _hooked;
             ApplyHeadsetDepth();
@@ -647,7 +648,7 @@ namespace QuestShade
             _frame++;
             var tv = new Vector4(Time.unscaledTime % 1000f, _frame % 4096, 0, 0);
             _mat.SetVector(ID.Time, tv); _matMono.SetVector(ID.Time, tv);
-            if (_post != null && _hasHQ) _post.SetVector(ID.Time, tv);
+            if (_post != null && (_hasHQ || _stOn)) _post.SetVector(ID.Time, tv);
             if ((_frame & 31) == 0) SetTexel();
         }
 
@@ -725,10 +726,8 @@ namespace QuestShade
         {
             if (_matMono == null || Mathf.Abs(f - _fisheyeApplied) < 0.005f) return;
             _fisheyeApplied = f;
-            var v = f > 0.001f ? new Vector4(f * 0.6f, 1f - f * 0.18f, 0, 0) : _presetDistort;
-            _matMono.SetVector(ID.Distort, v);
-            if (_matPre != null) _matPre.SetVector(ID.Distort, v);
-            if (_post != null) _post.SetVector(ID.Distort, v);
+            _lensDistort = f > 0.001f ? new Vector4(f * 0.6f, 1f - f * 0.18f, 0, 0) : _presetDistort;
+            SendDistort();
         }
         private float _hurtApplied = -1f, _deathApplied = -1f;
         // Photos / videos: x = hurt (blur + red), y = death fade.
@@ -736,17 +735,16 @@ namespace QuestShade
         {
             if (_matMono == null || (Mathf.Abs(k - _hurtApplied) < 0.005f && Mathf.Abs(death - _deathApplied) < 0.005f)) return;
             _hurtApplied = k; _deathApplied = death;
-            var v = new Vector4(k, death, 0, 0);
-            _matMono.SetVector(ID.Hurt, v);
-            if (_matPre != null) _matPre.SetVector(ID.Hurt, v);
-            if (_post != null) _post.SetVector(ID.Hurt, v);
+            _hurtNow = new Vector4(k, death, 0, 0);
+            SendHurt();
         }
 
         // ---- Slow-mo effects (beta): colour fringe, saturation, film grain and vignette fade in with slow-mo, then back out.
         // Added on top of the preset (headset and camera), from the preset's own values saved when the fade starts.
         private bool _slowBase; private float _slowApplied, _slowSat;
-        private readonly System.Collections.Generic.Dictionary<IntPtr, (Vector4 ca, Vector4 grain, Vector4 vig, Vector4 vigC)> _slowBases =
-            new System.Collections.Generic.Dictionary<IntPtr, (Vector4, Vector4, Vector4, Vector4)>();
+        // The studio's effects (Effects.Studio.cs) go on top of the same saved values, on the camera only.
+        private struct Plain { public Vector4 Ca, Grain, Vig, VigC, Glitch, Noise, Scan, Posterize, Curve; }
+        private readonly System.Collections.Generic.Dictionary<IntPtr, Plain> _slowBases = new System.Collections.Generic.Dictionary<IntPtr, Plain>();
 
         private static readonly int[] GradeZeroIds = { ID.Vignette, ID.Sharpen, ID.CA, ID.Distort, ID.Grain, ID.Scan, ID.Glitch, ID.Noise, ID.Posterize, ID.Curve, ID.Hurt, ID.Overlay, ID.LiveDirt };
         private readonly Material[] _slowMats = new Material[4];
@@ -756,24 +754,7 @@ namespace QuestShade
             if (k < 0.003f) k = 0f;
             if (k == 0f && _slowApplied == 0f) return;
             if (_slowBase && Mathf.Abs(k - _slowApplied) < 0.004f && k > 0f) return;
-            var mats = _slowMats; mats[0] = _mat; mats[1] = _matMono; mats[2] = _matPre; mats[3] = _post;
-            if (!_slowBase)
-            {
-                _slowBases.Clear();
-                foreach (var m in mats) if (m != null) _slowBases[m.Pointer] = (m.GetVector(ID.CA), m.GetVector(ID.Grain), m.GetVector(ID.Vignette), m.GetVector(ID.VignetteCenter));
-                _slowBase = true;
-            }
-            foreach (var m in mats)
-            {
-                if (m == null || !_slowBases.TryGetValue(m.Pointer, out var b)) continue;
-                var ca = b.ca; ca.x += k * cfg.SlowFxFringe * 1.5f; m.SetVector(ID.CA, ca);
-                var g = b.grain;
-                if (cfg.SlowFxGrain > 0f && k > 0f) { if (g.x <= 0f) g = new Vector4(0f, 0.8f, 1.5f, 0f); g.x += k * cfg.SlowFxGrain * 0.7f; }
-                m.SetVector(ID.Grain, g);
-                var v = b.vig; var vc = b.vigC;
-                if (cfg.SlowFxVignette > 0f && k > 0f) { if (v.x <= 0f) { v = new Vector4(0f, 1f, 1f, 0f); vc = new Vector4(0.5f, 0.5f, 0f, 0f); } v.x += k * cfg.SlowFxVignette * 2.4f; }
-                m.SetVector(ID.Vignette, v); m.SetVector(ID.VignetteCenter, vc);
-            }
+            _slowK = k; SendExtra(cfg, true);
             _slowSat = k * cfg.SlowFxSaturation;
             _appliedEv = float.NaN; // re-send the tone values (saturation rides along in them)
             _slowApplied = k;
@@ -799,9 +780,7 @@ namespace QuestShade
             _appliedEv = ev; _appliedLift = lift;
             var tone = new Vector4(MathF.Pow(2f, _baseExposure + ev), _tonemap, lift, _slowSat);
             _mat.SetVector(ID.Tone, _plainHeadset ? new Vector4(1f, 0f, 0f, _slowSat) : tone);
-            _matMono.SetVector(ID.Tone, tone);
-            if (_matPre != null) _matPre.SetVector(ID.Tone, tone);
-            if (_post != null) _post.SetVector(ID.Tone, tone);
+            _toneCam = tone; SendTone();
         }
 
         private Texture2D DirtTexture()
@@ -934,7 +913,7 @@ BokehIntensity = 0.3
 
             _matMono.CopyPropertiesFromMaterial(_mat);
             _matMono.SetVector(ID.God, Vector4.zero);
-            _hurtApplied = -1f; _deathApplied = -1f; _headHurtApplied = -1f; _headDeathApplied = -1f; _fisheyeApplied = -1f; _presetDistort = _mat.GetVector(ID.Distort);
+            _hurtApplied = -1f; _deathApplied = -1f; _headHurtApplied = -1f; _headDeathApplied = -1f; _fisheyeApplied = -1f; _presetDistort = _lensDistort = _mat.GetVector(ID.Distort); _toneCam = _mat.GetVector(ID.Tone);
             ShaderPack.SetStereo(_matMono, false);
             SetTexel();
 

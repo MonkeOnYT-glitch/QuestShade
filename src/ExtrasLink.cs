@@ -9,7 +9,7 @@ namespace QuestShade
     // Where QuestShade and QS Extras meet. Extras is its own mod (extras/ in the repository): blood, Nullbodies, slow-mo, hiding your body and more.
     // It finds this class by its name while the game runs, so both mods work without the other one, and people can have different versions of them.
     // That's why names and types in here must stay as they are: add, never change.
-    // Clouds, wet floors, hurt effects, the flashlight boost and what slow-mo does to the picture are still drawn by QuestShade (they're part of its
+    // Clouds, wet floors, hurt effects and what slow-mo does to the picture are still drawn by QuestShade (they're part of its
     // final pass), but they are off until Extras says otherwise.
     public static class ExtrasLink
     {
@@ -37,7 +37,6 @@ namespace QuestShade
                 case "Clouds": c.Clouds = Mathf.Clamp01(v); break;
                 case "CloudSpeed": c.CloudSpeed = Mathf.Clamp(v, 0f, 5f); break;
                 case "HeadsetHurt": c.HeadsetHurt = v > 0.5f; break;
-                case "FlashlightBoost": c.FlashlightBoost = Mathf.Clamp(v, 0f, 2f); break;
                 case "SlowMoZoom": c.SlowMoZoom = v > 0.5f; break;
                 case "SlowFx": c.SlowFx = v > 0.5f; Changed?.Invoke(); break;
                 case "SlowFxFringe": c.SlowFxFringe = Mathf.Clamp01(v); Changed?.Invoke(); break;

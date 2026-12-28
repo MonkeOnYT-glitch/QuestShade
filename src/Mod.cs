@@ -14,7 +14,7 @@ using UnityEngine;
 
 namespace QuestShade
 {
-    public sealed class Mod : MelonMod
+    public sealed partial class Mod : MelonMod
     {
         internal static readonly string BuildVersion = typeof(Mod).Assembly.GetName().Version?.ToString(3) ?? "?";
         internal static MelonLogger.Instance Log;
@@ -73,8 +73,10 @@ namespace QuestShade
 
             StartUpdates();
 
-            StartGuard.Step("building the menu");
             _boneLib = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "BoneLib");
+            StartGuard.Step("starting Timeline");
+            TimelineHost.Start(_boneLib);
+            StartGuard.Step("building the menu");
             if (_boneLib)
             {
                 Panels.Screens = l => _cam.AddScreens(l); Panels.Menu = BoneMenuUi.MenuPanel;
@@ -173,7 +175,7 @@ namespace QuestShade
             Lighting.OnLevel();
             Shadows.OnLevel();
             Shadows.Npcs.Clear(); WristChat.OnLevel(); WorldFx.OnLevel(); HeadFix.OnLevel(); Panels.OnLevel(); if (_boneLib) MenuSkin.OnLevel();
-            Director.Clear(); _tlManual = _tlRender = false;
+            StudioLevel();
             _fx.ResetCalibration();
             if (_startNotice != null) _noticeAt = Time.unscaledTime + 6f;
             Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); Diag.OnLevel(sceneName);
@@ -228,7 +230,7 @@ namespace QuestShade
                 // stacked made those surfaces blow out to white next to dull ones. QuestShade's light treats every surface the same.
                 bool ownLight = _cfg.ShadowMap && _cfg.FlashlightShadows && _cfg.FlashlightLight > 0.01f && ShadowMap.Available;
                 Flashlights.Scale = ownLight ? 0.25f : 1f;
-                Flashlights.Tick(_cfg.FlashlightBoost);
+                Flashlights.Tick();
                 { long t0 = Prof.Now; Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
                 BetaOn = Beta;
                 StartGuard.In('v');
@@ -320,6 +322,7 @@ namespace QuestShade
                 // that happens, which used to end the livestream. Hold the stream first; it comes back once the level is up.
                 if (head == null && _cam.Streaming) { ParkStreamForLevel(); if (_parked != null) Log.Msg("Stream: headset camera gone (level loading), holding the stream"); }
                 StartGuard.In('c');
+                { long t0 = Prof.Now; StudioFrame(); Prof.Add("studio", t0); }
                 { long t0 = Prof.Now; _cam.LateTick(_cfg, head, Time.unscaledDeltaTime, _ctl.GripL, _ctl.GripR); Prof.Add("camera", t0); }
                 if (_boneLib) HeadFix.Tick(_cam.ShowsYou && _cam.LensCamera != null && _cam.LensCamera.enabled, Perf.Level < 1 && ShadowMap.Drawing);
                 { long t0 = Prof.Now; StreamTick(); ResumeRecordingTick(head); Prof.Add("stream", t0); }
@@ -721,7 +724,7 @@ namespace QuestShade
         private float _recResumeAt = -1f, _recResumeGiveUp;
         private void ResumeRecordingSoon()
         {
-            if (!_cfg.ResumeRecording || !BetaOn || _tlRender) return;
+            if (!_cfg.ResumeRecording || !BetaOn || StudioRendering) return;
             _recResumeAt = Time.unscaledTime + 3f; _recResumeGiveUp = Time.unscaledTime + 120f;
         }
         private void ResumeRecordingTick(Camera head)
@@ -831,175 +834,10 @@ namespace QuestShade
             _cfg.SaveMenuSettings();
         }
 
-        // ---------- Timeline mod support (beta) ----------
-        private bool _tlFilming, _tlRec, _tlOpened;
-        internal string TimelineModStatus =>
-            !TimelineLink.Installed ? "Timeline mod not installed" :
-            _tlFilming ? (_cam.FollowCamera != null ? "Filming Timeline playback through its camera" : "Filming Timeline playback (no Timeline camera: QuestShade camera stays put)") :
-            TimelineLink.Recording ? "Timeline is recording" : _cfg.TimelineFilm ? "Timeline found: press Play in Timeline and QuestShade films it" : "Timeline found";
-
-        // ---------- Timeline (beta, needs the Timeline mod) ----------
-        // QuestShade steps through Timeline's recording itself (set the time, pose the scene) instead of pressing Timeline's
-        // Play, which spawned a fresh copy of the people every time. Show people, the time slider, Play preview and Render
-        // all work that way.
-        private bool _tlManual, _tlRender, _tlRenderRec;
-        private float _tlT;
-
-        private bool TimelineReady()
-        {
-            if (!TimelineLink.Installed) { Notify("Install the Timeline mod to use this", 2.5f); return false; }
-            if (!TimelineLink.CanDirect) { Notify("This Timeline version isn't supported yet (see log)", 2.5f); return false; }
-            return true;
-        }
-
-        internal void ShowTimelinePeople()
-        {
-            if (!TimelineReady()) return;
-            _tlManual = false;
-            TimelineLink.Scrub(0.01f);
-            Notify("Showing the recorded people (at the start)", 1.5f);
-        }
-
-        internal void ScrubTo(float t)
-        {
-            if (BoneMenuUi.SettingTimeSlider || !TimelineReady()) return;
-            _tlManual = false;
-            TimelineLink.Scrub(Mathf.Max(0.01f, t));
-        }
-        internal void ScrubBy(float dt) { if (TimelineReady()) { _tlManual = false; TimelineLink.Scrub(Mathf.Max(0.01f, TimelineLink.PlayHead + dt)); } }
-
-        internal void TimelinePlayPause()
-        {
-            if (_tlManual) { _tlManual = false; Notify("Paused", 1f); return; }
-            if (!TimelineReady()) return;
-            float len = TimelineLink.Length;
-            if (len <= 0f) { Notify("Record something with the Timeline mod first", 2.5f); return; }
-            if (!TimelineLink.PeopleShown) TimelineLink.Scrub(0.01f);
-            _tlT = TimelineLink.PlayHead >= len - 0.05f ? 0.01f : TimelineLink.PlayHead;
-            if (!_cam.Open) _cam.Toggle(_cfg, _fx.BoundCamera);
-            _tlManual = true; _tlRender = false;
-            Notify("Playing the preview", 1f);
-        }
-
-        // Render: plays the whole clip from the start with your shots and records it, then stops on its own.
-        internal void TimelineRender()
-        {
-            if (!TimelineReady()) return;
-            float len = TimelineLink.Length;
-            if (len <= 0f) { Notify("Record something with the Timeline mod first", 2.5f); return; }
-            if (_tlRender) { FinishRender(false); return; }
-            if (!_cam.Open) _cam.Toggle(_cfg, _fx.BoundCamera);
-            TimelineLink.Scrub(0.01f);
-            _tlT = 0.01f; _tlManual = true; _tlRender = true; _tlRenderRec = false;
-            if (!_cam.Recording && !Streaming) { ToggleRecording(); _tlRenderRec = _cam.Recording; }
-            Log.Msg($"Timeline: rendering {len:0.0} s with {Director.Shots.Count} shot(s){(_tlRenderRec ? "" : " (not recording)")}");
-            Notify($"Rendering your clip ({len:0} s)...", 2f);
-        }
-
-        private void FinishRender(bool done)
-        {
-            _tlManual = false; _tlRender = false;
-            if (_tlRenderRec) { _tlRenderRec = false; if (_cam.Recording && !Streaming) ToggleRecording(); }
-            Notify(done ? "Clip rendered and saved to your gallery" : "Render stopped", 2.5f);
-        }
-
-        internal string TimelineLine
-        {
-            get
-            {
-                if (!TimelineLink.Installed) return "Timeline mod: not installed";
-                float len = TimelineLink.Length, t = TimelineLink.PlayHead;
-                if (len <= 0f) return "Record something with the Timeline mod";
-                string state = _tlRender ? "Rendering" : _tlManual ? "Playing" : TimelineLink.PeopleShown ? "Paused" : "Ready";
-                return $"{state}  {Director.Clock(t)} / {Director.Clock(len)}  ({Director.Shots.Count} shot{(Director.Shots.Count == 1 ? "" : "s")})";
-            }
-        }
-
-        internal string ShotList
-        {
-            get
-            {
-                if (Director.Shots.Count == 0) return "No shots yet: move the time slider, then add a shot";
-                var sb = new System.Text.StringBuilder();
-                foreach (var s in Director.Shots) { if (sb.Length > 0) sb.Append(",  "); sb.Append(Director.Clock(s.T)).Append(' ').Append(Director.KindName[(int)s.Kind]); }
-                return sb.ToString();
-            }
-        }
-
-        internal void DeleteShotHere() => Notify(Director.RemoveNear(TimelineLink.PlayHead) ? "Shot deleted" : "No shot at this time", 1.5f);
-        internal void ClearShots() { Director.Clear(); Notify("All shots deleted", 1.5f); }
-
-        internal void DirectorAddShot(ShotKind kind)
-        {
-            if (!TimelineLink.Installed) { Notify("The director needs the Timeline mod", 2f); return; }
-            if (!_cam.Open) _cam.Toggle(_cfg, _fx.BoundCamera);
-            float t = TimelineLink.PlayHead;
-            var lt = _cam.LensTransform;
-            Vector3 p = lt != null ? lt.position : Vector3.zero;
-            Quaternion r = lt != null ? lt.rotation : Quaternion.identity;
-            if (_cam.VerticalNow) r *= Quaternion.Euler(0f, 0f, -90f); // stored upright; vertical video adds its roll back
-            if (kind == ShotKind.FreeCam && lt == null) { Notify("Open the camera and aim it first", 2f); return; }
-            Director.Add(kind, t, p, r, _cam.LensFov);
-            _ctl.Buzz(_cfg, true, 0.5f, 0.05f);
-            Log.Msg($"Director: {Director.KindName[(int)kind]} shot at {Director.Clock(t)}");
-            Notify($"{Director.KindName[(int)kind]} shot at {Director.Clock(t)}", 1.5f);
-        }
-
-        private bool DirectorLens(out Vector3 p, out Quaternion r, out float fov)
-            => Director.Eval(TimelineLink.PlayHead, _cfg, TimelineLink.PlaybackCamera(), out p, out r, out fov);
-
-        private void DirectorTick()
-        {
-            var head = _fx.BoundCamera;
-            if (head != null) Director.LearnHeadFix(head.transform, _dyingNow || _cam.RagdollLocked);
-            // Play preview / Render: step through the recording in real time.
-            if (_tlManual)
-            {
-                float len = TimelineLink.Length;
-                _tlT += Time.unscaledDeltaTime;
-                if (len <= 0f || _tlT >= len) { _tlT = Mathf.Max(0.01f, len); TimelineLink.Scrub(_tlT); if (_tlRender) FinishRender(true); else { _tlManual = false; Notify("End of the clip", 1.2f); } }
-                else TimelineLink.Scrub(_tlT);
-            }
-            // Shots drive the camera while the clip plays (preview, render, or the Timeline mod's own Play), or while
-            // scrubbing with "Preview shots while scrubbing" on.
-            bool drive = Director.Shots.Count > 0 && TimelineLink.Installed && TimelineLink.PeopleShown
-                         && (_tlManual || (TimelineLink.Playing && !TimelineLink.Paused) || _cfg.DirectorPreview);
-            _cam.ExternalLens = drive ? DirectorLens : null;
-        }
-
-        private void TimelineModTick()
-        {
-            if (BetaOn) DirectorTick();
-            // Only the Timeline mod's own, unpaused playback (Show people / the slider leave it paused; our preview and render step it ourselves).
-            // Timeline also plays your earlier characters while you act out the next one: that is a take, not something to film.
-            bool play = BetaOn && _cfg.TimelineFilm && !_tlManual && TimelineLink.Installed && TimelineLink.Playing && !TimelineLink.Paused && !TimelineLink.Recording;
-            if (play && !_tlFilming)
-            {
-                _tlFilming = true;
-                _tlOpened = !_cam.Open;
-                if (!_cam.Open) _cam.Toggle(_cfg, _fx.BoundCamera);
-                _cam.FollowCamera = TimelineLink.PlaybackCamera();
-                if (_cfg.TimelineAutoRecord && !_cam.Recording && !Streaming) { ToggleRecording(); _tlRec = _cam.Recording; }
-                Log.Msg($"Timeline support: playback started, {(_cam.FollowCamera != null ? "following Timeline's camera" : "no Timeline camera found")}{(_tlRec ? ", recording" : "")}");
-                Notify(_tlRec ? "Timeline playing: QuestShade is filming it" : "Timeline playing", 1.8f);
-            }
-            else if (play && _cam.FollowCamera == null) _cam.FollowCamera = TimelineLink.PlaybackCamera();
-            else if (!play && _tlFilming)
-            {
-                _tlFilming = false;
-                _cam.FollowCamera = null;
-                if (_tlRec) { _tlRec = false; if (_cam.Recording && !Streaming) ToggleRecording(); }
-                // Put the camera away again if it only came out for this: an open camera costs fps.
-                if (_tlOpened && _cam.Open && !_cam.Held && !_cam.Recording && !Streaming) _cam.Close();
-                _tlOpened = false;
-                Log.Msg("Timeline support: playback ended");
-            }
-        }
-
         private float _betaMarkAt;
         private void TimelineTick()
         {
-            TimelineModTick();
+            TimelineModTick(); StudioAfter();
             // "Play + record": stop the recording when the move ends.
             if (_timelineRec && !_cam.AnyPlayback) { _timelineRec = false; if (_cam.Recording && !Streaming) ToggleRecording(); }
             // Keep the menu's highlights (camera style, record button) in step, also after gestures.
@@ -1007,7 +845,7 @@ namespace QuestShade
             {
                 _betaMarkAt = Time.unscaledTime + 0.25f;
                 try { BoneMenuUi.MarkBeta(_cam.Mode, _cam.MoveRecording, _cam.MoveRecordedSoFar, LiveFov); } catch { }
-                try { BoneMenuUi.MarkTimeline(TimelineLink.Installed ? TimelineLine : "Timeline mod: not installed", _tlManual, _tlRender, TimelineLink.Installed ? TimelineLink.PlayHead : 0f); } catch { }
+                try { StudioMenu.Tick(); } catch (Exception e) { if (!_studioMenuSaid) { _studioMenuSaid = true; Log.Warning("Timeline page: " + e); } }
             }
         }
 

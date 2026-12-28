@@ -38,14 +38,14 @@ namespace QuestShade
         public bool HurtEffect = true;
         // Set by QS Extras (ExtrasLink), never from QuestShade.ini. Without Extras they stay off.
         public bool HeadsetHurt;                         // PCVR-style hurt (red pulse) and death (colour drains) in your headset
-        public float FlashlightBoost;
         public bool SlowMoZoom;                          // cinematic auto zoom on the camera while slow-mo is on
         public bool SlowFx;                              // effects while the game is slowed down: all of them on or off
         public float SlowFxFringe, SlowFxSaturation, SlowFxGrain, SlowFxVignette; // how strong each one is (they fade in and out)
         public float Wet, Clouds, CloudSpeed = 1f;
         public float TimelineSeconds = 3f;               // seconds between camera timeline keyframes
         public bool TimelineFilm = false, TimelineAutoRecord = false; // Timeline mod: follow its camera during playback, and record it
-        public bool DirectorPreview;
+        public bool DirectorPreview; // studio: the camera shows your edit while the scene stands still (not saved)
+        public float FlySpeed = 2f; public bool StudioHideMe = true;
 #if QS_SHADOW_DEBUG
         public const bool ShadowDebug = true;
 #else
@@ -280,6 +280,7 @@ namespace QuestShade
             TimelineSeconds = Mathf.Clamp(ini.Float("Camera", "TimelineSeconds", 3f), 0.5f, 30f);
             TimelineFilm = ini.Bool("Camera", "TimelineFilm", false);
             TimelineAutoRecord = ini.Bool("Camera", "TimelineAutoRecord", false);
+            FlySpeed = Mathf.Clamp(ini.Float("Camera", "FlySpeed", 2f), 0.25f, 30f); StudioHideMe = ini.Bool("Camera", "StudioHideMe", true);
             _filmMigrated = !ini.HasKey("Camera", "TimelineFilmDefaultOff"); // 2.0.17: off once for everyone, after that it stays how you set it
             if (_filmMigrated) TimelineFilm = TimelineAutoRecord = false;
             RealLights = ini.Bool("Lighting", "RealLights", true);
@@ -703,7 +704,7 @@ namespace QuestShade
             SetKey("Camera", "CameraSeesMenu", CameraSeesMenu ? "true" : "false");
             SetKey("Stream", "ChatOnWrist", ChatOnWrist ? "true" : "false"); SetKey("Stream", "ChatWrist", ChatRightWrist ? "Right" : "Left"); SetKey("Stream", "ChatLines", ChatLines.ToString());
             SetKey("Camera", "TimelineSeconds", F(TimelineSeconds));
-            SetKey("Camera", "TimelineFilm", TimelineFilm ? "true" : "false");
+            SetKey("Camera", "TimelineFilm", TimelineFilm ? "true" : "false"); SetKey("Camera", "FlySpeed", FlySpeed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)); SetKey("Camera", "StudioHideMe", StudioHideMe ? "true" : "false");
             SetKey("Camera", "TimelineAutoRecord", TimelineAutoRecord ? "true" : "false"); SetKey("Camera", "TimelineFilmDefaultOff", "true");
             SetKey("Lighting", "RealLights", RealLights ? "true" : "false");
             SetKey("Lighting", "BodyShadow3", Shadows ? "true" : "false");

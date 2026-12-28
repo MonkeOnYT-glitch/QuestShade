@@ -196,13 +196,12 @@ namespace QuestShade
             if (OnHead) _lensRot = KeepUp(_lensRot, lr, 2f);
             _hasLensPose = true;
             float pathFov = 0f;
-            _zoomNow = Mathf.Max(0.1f, _slowZoom); // the slow-mo zoom from last frame (kept out of recorded moves and shots)
-            if (_moveRecording) SampleMove(_lensPos, _lensRot, (_appliedFov > 0f ? _appliedFov : _cam.fieldOfView) / _zoomNow);
+            if (_moveRecording) SampleMove(_lensPos, _lensRot, LensFov);
             if (_pathPlaying) EvalPath(cfg, dt, ref _lensPos, ref _lensRot, ref pathFov);
             else if (_movePlaying) EvalMove(Time.unscaledDeltaTime, ref _lensPos, ref _lensRot, ref pathFov);
             else if (ExternalLens != null && ExternalLens(out var exP, out var exR, out var exF))
             {
-                // Timeline director: the shot pinned to this moment of the Timeline recording.
+                // Timeline studio: the camera keyframes at this moment of the scene, or the flying camera.
                 _lensPos = exP; _lensRot = exR * (_vertical ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity); if (exF > 0f) pathFov = exF;
             }
             else if (FollowCamera != null)
@@ -213,7 +212,9 @@ namespace QuestShade
             }
             SlowAim(cfg, dt, ref _lensRot, _lensPos); // slow-mo: turn gently toward the NPC or object being framed
             ShakeStrength = cfg.GunShake;
-            _lensGo.transform.SetPositionAndRotation(_lensPos, _lensRot * (_vertical ? Quaternion.Euler(0f, 0f, -90f) * Shake() * Quaternion.Euler(0f, 0f, 90f) : Shake()));
+            var jolt = Shake() * StudioJolt(out var push);
+            if (_vertical) { var up = Quaternion.Euler(0f, 0f, -90f); push = up * push; jolt = up * jolt * Quaternion.Euler(0f, 0f, 90f); }
+            _lensGo.transform.SetPositionAndRotation(_lensPos + _lensRot * push, _lensRot * jolt);
             if (_hoverMat != null && _hoverWanted)
             {
                 _hoverMat.mainTexture = _screenMat.mainTexture;
@@ -231,7 +232,9 @@ namespace QuestShade
             }
             float fov = Mode == CamMode.PoliceCam ? Mathf.Max(cfg.ChestFov, 115f) : BodyMode ? cfg.ChestFov : cfg.Fov;
             if (pathFov > 0f) fov = pathFov;             // timeline playback carries each keyframe's zoom
+            _fovPlain = fov;
             fov *= SlowZoom(cfg, dt, fov, _lensPos);     // slow-mo: zoom in to frame the NPC / object (or a slow push in)
+            fov = StudioFov(fov);
             if (Mathf.Abs(fov - _appliedFov) > 0.01f) { _appliedFov = fov; _cam.fieldOfView = fov; }
             float near = BodyMode ? 0.05f : 0.015f;
             if (_handNear && BodyMode) near = 0.01f;

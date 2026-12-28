@@ -8,7 +8,7 @@ namespace QuestShadeExtras
 {
     // Glowing Nullbodies: every Nullbody NPC gets a glowing rim, drawn on a copy of its skinned mesh that shares its bones
     // (so it animates with it). Two copies each: one for the headset (stereo) and one for the in-game camera (mono),
-    // on layers only that view draws, like the flashlight beams.
+    // on layers only that view draws.
     internal static class NullGlow
     {
         private const int MaxNpcs = 6;

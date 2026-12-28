@@ -35,6 +35,7 @@ namespace QuestShade
             // A problem in one page must never cost you the rest of the menu (or the camera hookups that come after it).
             void Try(string what, Action build) { try { build(); } catch (Exception e) { Mod.Log.Warning($"Menu page '{what}' failed: {e}"); } }
             Try("Camera", () => CameraPage(root, mod, cfg));
+            Try("Timeline", () => StudioMenu.Build(root, mod, cfg));
             Try("Livestream", () => { _live = root.CreatePage("Livestream", LiveRed, 0, true); DrawLive(); });
             Try("DLSS 5", () => DlssMenu.Build(root, cfg));
             Try("Presets", () => PresetsPage(root, mod, cfg));
@@ -84,8 +85,6 @@ namespace QuestShade
             _zoom = cam.CreateFloat("Zoom (field of view)", Color.white, mod.LiveFov, 5f, 10f, 150f, v => { if (!_zoomQuiet) mod.SetLiveFov(v); });
             cam.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; Save(); mod.ReapplyEffects(); });
             cam.CreateBool("Screen on your wrist", Color.white, cfg.WristPreview, v => { cfg.WristPreview = v; SaveCam(); });
-
-            cam.CreateBool("Film Timeline mod by itself", Color.white, cfg.TimelineFilm && cfg.TimelineAutoRecord, v => { cfg.TimelineFilm = cfg.TimelineAutoRecord = v; Save(); });
 
             var over = cam.CreatePage("Overlay", Color.white, 0, true);
             over.CreateEnum("Overlay", Color.white, cfg.OverlayCamera, v => { cfg.OverlayCamera = (Overlay)v; Save(); mod.ReapplyEffects(); });
@@ -199,7 +198,7 @@ namespace QuestShade
             look.CreateFloat("Overlay strength", Color.white, cfg.OverlayStrength, 0.1f, 0f, 1f, v => { cfg.OverlayStrength = v; SaveFx(); });
         }
 
-        // Camera moves and the Timeline mod.
+        // Camera moves. The Timeline studio has its own page, see StudioMenu.
         private static void FilmPage(Page root, Mod mod, Config cfg)
         {
             var film = root.CreatePage("Filmmaking", Color.white, 0, true);
@@ -209,25 +208,6 @@ namespace QuestShade
             mv.CreateFunction("Play move", Color.cyan, () => mod.MovePlay(false));
             mv.CreateFunction("Play move + record video", new Color(1f, 0.45f, 0.45f), () => mod.MovePlay(true));
             mv.CreateFunction("Stop", Color.white, () => mod.TimelineStop());
-
-            // Everything on one page, top to bottom in the order you use it.
-            var tl = film.CreatePage("Timeline (needs the Timeline mod)", new Color(1f, 0.62f, 0.15f), 0, true);
-            tl.CreateFunction("How to use", Info, () => Notify("1. Record your scene with the Timeline mod.  2. Show recorded people.  3. Move the Time slider to a moment and Add a shot.  4. Render: QuestShade films the whole clip with your shots and saves the video.", 10f));
-            _tlStatus = tl.CreateFunction("Status", Color.white, () => Notify(mod.TimelineLine, 3f));
-            tl.CreateFunction("Show recorded people", new Color(0.45f, 0.9f, 1f), () => mod.ShowTimelinePeople());
-            _tlPlay = tl.CreateFunction("Play preview", Color.green, () => mod.TimelinePlayPause());
-            _tlTime = tl.CreateFloat("Time (seconds)", Color.white, 0f, 0.5f, 0f, 600f, v => mod.ScrubTo(v));
-            var add = tl.CreatePage("Add a shot at this time", new Color(1f, 0.62f, 0.15f), 0, true);
-            Help(add, "How shots work", "A shot starts at the current time and lasts until the next one. Free cam shots in a row glide smoothly between their times.");
-            add.CreateFunction("Free cam (where your camera is now)", Director.KindColor[0], () => mod.DirectorAddShot(ShotKind.FreeCam));
-            add.CreateFunction("First person (the recorded you)", Director.KindColor[1], () => mod.DirectorAddShot(ShotKind.FirstPerson));
-            add.CreateFunction("Third person (behind the recorded you)", Director.KindColor[2], () => mod.DirectorAddShot(ShotKind.ThirdPerson));
-            add.CreateFunction("Chest cam (the recorded you)", Director.KindColor[3], () => mod.DirectorAddShot(ShotKind.Chest));
-            add.CreateFunction("Timeline mod's own camera", Director.KindColor[4], () => mod.DirectorAddShot(ShotKind.TimelineCam));
-            tl.CreateFunction("List my shots", Color.white, () => Notify(mod.ShotList, 6f));
-            tl.CreateFunction("Delete the shot at this time", new Color(1f, 0.5f, 0.5f), () => mod.DeleteShotHere());
-            tl.CreateFunction("Delete all shots", Color.yellow, () => mod.ClearShots());
-            _tlRender = tl.CreateFunction("RENDER the clip (saves a video)", Color.red, () => mod.TimelineRender());
         }
 
     }

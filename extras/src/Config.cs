@@ -14,9 +14,9 @@ namespace QuestShadeExtras
     {
         public bool BloodOn; public Color BloodColor = new Color(0.15f, 0.9f, 1f); public float BloodGlow; public string BloodTexture = "";
         public bool NullbodyGlow = true; public Color NullbodyColor = new Color(0.72f, 0.32f, 1f, 1f);
-        public bool FlashlightBeams = true, HideSelf;
+        public bool HideSelf;
         // From here on QuestShade does the drawing.
-        public float Wet, Clouds, CloudSpeed = 1f, FlashlightBoost = 1f;
+        public float Wet, Clouds, CloudSpeed = 1f;
         public bool HeadsetHurt = true, SlowMoZoom = true, SlowFx = true;
         public float SlowFxFringe = 0.4f, SlowFxSaturation = -0.35f, SlowFxGrain, SlowFxVignette = 0.35f;
         public bool AutoUpdate = true;
@@ -57,7 +57,6 @@ namespace QuestShadeExtras
             NullbodyColor = Colour(i.Str("Lighting", "NullbodyGlowColor"), NullbodyColor);
             Wet = Mathf.Clamp01(i.Float("Lighting", "WetFloors", 0f));
             Clouds = Mathf.Clamp01(i.Float("Lighting", "Clouds", 0f)); CloudSpeed = Mathf.Clamp(i.Float("Lighting", "CloudSpeed", 1f), 0f, 5f);
-            FlashlightBeams = i.Bool("Lighting", "FlashlightBeams", true); FlashlightBoost = Mathf.Clamp(i.Float("General", "FlashlightBoost", 1f), 0f, 2f);
             HeadsetHurt = i.Bool("General", "HeadsetHurt", true); HideSelf = i.Bool("General", "HideOwnBody", false);
             SlowMoZoom = i.Bool("Camera", "SlowMoZoom", true); SlowFx = i.Bool("Camera", "SlowFx", true);
             SlowFxVignette = Mathf.Clamp01(i.Float("Camera", "SlowFxVignette", 0.35f)); SlowFxFringe = Mathf.Clamp01(i.Float("Camera", "SlowFxFringe", 0.4f));
@@ -75,9 +74,9 @@ namespace QuestShadeExtras
             void L(string t) => s.Append(t).Append('\n');
             L("; QS Extras. Everything here is in the menu too: BoneMenu, QS Extras. Read when the game starts.");
             L("[General]"); L("AutoUpdate = " + B(AutoUpdate) + "          ; for the QS Extras updater (AutoUpdate = false in QuestShade.ini turns it off as well)");
-            L("HeadsetHurt = " + B(HeadsetHurt) + "         ; red pulse when you're hurt, colours drain when you die"); L("HideOwnBody = " + B(HideSelf)); L("FlashlightBoost = " + F(FlashlightBoost));
+            L("HeadsetHurt = " + B(HeadsetHurt) + "         ; red pulse when you're hurt, colours drain when you die"); L("HideOwnBody = " + B(HideSelf));
             L("[Blood]"); L("Enabled = " + B(BloodOn)); L("Color = " + Hex(BloodColor)); L("Glow = " + F(BloodGlow)); L("Texture = " + BloodTexture);
-            L("[Lighting]"); L("NullbodyGlow = " + B(NullbodyGlow)); L("NullbodyGlowColor = " + Hex(NullbodyColor)); L("FlashlightBeams = " + B(FlashlightBeams));
+            L("[Lighting]"); L("NullbodyGlow = " + B(NullbodyGlow)); L("NullbodyGlowColor = " + Hex(NullbodyColor));
             L("WetFloors = " + F(Wet)); L("Clouds = " + F(Clouds)); L("CloudSpeed = " + F(CloudSpeed));
             L("[Camera]"); L("SlowMoZoom = " + B(SlowMoZoom)); L("SlowFx = " + B(SlowFx)); L("SlowFxVignette = " + F(SlowFxVignette)); L("SlowFxFringe = " + F(SlowFxFringe));
             L("SlowFxSaturation = " + F(SlowFxSaturation)); L("SlowFxGrain = " + F(SlowFxGrain));

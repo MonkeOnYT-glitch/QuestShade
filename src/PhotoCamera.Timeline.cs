@@ -10,7 +10,6 @@ namespace QuestShade
         private struct Key { public Vector3 Pos; public Quaternion Rot; public float Fov; }
         private readonly List<Key> _keys = new List<Key>();
         private bool _pathPlaying;
-        private float _zoomNow = 1f;
         public bool UsesBodyFov => BodyMode; // chest / helmet / first person use the body-cam field of view
         private float _pathT;
 
@@ -22,7 +21,7 @@ namespace QuestShade
         {
             if (!Open || _lensGo == null || _cam == null || _pathPlaying) return false;
             var t = _lensGo.transform;
-            _keys.Add(new Key { Pos = t.position, Rot = t.rotation, Fov = _cam.fieldOfView / _zoomNow }); // without the slow-mo zoom
+            _keys.Add(new Key { Pos = t.position, Rot = t.rotation, Fov = LensFov });
             return true;
         }
 
@@ -40,12 +39,9 @@ namespace QuestShade
         public bool AnyPlayback => _pathPlaying || _movePlaying;
         public Camera FollowCamera; // set while the Timeline mod plays back: the lens follows its camera
         public delegate bool LensDriver(out Vector3 pos, out Quaternion rot, out float fov);
-        public LensDriver ExternalLens; // Timeline director shots (take priority over FollowCamera)
-        public bool VerticalNow => _vertical;
+        public LensDriver ExternalLens; // the Timeline studio: camera keyframes, or flying with the sticks (takes priority over FollowCamera)
         public bool RagdollLocked => _boneLocked;
         public bool PointerPose(Camera head, out Vector3 pos, out Quaternion rot) => TryHandPose(head, UnityEngine.XR.XRNode.RightHand, out pos, out rot);
-        public Transform LensTransform => _lensGo != null ? _lensGo.transform : null;
-        public float LensFov => _cam != null ? _cam.fieldOfView / _zoomNow : 0f;
 
         private void EvalPath(Config cfg, float dt, ref Vector3 pos, ref Quaternion rot, ref float fov)
         {

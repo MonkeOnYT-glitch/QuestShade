@@ -15,7 +15,7 @@ public static class BuildBundles
 
         var shaders = new[] { "Assets/QuestShade/QSFinalBlit.shader", "Assets/QuestShade/QSScreen.shader", "Assets/QuestShade/QSYUV.shader", "Assets/QuestShade/QSScene.shader", "Assets/QuestShade/QSPost.shader", "Assets/QuestShade/QSBody.shader", "Assets/QuestShade/QSOutline.shader", "Assets/QuestShade/QSShadow.shader", "Assets/QuestShade/QSShadowCaster.shader", "Assets/QuestShade/QSWallCaster.shader" };
         // QS Extras is its own mod (extras/ in the repository) with its own small bundle.
-        var extras = new[] { "Assets/QuestShade/QSBeam.shader", "Assets/QuestShade/QSGlow.shader", "Assets/QuestShade/QSBlood.shader", "Assets/QuestShade/QSBloodPaint.shader" };
+        var extras = new[] { "Assets/QuestShade/QSGlow.shader", "Assets/QuestShade/QSBlood.shader", "Assets/QuestShade/QSBloodPaint.shader" };
         foreach (var shader in System.Linq.Enumerable.Concat(shaders, extras))
         {
             AssetDatabase.ImportAsset(shader, ImportAssetOptions.ForceUpdate);

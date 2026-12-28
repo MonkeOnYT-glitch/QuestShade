@@ -367,10 +367,14 @@ namespace QuestShade
             Let(_bodyCasts); _avatarId = 0; ClearOthers(); _nextOthers = 0f;
         }
 
+        // Studio: you are kept out of the picture, so your shadow is too.
+        private static bool _hideBody;
+        public static bool HideBody { get => _hideBody; set { if (_hideBody == value) return; _hideBody = value; CastVersion++; } }
+
         // Everything that is there right now, for the map that is drawn every frame.
         public static void PickCasts()
         {
-            Pick(_bodyCasts, true); Pick(_heldCasts, false);
+            if (!_hideBody) { Pick(_bodyCasts, true); Pick(_heldCasts, false); }
             foreach (var g in _groups) Pick(g.Casts, false);
         }
         private static void Pick(List<Caster> list, bool hiddenToo)
@@ -381,7 +385,7 @@ namespace QuestShade
         public static void DrawCasts(CommandBuffer cb, Transform skip, bool npcs)
         {
             // Your body counts even while a camera has your head or body hidden: that is only for that camera's picture.
-            if (!npcs) { Draw(cb, _bodyCasts, true); Draw(cb, _heldCasts); }
+            if (!npcs && !_hideBody) { Draw(cb, _bodyCasts, true); Draw(cb, _heldCasts); }
             foreach (var g in _groups) if (g.Npc == npcs) if (skip == null || g.Root == null || (g.Root != skip && !skip.IsChildOf(g.Root))) Draw(cb, g.Casts);
         }
         private static void Draw(CommandBuffer cb, List<Caster> list, bool hiddenToo = false)

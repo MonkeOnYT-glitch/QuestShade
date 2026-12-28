@@ -72,6 +72,8 @@ namespace QuestShade
         private bool _lGrip, _rGrip;
         public Vector2 LeftStick, RightStick;
         public bool LeftClick, RightClick, LeftTouch, RightTouch;
+        public bool PressedA; private bool _aWas; // right controller, only in the moment it goes down
+        public bool Flying; // the left stick flies the camera: pressing it means faster, not one of the shortcuts
         public bool GripL => _lGrip;
         public bool GripR => _rGrip;
         private bool _lTrig, _rTrig;
@@ -94,6 +96,10 @@ namespace QuestShade
             _lTrig = _rTrig = false;
             if (_left.isValid) _left.TryGetFeatureValue(CommonUsages.triggerButton, out _lTrig);
             if (_right.isValid) _right.TryGetFeatureValue(CommonUsages.triggerButton, out _rTrig);
+
+            bool a = false;
+            if (_right.isValid) _right.TryGetFeatureValue(CommonUsages.primaryButton, out a);
+            PressedA = a && !_aWas; _aWas = a;
 
             _leftHanded = cfg.LeftHanded;
             _l.Update(l, now, cfg.HoldTime, cfg.DoubleTapTime);
@@ -138,7 +144,9 @@ namespace QuestShade
 
         public bool Fired(Binding b)
         {
-            switch (Hand(b.Gesture))
+            var g = Hand(b.Gesture);
+            if (Flying && (g == Gesture.LeftStickHold || g == Gesture.LeftStickDoubleTap || g == Gesture.LeftGripStickHold || g == Gesture.BothSticks)) return false;
+            switch (g)
             {
                 case Gesture.LeftStickHold: return _l.Hold && (!_lGrip || Holding(1));
                 case Gesture.RightStickHold: return _r.Hold && !_rGrip;

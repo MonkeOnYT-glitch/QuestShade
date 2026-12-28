@@ -62,8 +62,8 @@ namespace QuestShade
         {
             if (dst == null || Fx == null) return;
             var was = RenderTexture.active;
-            if (DrawHud(dst)) { RenderTexture.active = was; return; }
-            if (!_stampOn || _stampText == null) return;
+            if (Covered) Fx.Cover(dst, StudioBlack, StudioWhite); // under the overlay: the clock keeps running over a black picture, like on a real recorder
+            if (DrawHud(dst) || !_stampOn || _stampText == null) { RenderTexture.active = was; return; }
             Fx.DrawStamp(dst, ShaderPack.Tex("QSStamp"), _stA, _stB, _stC, _vertical);
             RenderTexture.active = was;
         }

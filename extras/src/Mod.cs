@@ -57,7 +57,7 @@ namespace QuestShadeExtras
         {
             if (!_on) return;
             void Try(Action a) { try { a(); } catch (Exception e) { Log.Warning("New level: " + e.Message); } }
-            Try(NullGlow.OnLevel); Try(Blood.OnLevel); Try(SelfHide.OnLevel); Try(FlashBeams.Reset); Try(SlowMo.OnLevel);
+            Try(NullGlow.OnLevel); Try(Blood.OnLevel); Try(SelfHide.OnLevel); Try(SlowMo.OnLevel);
             _nextCam = 0f; _since = -1f;
         }
 
@@ -71,7 +71,7 @@ namespace QuestShadeExtras
                 _nextLook = now + 1f;
                 if (Link.BannedNow) { StopAll(); return; }
                 var max = Link.PerfPicked();
-                if (max != null) { _cfg.NullbodyGlow = _cfg.FlashlightBeams = !max.Value; if (max.Value) _cfg.Wet = _cfg.Clouds = 0f; Changed(); }
+                if (max != null) { _cfg.NullbodyGlow = !max.Value; if (max.Value) _cfg.Wet = _cfg.Clouds = 0f; Changed(); }
             }
             // The first seconds of a level belong to the game.
             bool calm = _cam != null && _since >= 0f && now - _since > 5f;
@@ -84,8 +84,8 @@ namespace QuestShadeExtras
         }
 
         // Each on its own: one that breaks gets switched off instead of taking the others with it.
-        private static readonly string[] Names = { "Nullbodies", "Blood", "Hide your own body", "Flashlight beams", "Slow-mo", "Menu" };
-        private readonly int[] _fails = new int[6];
+        private static readonly string[] Names = { "Nullbodies", "Blood", "Hide your own body", "Slow-mo", "Menu" };
+        private readonly int[] _fails = new int[5];
         private void Part(int i, float now, bool calm)
         {
             switch (i)
@@ -93,9 +93,8 @@ namespace QuestShadeExtras
                 case 0: if (calm) NullGlow.Tick(_cfg, _cam.transform.position, true); break;
                 case 1: if (calm) { if (_cfg.BloodOn) Link.OwnHook(() => _cam); Blood.Tick(_cfg, true); } break;
                 case 2: if (_boneLib) { if (_cfg.HideSelf) Link.OwnHook(() => _cam); SelfHide.Tick(_cfg.HideSelf); } break;
-                case 3: if (_boneLib) FlashBeams.Frame(_cfg.FlashlightBeams, now); break;
-                case 4: SlowMo.Tick(Time.unscaledDeltaTime); break;
-                case 5: if (_boneLib && now >= _nextMark) { _nextMark = now + 0.25f; ExtrasMenu.Mark(SlowMo.Level); } break;
+                case 3: SlowMo.Tick(Time.unscaledDeltaTime); break;
+                case 4: if (_boneLib && now >= _nextMark) { _nextMark = now + 0.25f; ExtrasMenu.Mark(SlowMo.Level); } break;
             }
         }
 
@@ -120,8 +119,8 @@ namespace QuestShadeExtras
         {
             _on = false; Log.Msg("QS Extras is off now: banned from QuestShade");
             void Try(Action a) { try { a(); } catch { } }
-            Try(() => NullGlow.Tick(_cfg, Vector3.zero, false)); Try(() => Blood.Tick(_cfg, false)); Try(() => SelfHide.Tick(false)); Try(FlashBeams.Reset); Try(() => { if (SlowMo.Level != 0) SlowMo.Set(0); });
-            Try(() => Link.Send(new Config { HeadsetHurt = false, FlashlightBoost = 0f, SlowFx = false, SlowMoZoom = false }));
+            Try(() => NullGlow.Tick(_cfg, Vector3.zero, false)); Try(() => Blood.Tick(_cfg, false)); Try(() => SelfHide.Tick(false)); Try(() => { if (SlowMo.Level != 0) SlowMo.Set(0); });
+            Try(() => Link.Send(new Config { HeadsetHurt = false, SlowFx = false, SlowMoZoom = false }));
         }
     }
 }

@@ -40,9 +40,7 @@ namespace QuestShadeExtras
             Try("the rest", () =>
             {
                 root.CreateBool("Hide your own body", Color.white, cfg.HideSelf, v => { cfg.HideSelf = v; save(); });
-                root.CreateBool("Flashlight beams", Color.white, cfg.FlashlightBeams, v => { cfg.FlashlightBeams = v; save(); });
-                if (!qs) { root.CreateFunction("More with QuestShade", Info, () => Notify("Clouds, wet floors, hurt effects and brighter flashlights are drawn by QuestShade. Install it to get them here.", 5f)); return; }
-                root.CreateFloat("Flashlight boost", Color.white, cfg.FlashlightBoost, 0.25f, 0f, 2f, v => { cfg.FlashlightBoost = v; save(); });
+                if (!qs) { root.CreateFunction("More with QuestShade", Info, () => Notify("Clouds, wet floors and hurt effects are drawn by QuestShade. Install it to get them here.", 5f)); return; }
                 root.CreateBool("Hurt effects", Color.white, cfg.HeadsetHurt, v => { cfg.HeadsetHurt = v; save(); });
                 root.CreateFloat("Clouds", Color.white, cfg.Clouds, 0.1f, 0f, 1f, v => { cfg.Clouds = v; save(); });
                 root.CreateFloat("Wet floors", Color.white, cfg.Wet, 0.1f, 0f, 1f, v => { cfg.Wet = v; save(); });

@@ -12,8 +12,8 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.2.4</Version>
-    <Version Condition="'$(ShadowDebug)' == 'true'">2.2.4</Version>
+    <Version>2.3.0</Version>
+    <Version Condition="'$(ShadowDebug)' == 'true'">2.3.0</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -27,10 +27,11 @@
     <ML>C:\QSBuild\quest\ml</ML>
     <IA>C:\QSBuild\quest\ia</IA>
     <Bundles>C:\QSBuild\bundles</Bundles>
+    <TimelineDll>timeline\bin\Release\Timeline.dll</TimelineDll>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="dlss5\**;unity\**;bin\**;obj\**;trailer\**;updater\**;installer\**;server\**;discord\**;extras\**" />
+    <Compile Remove="dlss5\**;unity\**;bin\**;obj\**;trailer\**;updater\**;installer\**;server\**;discord\**;extras\**;timeline\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -69,6 +70,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="$(TimelineDll)" LogicalName="QuestShade.Timeline.dll" />
     <EmbeddedResource Include="$(Bundles)\android\questshade" LogicalName="QuestShade.Bundles.android" Condition="Exists('$(Bundles)\android\questshade')" />
   </ItemGroup>
 
@@ -83,6 +85,13 @@
   <!-- A DLL without the shader pack loads but renders nothing (that is how 1.7.45 shipped). Refuse to build one. -->
   <Target Name="RequireShaderPack" BeforeTargets="Build" Condition="'$(QSTarget)' == 'Quest' And !Exists('$(Bundles)\android\questshade')">
     <Error Text="Shader pack missing at $(Bundles)\android\questshade. Build it with Unity first (see README). GitHub Actions cannot build a working QuestShade.dll." />
+  </Target>
+
+  <!-- Timeline (timeline/) is its own DLL inside this one. Built first, whenever something in it changed. -->
+  <ItemGroup><TimelineSource Include="timeline\**\*.cs;timeline\**\*.csproj;timeline\Resources\**\*" Exclude="timeline\bin\**;timeline\obj\**" /></ItemGroup>
+  <Target Name="BuildTimeline" BeforeTargets="PrepareForBuild" Inputs="@(TimelineSource)" Outputs="$(TimelineDll)">
+    <Exec Command="dotnet build timeline\Timeline.csproj -c Release -nologo -v q -clp:ErrorsOnly -o timeline\bin\Release &quot;-p:MelonDir=$(ML)&quot; &quot;-p:Il2CppDir=$(IA)&quot; &quot;-p:ModsDir=$(GameDir)\Mods&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Touch Files="$(TimelineDll)" />
   </Target>
 
   <!-- Calls that compile fine and then close the whole game on Quest. See Diag.Nearby and CrashReport. -->

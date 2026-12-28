@@ -86,7 +86,7 @@ namespace QuestShadeExtras
         {
             if (_set == null) return;
             void S(string n, float v) { try { _set(n, v); } catch (Exception e) { Mod.Log.Warning(n + ": " + e.Message); } }
-            S("Wet", c.Wet); S("Clouds", c.Clouds); S("CloudSpeed", c.CloudSpeed); S("HeadsetHurt", c.HeadsetHurt ? 1f : 0f); S("FlashlightBoost", c.FlashlightBoost);
+            S("Wet", c.Wet); S("Clouds", c.Clouds); S("CloudSpeed", c.CloudSpeed); S("HeadsetHurt", c.HeadsetHurt ? 1f : 0f);
             S("SlowMoZoom", c.SlowMoZoom ? 1f : 0f); S("SlowFx", c.SlowFx ? 1f : 0f); S("SlowFxFringe", c.SlowFxFringe); S("SlowFxSaturation", c.SlowFxSaturation);
             S("SlowFxGrain", c.SlowFxGrain); S("SlowFxVignette", c.SlowFxVignette);
         }

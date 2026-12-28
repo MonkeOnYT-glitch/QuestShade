@@ -776,29 +776,7 @@ namespace QuestShade
         // Beta page highlights: the active slow-mo level and camera style are shown in green; the record button says what it does.
         private static readonly FunctionElement[] _styleBtns = new FunctionElement[10];
         private static FunctionElement _moveRecBtn;
-        // Timeline page: live status, play / render labels and the time slider following the playhead.
-        private static FunctionElement _tlStatus, _tlPlay, _tlRender;
-        private static FloatElement _tlTime, _zoom; private static bool _zoomQuiet; private static float _zoomShown = -1f;
-        private static string _tlStatusShown, _tlPlayShown, _tlRenderShown; private static float _tlTimeShown = -1f;
-        public static bool SettingTimeSlider { get; private set; }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void MarkTimeline(string status, bool playing, bool rendering, float t)
-        {
-            if (_tlStatus != null && status != _tlStatusShown) { _tlStatusShown = status; _tlStatus.ElementName = status; }
-            string play = playing && !rendering ? "Pause preview" : "Play preview";
-            if (_tlPlay != null && play != _tlPlayShown) { _tlPlayShown = play; _tlPlay.ElementName = play; _tlPlay.ElementColor = playing && !rendering ? Color.yellow : Color.green; }
-            string render = rendering ? "Stop rendering" : "RENDER the clip (saves a video)";
-            if (_tlRender != null && render != _tlRenderShown) { _tlRenderShown = render; _tlRender.ElementName = render; _tlRender.ElementColor = rendering ? Color.yellow : Color.red; }
-            float rounded = Mathf.Round(t * 2f) / 2f; // the slider moves in half seconds
-            if (_tlTime != null && Mathf.Abs(rounded - _tlTimeShown) > 0.01f)
-            {
-                _tlTimeShown = rounded;
-                SettingTimeSlider = true;
-                try { _tlTime.Value = rounded; } catch { }
-                SettingTimeSlider = false;
-            }
-        }
+        private static FloatElement _zoom; private static bool _zoomQuiet; private static float _zoomShown = -1f;
         private static CamMode _markedMode = (CamMode)(-1); private static string _markedRec;
 
         [MethodImpl(MethodImplOptions.NoInlining)]

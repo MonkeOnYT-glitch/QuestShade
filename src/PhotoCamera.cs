@@ -211,7 +211,7 @@ namespace QuestShade
             if (_labelTmp == null || !(_labelWanted || zoom) || Hidden) return;
             int hand = HoldingHand, times = zoom ? Mathf.RoundToInt(_zoomTimes * 10f) : 0;
             // Only rebuild the text when something it shows changed (it used to build ~6 strings every frame).
-            var key = (Recording ? (int)RecordSeconds : -1, hand, (int)Mode, MicOn, LabelExtra, ControlsHint, times);
+            var key = (Recording ? (int)RecordSeconds : -1, hand, (int)Mode, MicOn, LabelExtra, StudioLabel ?? ControlsHint, times);
             if (key.Equals(_labelKey)) return;
             _labelKey = key;
             string line1, line2;
@@ -235,6 +235,7 @@ namespace QuestShade
             if (!string.IsNullOrEmpty(LabelExtra)) line1 = LabelExtra;
             string text = line1 + "\n<size=75%>" + line2 + "</size>";
             if (zoom) text = $"<size=150%>{times / 10}.{times % 10}x</size>" + (Recording ? "\n<size=75%>" + line1 + "</size>" : "");
+            else if (StudioLabel != null) text = Recording ? line1 : StudioLabel;
             else if (!string.IsNullOrEmpty(ControlsHint) && hand != 0 && !Recording) text += "\n<size=60%><color=#bbbbbb>" + ControlsHint + "</color></size>";
             if (text == _labelText) return;
             _labelText = text;
@@ -326,7 +327,7 @@ namespace QuestShade
         // The plain preview goes straight to the screen, so the timestamp is added right after the camera has drawn it.
         private void OnEndRender(ScriptableRenderContext ctx, Camera cam)
         {
-            if ((!_stampOn && _hud == Overlay.Off) || _cam == null || cam == null || Recording || cam.Pointer != _cam.Pointer) return;
+            if ((!_stampOn && _hud == Overlay.Off && !Covered) || _cam == null || cam == null || Recording || cam.Pointer != _cam.Pointer) return;
             try { if (cam.targetTexture == _previewRT) DrawStamp(_previewRT); } catch { }
         }
 
@@ -370,9 +371,9 @@ namespace QuestShade
         private bool Detached => Mode == CamMode.ThirdPerson || Mode == CamMode.Gun || BodyMode;
         private bool BodyMode => Mode == CamMode.Chest || Mode == CamMode.PoliceCam || Mode == CamMode.FirstPerson || Mode == CamMode.Helmet || Mode == CamMode.HelmetView || Mode == CamMode.Shoulder;
         // Helmet view keeps your head drawn so the edge of your helmet shows in the shot, like a real side-mounted helmet cam.
-        private bool HidesHead => BodyMode && Mode != CamMode.HelmetView;
+        private bool HidesHead => BodyMode && Mode != CamMode.HelmetView && ExternalLens == null; // the studio's camera is somewhere else
         // Views from outside, where a head beside its neck shows. The ones worn on the body hide your head.
-        public bool ShowsYou => Open && !BodyMode;
+        public bool ShowsYou => Open && (!BodyMode || ExternalLens != null);
 
         public Func<Transform> ChestProvider;
         private bool _chestLogged;
@@ -749,7 +750,7 @@ namespace QuestShade
             if (_v2Fails < 3) try { ZoomTick(cfg, head); } catch (Exception e) { V2Failed(e); }
             if (_v2Fails < 3) try { LightTick(cfg); } catch (Exception e) { V2Failed(e); }
             if (_v2Fails < 3) try { WristTick(cfg, head); } catch (Exception e) { V2Failed(e); }
-            bool hideBody = Open && _screenLayer >= 0 && _following && OwnBodyToLayer != null;
+            bool hideBody = Open && _screenLayer >= 0 && (_following || HideMe) && OwnBodyToLayer != null;
             if (!hideBody) UpdateOwnBody(false);
             UpdateHeadLayer();
             if (hideBody) UpdateOwnBody(true);

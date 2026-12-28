@@ -14,7 +14,6 @@ QuestShade
     Zoom (field of view) = the FOV of photos, videos, clips and streams. 10 to 150, higher = wider. 60 is normal in your hand, 100 for the ones you wear like first person. The police bodycam never goes under 115
     Motion blur = on/off, for what the camera films
     Screen on your wrist = on/off
-    Film Timeline mod by itself = on/off
     Overlay
       Overlay = Off, War, Concussed, NightVision, Frost, Underwater, OldFilm, Blood, Bodycam or GoPro, on what the camera films
       Date + time = Off, PoliceBodycam or AllModes
@@ -29,6 +28,26 @@ QuestShade
       Gunshots shake the camera = 0 to 2, 0 = off
       Fisheye = 0 to 1
       Camera light = on/off
+  Timeline
+    Record people = button, opens Timeline's own page for recording
+    Go to a time (seconds) = jump to a moment, everybody stands still there
+    Fly the camera with the sticks = on/off, left stick moves, right stick looks, pressing the left stick is faster, A adds a camera keyframe
+    Add camera keyframe here = button
+    Camera keyframes
+      Add: where the camera is now = button
+      Add: through a person's eyes = button
+      Add: behind a person = button
+      Add: on a person's chest = button
+      Flying speed = 0.5 to 15
+      Keep me out of the picture = on/off, you aren't in the video, only the recorded people
+      Film Timeline's own Play by itself = on/off
+    Effects = Colour fringe, Saturation, Brightness, Zoom punch, Camera shake, Fade to black, White flash, Dark edges, Glow, Glitch, TV static, Film grain, Old TV curve, TV lines, Bulge / pinch, Red pulse, Fewer colours. Click one, set the strength, then Add keyframe here or Quick hit here
+      Fade in at the start = button
+      Fade out at the end = button
+    Play = button
+    Show my edit while paused = on/off, the camera shows your keyframes while you go through the scene
+    RENDER THE VIDEO = button, plays the scene once and saves it as a video in the gallery
+    Full Timeline Overhaul Mod = button, opens d3adlight's website
   Livestream
     Go live / end stream = button, only there after the stream is set up
     Patch here = sets the stream up in the headset
@@ -70,7 +89,7 @@ QuestShade
     Guess the sun if a map has none = on/off
     Lamps cast shadows and light = on/off
   Performance
-    Max FPS = button, turns off the heavy things (shadows, wet floors, clouds, lamp light, flashlight beams)
+    Max FPS = button, turns off the heavy things (shadows, wet floors, clouds, lamp light)
     Balanced = button
     Best looking = button
     Dynamic performance = on/off, lowers things by itself when the game gets slow
@@ -98,7 +117,6 @@ QuestShade
   More
     Filmmaking
       Record a camera move = record how the camera moves and play it again
-      Timeline = film and render clips made with the separate Timeline mod
     Join the QuestShade Discord = button
     More camera settings
       Flip camera = button
@@ -137,8 +155,6 @@ QS Extras (its own page in BoneMenu, NOT inside the QuestShade page; its own mod
     Effect: colour fringes = on/off
     Effect: faded colours = on/off
   Hide your own body = on/off, only in the headset, the camera still films your body
-  Flashlight beams = on/off
-  Flashlight boost = 0 to 2
   Hurt effects = on/off, red pulse when you get hurt
   Clouds = 0 to 1, 0 = off, costs fps
   Wet floors = 0 to 1, 0 = off, costs fps
@@ -158,11 +174,11 @@ Download: https://github.com/MonkeOnYT-glitch/QuestShade/releases/latest
 QuestShade is NOT on Thunderstore. It is only on the website and on GitHub.
 
 QS EXTRAS
-QS Extras is its own mod since 2.1.0: blood, glowing Nullbodies, slow-mo, clouds, wet floors, flashlight beams and boost, hurt effects and hiding your own body. They were moved out of the QuestShade menu to make it easier to navigate. They are in BoneMenu > QS Extras now.
+QS Extras is its own mod since 2.1.0: blood, glowing Nullbodies, slow-mo, clouds, wet floors, hurt effects and hiding your own body. They were moved out of the QuestShade menu to make it easier to navigate. They are in BoneMenu > QS Extras now.
 QS Extras is already inside QuestShade.zip. If you updated from an older QuestShade you don't have it yet: QuestShade > Download QS Extras, then restart the game. Or the purple Download QS Extras button on the website.
 By hand: QuestShadeExtras.dll goes in Mods, QuestShadeExtrasUpdater.dll goes in Plugins (optional, updates it when the game starts).
 Your old blood, Nullbody and slow-mo settings are taken over the first time. After that they are in UserData/QuestShade/Extras.ini.
-QS Extras also works without QuestShade, but then clouds, wet floors, hurt effects, flashlight boost and the slow-mo picture effects are missing. Don't want QS Extras: delete QuestShadeExtras.dll and QuestShadeExtrasUpdater.dll.
+QS Extras also works without QuestShade, but then clouds, wet floors, hurt effects and the slow-mo picture effects are missing. Don't want QS Extras: delete QuestShadeExtras.dll and QuestShadeExtrasUpdater.dll.
 If the QS Extras page says to update QuestShade first: QuestShade is older than 2.1.0.
 
 INSTALL AND UPDATE
@@ -198,6 +214,16 @@ Slow-mo effects (the vignette = dark edges, colour fringes and less colour): the
 The camera zooming in by itself during slow-mo is something else: QS Extras > Slow-mo > Camera zooms in while it's slow.
 Motion blur strength for videos: MotionBlurStrength in QuestShade.ini, 0 to 1, normal is 0.5. On/off is QuestShade > Camera > Motion blur.
 Livestreams go to YouTube, Twitch, Kick, TikTok or any RTMP server. Set it up in QuestShade > Livestream.
+
+TIMELINE
+The Timeline studio is new in 2.3.0. It is in QuestShade > Timeline. It records scenes with yourself as every character, then you add camera keyframes and effect keyframes, and render it into a video.
+Timeline is built into QuestShade since 2.3.0, no other mod is needed for it. If somebody has their own Timeline mod, QuestShade uses that one. QuestShade > Timeline has a button to switch to the built-in one then.
+The built-in one is Timeline Overhaul by d3adlight, used with permission. It is based on Timeline by notnotnotswipez. The full mod: https://d3adlight.github.io/Timeline-Overhaul/
+How to make a scene: QuestShade > Timeline > Record people, press Record and act, stop, and do it again for the next character. Then go to a time, fly the camera there and press A for a camera keyframe. Go to a later time and add the next one, the camera glides between them.
+Effects at a certain time, like a colour fringe or a saturation spike: go to that time, then QuestShade > Timeline > Effects, click the effect, set the strength and press Add keyframe here. Quick hit here makes a short spike with one press.
+Effects need a recorded scene, they don't work on normal videos you already made.
+Keyframes are saved together with the scene: BoneMenu > Timeline > Save and Load.
+Flashlight beams and the flashlight boost were removed from QS Extras in 2.3.0. Flashlights still light up maps and cast shadows.
 
 PRESETS AND LOOKS
 ReShade presets: put the .ini or .txt file (not a .zip, not ReShade.ini) in UserData/QuestShade/ReShade, then QuestShade > Presets (the look) > ReShade imports > Reload. No .fx files needed. That page also says why a file was skipped or failed.
