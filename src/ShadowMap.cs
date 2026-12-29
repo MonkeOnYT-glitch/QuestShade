@@ -25,7 +25,7 @@ namespace QuestShade
             InvVP0Id = Shader.PropertyToID("_QS_InvVP0"), InvVP1Id = Shader.PropertyToID("_QS_InvVP1"), ParamsId = Shader.PropertyToID("_QS_SMParams"),
             ModeId = Shader.PropertyToID("_QS_SMMode"), VPId = Shader.PropertyToID("_QS_SWVP"), FLTexId = Shader.PropertyToID("_QS_FLTex"), FLMId = Shader.PropertyToID("_QS_FLM"),
             FLPosId = Shader.PropertyToID("_QS_FLPos"), FLDirId = Shader.PropertyToID("_QS_FLDir"), FLParamsId = Shader.PropertyToID("_QS_FLParams"), FLParams2Id = Shader.PropertyToID("_QS_FLParams2");
-        private static readonly ShadowTiles _sunTile = new ShadowTiles("_QS_SMTile"), _flTile = new ShadowTiles("_QS_FLTile");
+        private static readonly ShadowTiles _sunTile = new ShadowTiles("_QS_SMTile"), _fewTile = new ShadowTiles("_QS_SMTile"), _flTile = new ShadowTiles("_QS_FLTile");
         private static RenderTexture _flRt;
         private static float _flStrength;
         private static Vector3 _flPos;
@@ -60,7 +60,8 @@ namespace QuestShade
             int L = Layer;
             if (L < 0 || head == null) { Off(); return; }
             int res = Mathf.Min(Size(cfg.ShadowQuality), 2048); // more than that nobody could see, and it is drawn every frame
-            if (Perf.Level >= 1) res = Mathf.Min(res, 1024); else if (Perf.Light) res = Mathf.Min(res, 1536);
+            if (SoftOn) res = 2048; // (only a number for them: how far to keep off a surface)
+            else if (Perf.Level >= 1) res = Mathf.Min(res, 1024); else if (Perf.Light) res = Mathf.Min(res, 1536);
             // 8 m around a point in front of you: shadows up to 12 m ahead (it was 6, so anyone further away had none), little behind your back.
             float range = Mathf.Clamp(Mathf.Max(cfg.ShadowMapRange, 8f), 3f, 20f), depth = range * 4f;
             _res = res;
@@ -90,7 +91,9 @@ namespace QuestShade
             Fast.Sides(dir, out var right, out var up);
             var ht = head.transform; Vector3 hp = ht.position, ahead = ht.forward; // (flat, so never longer than 1)
             float ax = ahead.x, az = ahead.z, texel = 2f * range / res;
-            Vector3 center = Snap(hp.x + ax * range * 0.5f, hp.y, hp.z + az * range * 0.5f, right, up, dir, texel, out float cz);
+            // Soft edges look at points 2.3 cm apart, crisp ones at every dot.
+            _few = SoftOn ? Mathf.Clamp(4 * (int)Math.Round(2f * range / (4f * 0.0234f)), 256, 1712) : 0;
+            Vector3 center = Snap(hp.x + ax * range * 0.5f, hp.y, hp.z + az * range * 0.5f, right, up, dir, _few > 0 ? 2f * range / _few : texel, out float cz);
             float back = depth * 0.5f; _view = Fast.View(center.x - dir.x * back, center.y - dir.y * back, center.z - dir.z * back, right, up, dir);
             if (_projFor != range) { _projFor = range; var p = Matrix4x4.Ortho(-range, range, -range, range, 0.02f, depth); _toMap = Fast.From(GL.GetGPUProjectionMatrix(p, true)); _toUv = Fast.From(ScaleBias * p); }
             _right = right; _up = up;
@@ -106,7 +109,7 @@ namespace QuestShade
             if (!_logged)
             {
                 _logged = true;
-                Mod.Log.Msg($"Shadow map on: {res}x{res}, {range * 2f:0} m across and {NearRange * 2f:0.#} m close up, layer {L}, {(cfg.ShadowMapCpuMatrices ? "CPU" : "built-in")} eye matrices{(cfg.ShadowMapFlipY ? ", flipped" : "")}");
+                Mod.Log.Msg($"Shadow map on: {(_few > 0 ? $"soft edges, {_few}x{_few}, {range * 2f:0} m across" : $"{res}x{res}, {range * 2f:0} m across and {NearRange * 2f:0.#} m close up")}, layer {L}, {(cfg.ShadowMapCpuMatrices ? "CPU" : "built-in")} eye matrices{(cfg.ShadowMapFlipY ? ", flipped" : "")}");
             }
         }
 
@@ -122,13 +125,13 @@ namespace QuestShade
         }
         private static float Row(in Fast.Mat m, int r, Vector3 p) => m.M[r] * p.x + m.M[r + 4] * p.y + m.M[r + 8] * p.z + m.M[r + 12];
         private static float _texel, _res1, _listAt; private static int _listVer = -1; private static Transform _listSkip;
-        private static readonly int SoftId = Shader.PropertyToID("_QS_Soft");
+        private static readonly int SoftId = Shader.PropertyToID("_QS_Soft"), FewId = Shader.PropertyToID("_QS_SMFew"); private static int _few;
         private static CommandBuffer _cb, _flCb; private static bool _drawWarned, _flOld = true;
         private static Matrix4x4 View(Vector3 at, Quaternion rot) => Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(at, rot, Vector3.one).inverse;
         private static readonly Matrix4x4 ScaleBias = Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f));
 
         // Once per frame, right before the first camera that shows shadows: by then every body is in its final pose.
-        public static bool SoftOn => _cfg != null && _cfg.SoftShadows && Perf.Level < 1; // the game is far behind: crisp ones are much cheaper
+        public static bool SoftOn => _cfg != null && _cfg.SoftShadows;
         private static void DrawNow()
         {
             _drawn = true;
@@ -150,9 +153,9 @@ namespace QuestShade
                 Fast.Set(OriginId, _originXYZ.x, _originXYZ.y, _originXYZ.z, _dark);
                 RecordSun();
                 Graphics.ExecuteCommandBuffer(_cb);
-                _sunTile.Use();
+                (_few > 0 ? _fewTile : _sunTile).Use(); Fast.Set(FewId, _few > 0 ? 1f : 0f, _few > 0 ? 1f / _few : 0f, 0f, 0f);
                 Fast.Set(SMId, uv);
-                Shader.SetGlobalTexture(SMTexId, ShadowAtlas.Map);
+                Shader.SetGlobalTexture(SMTexId, _few > 0 ? ShadowAtlas.Few : ShadowAtlas.Map);
                 Fast.Set(ParamsId, _texel, 0f, 0f, 0f);
             }
             catch (Exception e) { if (!_drawWarned) { _drawWarned = true; Mod.Log.Warning("Shadow map: " + e); } }
@@ -163,8 +166,10 @@ namespace QuestShade
         private static void RecordSun()
         {
             _cb ??= new CommandBuffer { name = "QuestShade shadow map" };
-            ShadowAtlas.Begin(_res, _projFor, NearRange, _originXYZ, _nearAt, _right, _up, SoftOn);
-            Shadows.PickCasts();
+            ShadowAtlas.Begin(_res, _projFor, NearRange, _originXYZ, _nearAt, _right, _up, _few > 0);
+            Shadows.PickCasts(_nearAt);
+            if (_few > 0) { ShadowAtlas.RecordFew(_cb, _fewTile, _few); return; }
+            ShadowAtlas.NoFew();
             ShadowAtlas.Record(_cb, _sunTile, _toMap.M[5] < 0f);
             if (!_sizeLogged) { _sizeLogged = true; Mod.Log.Msg($"Shadow map: packed into {ShadowAtlas.Now} (all of it would be {_res * 2}x{_res})"); }
         }
@@ -183,6 +188,7 @@ namespace QuestShade
         }
 
         // Anything for the final pass to draw?
+        public static bool LampOn => _flStrength > 0f;
         public static bool Drawing => _on && (_dark > 0f || _flStrength > 0f);
         public static bool NeedsLensDepth => _on && _cfg != null && _cfg.ShadowMapCamera;
 
@@ -237,7 +243,9 @@ namespace QuestShade
             if (cfg.FlashlightShadows) { try { l = Flashlights.ActiveSpot(); } catch { } }
             bool lamp = l == null && Lamps.On;
             if (l == null && !lamp) { _flStrength = 0f; Shader.SetGlobalVector(FLPosId, Vector4.zero); return; }
-            int res = 1024;
+            // Soft edges only look at every third dot of 1024.
+            int res = SoftOn ? 340 : 1024;
+            if (_flRt != null && _flRt.width != res) { _flRt.Release(); UnityEngine.Object.Destroy(_flRt); _flRt = null; }
             if (_flRt == null)
             {
                 var fmt = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RHalf) ? RenderTextureFormat.RHalf : RenderTextureFormat.RFloat;
@@ -248,7 +256,7 @@ namespace QuestShade
             }
             if (_flOld) { _flOld = false; Record(ref _flCb, _flRt, Lamps.Skip); } // only while a light needs it
             if (lamp) { RenderLamp(cfg, res); return; }
-            Shader.SetGlobalVector(FLColId, Vector4.one);
+            Shader.SetGlobalVector(FLColId, new Vector4(1f, 1f, 1f, 1f / LampRes));
             var t = l.transform;
             float spot = Mathf.Clamp(l.spotAngle, 10f, 150f), range = Mathf.Clamp(l.range, 2f, 25f);
             var view = View(t.position, t.rotation); var proj = Matrix4x4.Perspective(spot + 4f, 1f, 0.25f, range);
@@ -261,18 +269,19 @@ namespace QuestShade
             Shader.SetGlobalMatrix(VPId, vp);
             Graphics.ExecuteCommandBuffer(_flCb);
             // Walls, doors and shelves block the beam too.
-            if (cfg.FlashlightWorldShadows) WallShadows.DrawFlash(_flRt, t.position, fwd, spot + 4f, range, vp);
-            _flTile.Draw(_flRt, 64, 64);
+            if (cfg.FlashlightWorldShadows) WallShadows.DrawFlash(_flRt, t.position, fwd, spot + 4f, range, vp, res / 1024f);
+            FlashTile(res);
             float inner = l.innerSpotAngle > 1f ? l.innerSpotAngle : spot * 0.6f;
             Shader.SetGlobalTexture(FLTexId, _flRt);
             Shader.SetGlobalMatrix(FLMId, proj * view);
             Shader.SetGlobalVector(FLDirId, new Vector4(fwd.x, fwd.y, fwd.z, Mathf.Cos(spot * 0.5f * Mathf.Deg2Rad)));
             Shader.SetGlobalVector(FLParamsId, new Vector4(range, 1f / res, Mathf.Cos(inner * 0.5f * Mathf.Deg2Rad), 0.06f));
             _flStrength = Mathf.Clamp01(cfg.FlashShadowDarkness);
-            Shader.SetGlobalVector(FLParams2Id, new Vector4(Mathf.Clamp(cfg.FlashlightLight, 0f, 3f), 0f, 0f, 0f));
+            Shader.SetGlobalVector(FLParams2Id, new Vector4(Mathf.Clamp(cfg.FlashlightLight, 0f, 3f), 0f, res < 1024 ? 1f : 3f, 0f));
             if (!_flLogged) { _flLogged = true; Mod.Log.Msg($"Flashlight shadows on ({spot:0} deg, {range:0} m)"); }
         }
-        private static bool _flLogged;
+        private static bool _flLogged; private const int LampRes = 1024;
+        private static void FlashTile(int res) { int n = res < 1024 ? res / 4 : 64; _flTile.Draw(_flRt, n, n); }
 
         // A lamp: you, NPCs and things are drawn every frame, the walls around it only once (they tell where its light doesn't reach).
         private static RenderTexture _lampRt; private static Matrix4x4 _lampVp;
@@ -281,7 +290,7 @@ namespace QuestShade
         {
             if (_lampRt == null)
             {
-                _lampRt = new RenderTexture(res, res, 0, _flRt.format, RenderTextureReadWrite.Linear)
+                _lampRt = new RenderTexture(LampRes, LampRes, 0, _flRt.format, RenderTextureReadWrite.Linear)
                 { name = "QuestShade_LampWalls", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
                 _lampRt.Create(); Lamps.WallsOld = true;
             }
@@ -296,15 +305,15 @@ namespace QuestShade
             Shader.SetGlobalFloat(ModeId, 1f);
             Shader.SetGlobalMatrix(VPId, vp);
             Graphics.ExecuteCommandBuffer(_flCb);
-            _flTile.Draw(_flRt, 64, 64);
+            FlashTile(res);
             Shader.SetGlobalTexture(FLTexId, _flRt); Shader.SetGlobalTexture(LampTexId, _lampRt);
             Shader.SetGlobalMatrix(FLMId, proj * view);
             float half = fov * 0.5f * Mathf.Deg2Rad;
             Shader.SetGlobalVector(FLDirId, new Vector4(fwd.x, fwd.y, fwd.z, Mathf.Cos(half)));
             Shader.SetGlobalVector(FLParamsId, new Vector4(range, 1f / res, Mathf.Cos(half * 0.6f), 0.06f));
-            Shader.SetGlobalVector(FLColId, new Vector4(Lamps.Tint.r, Lamps.Tint.g, Lamps.Tint.b, 1f));
+            Shader.SetGlobalVector(FLColId, new Vector4(Lamps.Tint.r, Lamps.Tint.g, Lamps.Tint.b, 1f / LampRes));
             _flStrength = Mathf.Clamp01(cfg.ShadowDarkness) * Lamps.Share * Lamps.K;
-            Shader.SetGlobalVector(FLParams2Id, new Vector4(Lamps.Gain * Lamps.K, 0.2f, 0f, 1f));
+            Shader.SetGlobalVector(FLParams2Id, new Vector4(Lamps.Gain * Lamps.K, 0.2f, res < 1024 ? 1f : 3f, 1f));
         }
     }
 }

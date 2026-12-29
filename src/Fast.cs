@@ -18,6 +18,7 @@ namespace QuestShade
 
         private static readonly int _native = Offset(); // where a Unity object keeps the address of its engine half (0 = destroyed)
         private static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> _enabled = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("UnityEngine.Renderer::get_enabled");
+        private static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> _seen = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("UnityEngine.Renderer::get_isVisible");
         private static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> _batched = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("UnityEngine.Renderer::get_isPartOfStaticBatch");
         private static readonly delegate* unmanaged[Cdecl]<IntPtr, Box*, void> _bounds = (delegate* unmanaged[Cdecl]<IntPtr, Box*, void>)Find("UnityEngine.Renderer::get_bounds_Injected");
         private static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _go = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)Find("UnityEngine.Component::get_gameObject");
@@ -73,6 +74,8 @@ namespace QuestShade
             if (!Alive(p)) return false;
             var g = _go(p); return Alive(g) && _active(g) != 0;
         }
+        // Some camera had it in its picture last frame.
+        public static bool Seen(Renderer r, IntPtr p) => On && _seen != null ? Alive(p) && _seen(p) != 0 : r != null && r.isVisible;
         public static bool Exists(UnityEngine.Object o, IntPtr p) => On ? Alive(p) : o != null;
         public static int LayerOf(Component c, IntPtr p) => On ? _layer(_go(p)) : c.gameObject.layer;
         // Same number as GetInstanceID.

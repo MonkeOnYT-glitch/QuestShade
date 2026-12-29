@@ -37,6 +37,17 @@ Shader "Hidden/QuestShade/Post"
             return o;
         }
 
+        // The small copies of the shadow maps (14, 15, 17, 18, 22, 23): the whole picture as one triangle, and the dots of the map read one by one, by number.
+        // Two things to know about the Quest here. A loop that runs longer for some dots than for others never ended there: the graphics chip hung, and the game
+        // was down to 1 fps after that. So: loops only as long as the same for everyone, everything else written out (UNITY_UNROLL).
+        // And reading every single dot of a shadow map costs 3 ms. One in five does: 0, 2, 4, 1, 3 to the side from row to row. Every dot is then either read
+        // or right next to one that is, so nothing three dots wide, and no line five dots long, is ever missed.
+        TEXTURE2D(_QS_TileFrom);
+        // (In a small map, up to 8 dots per square, every dot.)
+        #define QS_FIFTH(x, y, n) for (int y = 0, x##0 = 0; y < n; y++, x##0 = n < 9 ? 0 : x##0 > 2 ? x##0 - 3 : x##0 + 2) UNITY_LOOP for (int x = x##0; x < n; x += n < 9 ? 1 : 5)
+        struct VA { float4 pos : SV_POSITION; };
+        VA VertAll(uint id : SV_VertexID) { VA o; o.pos = float4(float2((id << 1) & 2, id & 2) * 2 - 1, UNITY_NEAR_CLIP_VALUE, 1); return o; }
+
         half3 Safe(half3 c)
         {
             c = (any(isnan(c)) || any(isinf(c))) ? half3(0, 0, 0) : c;
@@ -426,17 +437,16 @@ Shader "Hidden/QuestShade/Post"
         Pass
         {
             HLSLPROGRAM
-            #pragma vertex Vert
+            #pragma target 3.5
+            #pragma vertex VertAll
             #pragma fragment Frag
             float4 _QS_TileP; // xy: squares, z: pixels of the map in one (each way), w: 1 = two maps side by side, the left one closer up
-            float4 Frag(V i) : SV_Target
+            float4 Frag(VA i) : SV_Target
             {
-                float2 b = floor(i.pos.xy) / _QS_TileP.xy, t = 1 / (_QS_TileP.xy * _QS_TileP.z);
-                int n = (int)(_QS_TileP.z + 0.5); float lo = 1000, hi = -1000;
-                UNITY_LOOP for (int y = 0; y < n; y++)
-                    UNITY_LOOP for (int x = 0; x < n; x++)
+                int n = (int)(_QS_TileP.z + 0.5); int2 b = int2(i.pos.xy) * n; float lo = 1000, hi = -1000;
+                UNITY_LOOP QS_FIFTH(x, y, n)
                     {
-                        float d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, b + (float2(x, y) + 0.5) * t, 0).r;
+                        float d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(x, y), 0).r;
                         lo = min(lo, d); hi = max(hi, d);
                     }
                 return float4(lo, hi, 0, 1);
@@ -447,19 +457,19 @@ Shader "Hidden/QuestShade/Post"
         Pass
         {
             HLSLPROGRAM
-            #pragma vertex Vert
+            #pragma target 3.5
+            #pragma vertex VertAll
             #pragma fragment Frag
             float4 _QS_TileP;
-            float4 Frag(V i) : SV_Target
+            float4 Frag(VA i) : SV_Target
             {
-                float2 at = floor(i.pos.xy); bool two = _QS_TileP.w > 0.5, left = two && at.x < _QS_TileP.x * 0.5;
-                float x0 = two && !left ? _QS_TileP.x * 0.5 : 0, x1 = left ? _QS_TileP.x * 0.5 - 1 : _QS_TileP.x - 1;
-                int r = left ? 2 : 1; float lo = 1000, hi = -1000;
-                UNITY_LOOP for (int y = -r; y <= r; y++)
-                    UNITY_LOOP for (int x = -r; x <= r; x++)
+                int2 at = int2(i.pos.xy), size = int2(_QS_TileP.xy + 0.5); bool two = _QS_TileP.w > 0.5, left = two && at.x < size.x / 2;
+                int x0 = two && !left ? size.x / 2 : 0, x1 = left ? size.x / 2 - 1 : size.x - 1, r = left ? 2 : 1; float lo = 1000, hi = -1000;
+                UNITY_UNROLL for (int y = -2; y <= 2; y++)
+                    UNITY_UNROLL for (int x = -2; x <= 2; x++)
                     {
-                        float2 p = float2(clamp(at.x + x, x0, x1), clamp(at.y + y, 0, _QS_TileP.y - 1));
-                        float2 d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (p + 0.5) / _QS_TileP.xy, 0).rg;
+                        int2 p = at + clamp(int2(x, y), -r, r);
+                        float2 d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, int2(clamp(p.x, x0, x1), clamp(p.y, 0, size.y - 1)), 0).rg;
                         lo = min(lo, d.x); hi = max(hi, d.y);
                     }
                 return float4(lo, hi, 0, 1);
@@ -506,25 +516,27 @@ Shader "Hidden/QuestShade/Post"
         Pass
         {
             HLSLPROGRAM
-            #pragma vertex Vert
+            #pragma target 3.5
+            #pragma vertex VertAll
             #pragma fragment Frag
-            float4 _QS_TileP, _QS_TileA; // A: xy: size of the packed map, z: how many areas it has
-            float4 _QS_TileG[32];        // 16 areas (first square, last square + 1), then how far each was moved
-            float4 Frag(V i) : SV_Target
+            float4 _QS_TileP, _QS_TileA; // A: xy: size of the packed map, z: how many areas it has, w: 1 = not packed at all, every square is where it belongs
+            // 16 areas: first square and last square + 1 (G), how far it was moved (M). Single values: a list can't be handed over on the headset.
+            #define QS_AREAS(F) F(0) F(1) F(2) F(3) F(4) F(5) F(6) F(7) F(8) F(9) F(10) F(11) F(12) F(13) F(14) F(15)
+            #define QS_AREA_IS(k) float4 _QS_TileG##k, _QS_TileM##k;
+            #define QS_AREA_IN(k) if (k < _QS_TileA.z && at.x >= _QS_TileG##k.x && at.y >= _QS_TileG##k.y && at.x < _QS_TileG##k.z && at.y < _QS_TileG##k.w) { m = _QS_TileM##k.xy; found = true; }
+            QS_AREAS(QS_AREA_IS)
+            float4 Frag(VA i) : SV_Target
             {
-                float2 at = floor(i.pos.xy), m = 0; bool found = false;
-                UNITY_LOOP for (int k = 0; k < 16; k++)
-                {
-                    float4 g = _QS_TileG[k];
-                    if (k < _QS_TileA.z && at.x >= g.x && at.y >= g.y && at.x < g.z && at.y < g.w) { m = _QS_TileG[k + 16].xy; found = true; }
-                }
+                float2 at = floor(i.pos.xy), m = 0; bool found = _QS_TileA.w > 0.5;
+                QS_AREAS(QS_AREA_IN)
                 UNITY_BRANCH if (!found) return float4(1000, 1000, 0, 0);
-                int n = (int)(_QS_TileP.z + 0.5); float lo = 1000, hi = -1000; float2 b = (at + m) * _QS_TileP.z + 0.5;
-                UNITY_LOOP for (int y = 0; y < n; y++)
-                    UNITY_LOOP for (int x = 0; x < n; x++)
+                // Read from the copy that 25 made: up to 8x8 of its pixels are one square, and all of them are asked for at once.
+                float n = floor(_QS_TileP.z + 0.5), lo = 1000, hi = -1000; int2 b = int2((at + m) * n);
+                UNITY_UNROLL for (int y = 0; y < 8; y++)
+                    UNITY_UNROLL for (int x = 0; x < 8; x++)
                     {
-                        float d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (b + float2(x, y)) / _QS_TileA.xy, 0).r;
-                        lo = min(lo, d); hi = max(hi, d);
+                        float2 d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(floor((float2(x, y) + 0.5) * n * 0.125)), 0).rg;
+                        lo = min(lo, d.x); hi = max(hi, d.y);
                     }
                 return float4(lo, hi, m);
             }
@@ -534,22 +546,22 @@ Shader "Hidden/QuestShade/Post"
         Pass
         {
             HLSLPROGRAM
-            #pragma vertex Vert
+            #pragma target 3.5
+            #pragma vertex VertAll
             #pragma fragment Frag
             float4 _QS_TileP;
-            float4 Frag(V i) : SV_Target
+            float4 Frag(VA i) : SV_Target
             {
-                float2 at = floor(i.pos.xy); bool left = at.x < _QS_TileP.x * 0.5;
-                float x0 = left ? 0 : _QS_TileP.x * 0.5, x1 = left ? _QS_TileP.x * 0.5 - 1 : _QS_TileP.x - 1;
-                int r = left ? 2 : 1; float lo = 1000, hi = -1000;
-                UNITY_LOOP for (int y = -r; y <= r; y++)
-                    UNITY_LOOP for (int x = -r; x <= r; x++)
+                int2 at = int2(i.pos.xy), size = int2(_QS_TileP.xy + 0.5); bool left = at.x < size.x / 2;
+                int x0 = left ? 0 : size.x / 2, x1 = left ? size.x / 2 - 1 : size.x - 1, r = left ? 2 : 1; float lo = 1000, hi = -1000;
+                UNITY_UNROLL for (int y = -2; y <= 2; y++)
+                    UNITY_UNROLL for (int x = -2; x <= 2; x++)
                     {
-                        float2 p = float2(clamp(at.x + x, x0, x1), clamp(at.y + y, 0, _QS_TileP.y - 1));
-                        float2 d = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (p + 0.5) / _QS_TileP.xy, 0).rg;
+                        int2 p = at + clamp(int2(x, y), -r, r);
+                        float2 d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, int2(clamp(p.x, x0, x1), clamp(p.y, 0, size.y - 1)), 0).rg;
                         lo = min(lo, d.x); hi = max(hi, d.y);
                     }
-                return float4(lo, hi, SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (at + 0.5) / _QS_TileP.xy, 0).ba);
+                return float4(lo, hi, LOAD_TEXTURE2D_LOD(_QS_TileFrom, at, 0).ba);
             }
             ENDHLSL
         }
@@ -577,6 +589,122 @@ Shader "Hidden/QuestShade/Post"
             #pragma vertex Vert
             #pragma fragment Frag
             half4 Frag(V i) : SV_Target { return half4(QSGlowLast(i.uv), 1); }
+            ENDHLSL
+        }
+        // 22: the flat surface that fits each square of the wall map best (x: its middle, yz: how it runs, per square), and how far anything there sticks out
+        // in front of it (w, below 0). Empty spots don't count.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertAll
+            #pragma fragment Frag
+            float4 _QS_TileP;
+            float4 Frag(VA i) : SV_Target
+            {
+                int n = (int)(_QS_TileP.z + 0.5); int2 b = int2(i.pos.xy) * n;
+                float all = 0, sd = 0, d0 = 0, xx = 0, xy = 0, yy = 0, xd = 0, yd = 0; float2 m = 0;
+                UNITY_LOOP QS_FIFTH(x, y, n)
+                {
+                    float2 p = (float2(x, y) + 0.5) / n - 0.5; float d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(x, y), 0).r;
+                    float ok = d > 500 ? 0 : 1; d0 = ok > 0 && all < 1 ? d : d0; p *= ok; d = (d - d0) * ok; all += ok; sd += d; m += p; xx += p.x * p.x; xy += p.x * p.y; yy += p.y * p.y; xd += p.x * d; yd += p.y * d;
+                }
+                if (all < 1) return float4(0, 0, 0, 5000); // nothing at all in here: nothing sticks out
+                m /= all; sd /= all; xx = xx / all - m.x * m.x; yy = yy / all - m.y * m.y; xy = xy / all - m.x * m.y; xd = xd / all - m.x * sd; yd = yd / all - m.y * sd;
+                float det = xx * yy - xy * xy; float2 g = det > 1e-7 ? float2(xd * yy - yd * xy, yd * xx - xd * xy) / det : 0;
+                float c = d0 + sd - dot(g, m), lo = 1000;
+                UNITY_LOOP QS_FIFTH(u, v, n)
+                {
+                    float d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(u, v), 0).r;
+                    lo = d > 500 ? lo : min(lo, d - c - dot(g, (float2(u, v) + 0.5) / n - 0.5));
+                }
+                return float4(c, g, lo);
+            }
+            ENDHLSL
+        }
+        // 23: the same, looking at the squares around it too: a shadow's soft edge is read from there as well.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertAll
+            #pragma fragment Frag
+            float4 _QS_TileP;
+            float4 Frag(VA i) : SV_Target
+            {
+                int2 at = int2(i.pos.xy), size = int2(_QS_TileP.xy + 0.5); float4 me = LOAD_TEXTURE2D_LOD(_QS_TileFrom, at, 0); float low = me.w;
+                UNITY_UNROLL for (int y = -1; y <= 1; y++)
+                    UNITY_UNROLL for (int x = -1; x <= 1; x++)
+                    {
+                        float2 o = float2(x, y); int2 p = at + int2(x, y), q = clamp(p, 0, size - 1);
+                        float4 f = LOAD_TEXTURE2D_LOD(_QS_TileFrom, q, 0);
+                        // Two flat surfaces are the furthest apart in a corner.
+                        float2 g = f.yz - me.yz; float mid = f.x - me.x - dot(me.yz, o), out_ = mid - 0.5 * (abs(g.x) + abs(g.y)) + f.w;
+                        low = any(p != q) || f.w > 1000 ? low : min(low, out_); // (nothing there, or past the rim)
+                    }
+                return me.w > 1000 ? float4(0, 0, 0, -5000) : float4(me.xyz, low); // -5000: the simple look knows this one
+            }
+            ENDHLSL
+        }
+        // 24: like 14, for the small maps: always 4x4 dots, all of them.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertAll
+            #pragma fragment Frag
+            float4 Frag(VA i) : SV_Target
+            {
+                int2 b = int2(i.pos.xy) * 4; float lo = 1000, hi = -1000;
+                UNITY_UNROLL for (int y = 0; y < 4; y++)
+                {
+                    float4 d = float4(LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(0, y), 0).r, LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(1, y), 0).r,
+                                      LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(2, y), 0).r, LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(3, y), 0).r);
+                    lo = min(lo, min(min(d.x, d.y), min(d.z, d.w))); hi = max(hi, max(max(d.x, d.y), max(d.z, d.w)));
+                }
+                return float4(lo, hi, 0, 1);
+            }
+            ENDHLSL
+        }
+        // 25: the start of 17: the nearest and the furthest of 8x8 dots of a big map, one out of every 2x2 (two in every row and every column), all of
+        // them read at once. (In one go, with a loop, a map of 2048 took over a millisecond: it waited for each dot before it asked for the next one.)
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertAll
+            #pragma fragment Frag
+            float4 Frag(VA i) : SV_Target
+            {
+                int2 b = int2(i.pos.xy) * 8; float lo = 1000, hi = -1000;
+                UNITY_UNROLL for (int y = 0; y < 4; y++)
+                    UNITY_UNROLL for (int x = 0; x < 4; x++)
+                    {
+                        float d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(x * 2 + (y & 1), y * 2 + (x & 1)), 0).r;
+                        lo = min(lo, d); hi = max(hi, d);
+                    }
+                return float4(lo, hi, 0, 1);
+            }
+            ENDHLSL
+        }
+        // 26: the same with all 64 of them.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertAll
+            #pragma fragment Frag
+            float4 Frag(VA i) : SV_Target
+            {
+                int2 b = int2(i.pos.xy) * 8; float lo = 1000, hi = -1000;
+                UNITY_UNROLL for (int y = 0; y < 8; y++)
+                    UNITY_UNROLL for (int x = 0; x < 8; x++)
+                    {
+                        float d = LOAD_TEXTURE2D_LOD(_QS_TileFrom, b + int2(x, y), 0).r;
+                        lo = min(lo, d); hi = max(hi, d);
+                    }
+                return float4(lo, hi, 0, 1);
+            }
             ENDHLSL
         }
     }

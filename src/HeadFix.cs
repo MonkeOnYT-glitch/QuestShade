@@ -20,7 +20,8 @@ namespace QuestShade
         private static int _seen = -10;
         private static readonly List<SkinnedMeshRenderer> _skins = new List<SkinnedMeshRenderer>();
         private static readonly List<Renderer> _hidden = new List<Renderer>(), _shown = new List<Renderer>();
-        private static bool _perDraw;
+        private static bool _perDraw, _perAll, _far;
+        private static readonly HashSet<IntPtr> _seenBody = new HashSet<IntPtr>();
         public static bool On => _patched && !_failed;
 
         public static void Install(HarmonyLib.Harmony harmony, bool on)
@@ -38,7 +39,7 @@ namespace QuestShade
             harmony.Patch(m, prefix: new HarmonyLib.HarmonyMethod(typeof(HeadFix).GetMethod(nameof(Before), HarmonyLib.AccessTools.all)));
         }
 
-        public static void OnLevel() { Back(); _mine = _avatar = IntPtr.Zero; _notMine.Clear(); _head = null; _ready = false; _skins.Clear(); _hidden.Clear(); _seen = -10; _perDraw = false; }
+        public static void OnLevel() { Back(); _mine = _avatar = IntPtr.Zero; _notMine.Clear(); _head = null; _ready = false; _skins.Clear(); _hidden.Clear(); _seenBody.Clear(); _seen = -10; _perDraw = false; }
 
         // The body is in its real pose here; right after this the game moves the head.
         private static void Before(PlayerAvatarArt __instance)
@@ -88,7 +89,7 @@ namespace QuestShade
             if (av == null) { _ready = false; return; }
             if (av.Pointer == _avatar && _head != null) return;
             PerDraw(false);
-            _avatar = av.Pointer; _skins.Clear(); _hidden.Clear(); _seen = -10; _ready = _away = false;
+            _avatar = av.Pointer; _skins.Clear(); _hidden.Clear(); _seenBody.Clear(); _seen = -10; _ready = _away = false;
             var an = av.animator; _head = an != null ? an.GetBoneTransform(HumanBodyBones.Head) : null;
             if (_head == null) return;
             foreach (var s in av.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -97,6 +98,7 @@ namespace QuestShade
                 foreach (var b in s.bones) if (b != null && b.IsChildOf(_head)) { _skins.Add(s); break; }
             }
             foreach (var list in new[] { av.headMeshes, av.hairMeshes }) if (list != null) foreach (var r in list) if (r != null) _hidden.Add(r);
+            foreach (var s in _skins) if (_hidden.Count > 0 && !_hidden.Exists(h => h.Pointer == s.Pointer)) _seenBody.Add(s.Pointer);
             _ready = true;
             Mod.Log.Msg($"Head on neck: {_skins.Count} meshes on the head, {_hidden.Count} head and hair parts");
         }
@@ -105,17 +107,22 @@ namespace QuestShade
         private static bool Away()
         {
             var parent = _head.parent; float scale = parent != null ? Mathf.Abs(parent.lossyScale.y) : 1f;
-            return (_head.localPosition - _neckPos).magnitude * scale > 0.01f || Quaternion.Angle(_head.localRotation, _neckRot) > 4f;
+            float off = (_head.localPosition - _neckPos).magnitude * scale;
+            _far = off > (_far ? 0.04f : 0.05f);
+            return off > 0.01f || Quaternion.Angle(_head.localRotation, _neckRot) > 4f;
         }
 
         // Unity poses a body once per frame, for all cameras. This makes it do that for each one.
+        // The part of the body you see yourself only has the neck in common with the head. In a shadow nobody can tell that it is a few centimetres
+        // off, so then only the head and hair (which the headset doesn't show) are done again. The in-game camera and a head far away get it all.
         private static void PerDraw(bool on)
         {
-            if (on == _perDraw) return;
-            _perDraw = on;
+            bool all = _lens || _far;
+            if (on == _perDraw && (!on || all == _perAll)) return;
+            _perDraw = on; _perAll = all;
             foreach (var s in _skins)
             {
-                try { if (s != null) s.forceMatrixRecalculationPerRender = on; }
+                try { if (s != null) s.forceMatrixRecalculationPerRender = on && (_perAll || !_seenBody.Contains(s.Pointer)); }
                 catch (Exception e) { _failed = true; _want = _perDraw = false; Mod.Log.Warning("Head on neck isn't possible here: " + e.Message); return; }
             }
         }

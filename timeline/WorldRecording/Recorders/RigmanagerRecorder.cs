@@ -387,11 +387,44 @@ namespace Timeline.WorldRecording.Recorders
             }
         }
 
+        // Holsters, pouch and bodylog take about as long as the avatar, so while a scene gets ready they come one frame later.
+        public bool extrasLater = false;
+
         public override void OnInitializedPlayback()
         {
             SetPositionalAnchor(null);
             CreateAndAssignAvatar(initialAvatarBarcode);
+
+            if (!extrasLater) {
+                InitializeExtras();
+            }
+        }
+
+        public void InitializeExtras() {
             rigmanagerExtrasTracker.InitializePlayback();
+
+            if (hidden) {
+                rigmanagerExtrasTracker.UpdateActiveBodylog(false);
+                rigmanagerExtrasTracker.UpdateActiveHolstersAndPouch(false);
+            }
+        }
+
+        private bool voiceAsked = false;
+
+        // Loads the voice before it is needed. True when that took time.
+        public bool PrepareVoice() {
+            if (voiceAsked || !hasVoice) {
+                return false;
+            }
+            voiceAsked = true;
+
+            if (voiceClip) {
+                return false;
+            }
+
+            AttemptCreateVoiceSource();
+            AttemptLoadVoiceClip();
+            return voiceClip;
         }
 
         public override void OnInitializedRecording(UnityEngine.Object rootObject)
@@ -427,6 +460,7 @@ namespace Timeline.WorldRecording.Recorders
             SetPositionalAnchor(null);
             DestroyPlaybackAvatar();
             rigmanagerExtrasTracker.Cleanup();
+            voiceAsked = false;
 
             if (voiceSource)
             {
@@ -468,7 +502,14 @@ namespace Timeline.WorldRecording.Recorders
 
         private void ApplyPose(float sceneTime)
         {
+            // Fingers of someone far away move at half the rate. They stay on the hand, so nothing shows.
+            bool skipFingers = WorldPlayer.playing && IsFarAway() && ((poses + recorderID) & 1) == 0;
+            poses++;
+
             foreach (var transformCaptures in avatarTransformCapturers) {
+                if (skipFingers && transformCaptures.Key >= HumanBodyBones.LeftThumbProximal && transformCaptures.Key <= HumanBodyBones.RightLittleDistal) {
+                    continue;
+                }
                 transformCaptures.Value.ApplyToObject(sceneTime);
             }
 
@@ -476,7 +517,30 @@ namespace Timeline.WorldRecording.Recorders
 
             rigmanagerExtrasTracker.Playback(sceneTime);
 
-            AttemptPeekEyes(sceneTime, GlobalSettings.eyePeek);
+            // Without a peek the eyes already are where they should be.
+            if (GlobalSettings.eyePeek != 0f) {
+                AttemptPeekEyes(sceneTime, GlobalSettings.eyePeek);
+            }
+        }
+
+        private const float farAway = 5f;
+        private static readonly bool onQuest = HelperMethods.IsAndroid();
+        private int poses = 0;
+        private bool wasFarAway = false;
+
+        // Only on Quest. On PC the view can be anywhere, and there is time enough.
+        private bool IsFarAway() {
+            if (!onQuest) {
+                return false;
+            }
+
+            if (poses % 32 == 0) {
+                Transform head = Player.Head;
+                wasFarAway = head && root != null && FastMath.IsAlive(root.targetTransform)
+                    && FastMath.SqrDistance(head.position, root.targetTransform.position) > farAway * farAway;
+            }
+
+            return wasFarAway;
         }
 
         private void AttemptPeekEyes(float sceneTime, float futureTime) {
@@ -502,6 +566,9 @@ namespace Timeline.WorldRecording.Recorders
 
             Action<GameObject> action = new Action<GameObject>(o =>
             {
+                // Asked for twice while it was still loading: only one of them can stay.
+                DestroyPlaybackAvatar();
+
                 GameObject go = GameObject.Instantiate(o);
 
                 Il2CppSLZ.VRMK.Avatar avatar = go.GetComponentInChildren<Il2CppSLZ.VRMK.Avatar>();
@@ -687,6 +754,13 @@ namespace Timeline.WorldRecording.Recorders
 
         public override void ReadFromStream(BinaryStream stream)
         {
+            var steps = ReadInSteps(stream);
+            while (steps.MoveNext()) {
+            }
+        }
+
+        public override System.Collections.IEnumerator ReadInSteps(BinaryStream stream)
+        {
             base.ReadFromStream(stream);
             initialAvatarBarcode = stream.ReadString();
 
@@ -701,6 +775,7 @@ namespace Timeline.WorldRecording.Recorders
                 GameObjectTransformCapturer gameObjectTransformCapturer = (GameObjectTransformCapturer) stream.ReadSerializableMember<GameObjectTransformCapturer>();
 
                 avatarTransformCapturers.Add(bone, gameObjectTransformCapturer);
+                yield return null;
             }
 
             root = (GameObjectTransformCapturer) stream.ReadSerializableMember<GameObjectTransformCapturer>();

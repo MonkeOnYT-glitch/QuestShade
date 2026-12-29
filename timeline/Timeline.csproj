@@ -3,6 +3,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <!-- Where the game's files are. Pass others with -p:MelonDir=... -p:Il2CppDir=... -p:ModsDir=... -->
     <MelonDir Condition="'$(MelonDir)' == ''">C:\QSBuild\quest\ml</MelonDir>
@@ -18,6 +19,7 @@
     <!-- QuestShade: the PC user interface (timeline.assets) is left out, this copy only runs on Quest. -->
     <EmbeddedResource Include="Resources\timeline.quest.assets" />
     <EmbeddedResource Include="Resources\menu\*.png" />
+    <EmbeddedResource Include="Resources\gore\*.png" LogicalName="TimelineGore.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="0Harmony">

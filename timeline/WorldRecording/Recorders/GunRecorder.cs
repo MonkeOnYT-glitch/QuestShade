@@ -28,11 +28,150 @@ namespace Timeline.WorldRecording.Recorders
         public int previousGunInstanceId = -1;
 
         private FloatCapturer pullbackPercCapture = new FloatCapturer();
+        private float lastSlide = float.NaN;
+        private int slideUpdates = 0;
 
         // Key: Gun InstanceID!
         private static Dictionary<int, GunRecorder> recorderCache = new Dictionary<int, GunRecorder>();
 
         public override byte SerializeableID => (byte) TimelineSerializedTypes.GUN_RECORDER;
+
+        // The game has two flashes per gun and uses them again for every shot, so fast that a recording only ever saw the first.
+        // The shots themselves are all recorded, so the flash comes with those, and the recorded flashes are left out.
+        private const int flashesPerGun = 2;
+        private static readonly HashSet<string> flashBarcodes = new HashSet<string>();
+        private static readonly HashSet<string> knownGuns = new HashSet<string>();
+        private readonly List<GameObject> flashes = new List<GameObject>();
+        private int nextFlash = 0;
+        private static bool flashFailed = false;
+
+        public static bool IsFlash(string barcode) {
+            return flashBarcodes.Contains(barcode);
+        }
+
+        // Looks up which flashes belong to the guns in the scene, before anything appears.
+        public static void LearnFlashes(List<ObjectRecorder> recorders) {
+            foreach (var recorder in recorders) {
+                if (!(recorder is GunRecorder gun) || knownGuns.Contains(gun.EntityBarcode)) {
+                    continue;
+                }
+                if (!gun.HasEvent(x => x is GunEvent fired && fired.eventType == GunEventTypes.FIRE)) {
+                    continue;
+                }
+
+                try {
+                    Barcode barcodeObj = new Barcode(gun.EntityBarcode);
+                    if (!AssetWarehouse.Instance._crateRegistry.ContainsKey(barcodeObj)) {
+                        continue;
+                    }
+                    knownGuns.Add(gun.EntityBarcode);
+
+                    AssetWarehouse.Instance._crateRegistry[barcodeObj].TryCast<SpawnableCrate>().LoadAsset(new System.Action<GameObject>(o => {
+                        Gun found = o ? o.GetComponentInChildren<Gun>(true) : null;
+                        string flash = FlashBarcode(found);
+                        if (flash == null || !found.firePointTransform || !flashBarcodes.Add(flash) || WorldPlayer.Instance == null) {
+                            return;
+                        }
+
+                        // It took a while to load, and some are there already.
+                        foreach (var other in WorldPlayer.Instance.playbackRecorders) {
+                            if (other is MarrowEntityRecorder entity && entity.initialized && entity.EntityBarcode == flash) {
+                                entity.OnPlaybackCompleted();
+                                entity.targetObject = null;
+                            }
+                        }
+                    }));
+                }
+                catch (Exception ex) {
+                    Timeline.Logging.TimelineLogger.Msg("Looking for the flash of a gun: " + ex.Message);
+                }
+            }
+        }
+
+        private static string FlashBarcode(Gun gun) {
+            if (!gun) {
+                return null;
+            }
+            string id = gun.muzzleFlareSpawnable?.crateRef?.Barcode?.ID;
+            if (string.IsNullOrEmpty(id) || !AssetWarehouse.Instance._crateRegistry.ContainsKey(new Barcode(id))) {
+                return null;
+            }
+            return id;
+        }
+
+        private void MakeFlashes() {
+            RemoveFlashes();
+
+            string flash = FlashBarcode(playbackGun);
+            if (flash == null || !IsFlash(flash)) {
+                return;
+            }
+
+            AssetWarehouse.Instance._crateRegistry[new Barcode(flash)].TryCast<SpawnableCrate>().LoadAsset(new System.Action<GameObject>(o => {
+                // The scene can have stopped while it was loading.
+                if (!o || !playbackGun || flashes.Count > 0) {
+                    return;
+                }
+
+                for (int i = 0; i < flashesPerGun; i++) {
+                    GameObject go = GameObject.Instantiate(o);
+                    go.SetActive(false);
+
+                    var poolee = go.GetComponentInChildren<Il2CppSLZ.Marrow.Pool.Poolee>(true);
+                    if (poolee) {
+                        poolee.SpawnableCrate = null;
+                    }
+                    foreach (var body in go.GetComponentsInChildren<Rigidbody>(true)) {
+                        body.isKinematic = true;
+                    }
+                    flashes.Add(go);
+                }
+            }));
+        }
+
+        private void ShowFlash() {
+            if (flashes.Count == 0 || hidden || flashFailed) {
+                return;
+            }
+
+            try {
+                Transform muzzle = playbackGun.firePointTransform;
+                GameObject flash = flashes[nextFlash % flashes.Count];
+                nextFlash++;
+
+                // Some flashes remove themselves.
+                if (!flash) {
+                    MakeFlashes();
+                    return;
+                }
+                if (!muzzle) {
+                    return;
+                }
+
+                // Switching it on is what makes it play.
+                flash.SetActive(false);
+                flash.transform.SetPositionAndRotation(muzzle.position, muzzle.rotation);
+                flash.SetActive(true);
+            }
+            catch (Exception ex) {
+                flashFailed = true;
+                Timeline.Logging.TimelineLogger.Error("Muzzle flash: " + ex);
+            }
+        }
+
+        private void RemoveFlashes() {
+            foreach (var flash in flashes) {
+                if (flash) {
+                    GameObject.Destroy(flash);
+                }
+            }
+            flashes.Clear();
+        }
+
+        public override void OnPlaybackCompleted() {
+            RemoveFlashes();
+            base.OnPlaybackCompleted();
+        }
 
         public static bool TryGetRecorderFromCache(Gun gun, out GunRecorder recorder) {
             if (recorderCache.ContainsKey(gun.GetInstanceID()))
@@ -70,8 +209,17 @@ namespace Timeline.WorldRecording.Recorders
         public override void Playback(float sceneTime)
         {
             base.Playback(sceneTime);
-            UpdateSlidePercentage(pullbackPercCapture.GetValue(sceneTime));
 
+            // The slide only has to be told when it moves, and a little after that.
+            float slide = pullbackPercCapture.GetValue(sceneTime);
+            if (slide != lastSlide) {
+                lastSlide = slide;
+                slideUpdates = 10;
+            }
+            if (slideUpdates > 0) {
+                slideUpdates--;
+                UpdateSlidePercentage(slide);
+            }
         }
 
         public void CaptureSlidePullPerc(float sceneTime, float perc) {
@@ -81,6 +229,14 @@ namespace Timeline.WorldRecording.Recorders
         public override void OnPlaybackSpawned(GameObject go) {
             base.OnPlaybackSpawned(go);
             playbackGun = go.GetComponentInChildren<Gun>();
+            lastSlide = float.NaN;
+
+            try {
+                MakeFlashes();
+            }
+            catch (Exception ex) {
+                Timeline.Logging.TimelineLogger.Error("Muzzle flash: " + ex);
+            }
         }
 
         public override void OnRecordingEntitySet(GameObject go) {
@@ -148,6 +304,8 @@ namespace Timeline.WorldRecording.Recorders
         public void PlayGunSFX() {
             // Some guns do not use gunsfx to play their gunshots. Weird. Whatever.
             // Think about it later.
+            // First, because a gun without sounds stops here.
+            ShowFlash();
             playbackGun.gunSFX.GunShot();
             OnPlaybackGunFired?.Invoke(this);
         }
@@ -179,6 +337,7 @@ namespace Timeline.WorldRecording.Recorders
             if (!playbackGun.slideVirtualController) {
                 return;
             }
+            slideUpdates = 10;
             playbackGun.slideVirtualController.OnSlidePulled.Invoke();
         }
 
@@ -188,6 +347,7 @@ namespace Timeline.WorldRecording.Recorders
             {
                 return;
             }
+            slideUpdates = 10;
             playbackGun.slideVirtualController.OnSlideGrabbed.Invoke();
         }
 
@@ -197,6 +357,7 @@ namespace Timeline.WorldRecording.Recorders
             {
                 return;
             }
+            slideUpdates = 10;
             playbackGun.slideVirtualController.OnSlideReleased.Invoke();
         }
 
@@ -206,6 +367,7 @@ namespace Timeline.WorldRecording.Recorders
             {
                 return;
             }
+            slideUpdates = 10;
             playbackGun.slideVirtualController.OnSlideReturned.Invoke();
         }
 

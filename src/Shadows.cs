@@ -355,6 +355,53 @@ namespace QuestShade
             copy.updateWhenOffscreen = true; // keeps its real size known (it starts with a huge one): the shadow map only has room for what is there
             var cc = MakeCast(copy, subs); cc.Room = 0.35f; to.Add(cc); // the head can be moved onto the neck after that size was worked out
         }
+        // An NPC a few metres away is drawn as its simple version, and the game only moves that one along. Its shadow used to be made from the detailed
+        // one, which then had to be moved along as well, for nobody to see: 46,000 points a frame for a single Ford, 1 to 1.5 ms of the chip. Now the
+        // shadow is made from the version you see, so it also fits it exactly. When nobody sees any: a simple one, or the detailed one right next to you.
+        private static void AddLevels(Caster c, SkinnedMeshRenderer best, List<SkinnedMeshRenderer> all)
+        {
+            string name = best.name; if (c.R == null || c.R.Pointer != best.Pointer) return; // (a copy of a hidden one)
+            var by = new SortedDictionary<int, SkinnedMeshRenderer>();
+            foreach (var s in all)
+            {
+                if (s == null || s.Pointer == best.Pointer || !s.enabled || s.sharedMesh == null) continue;
+                string n = s.name; if (!LodOf(n, out int at, out int from, out int to, out int level) || level < 1 || level > 9 || by.ContainsKey(level)) continue;
+                string head = n.Substring(0, at), rest = n.Substring(to), mid = n.Substring(at, from - at);
+                if (name != head.TrimEnd('_', ' ', '-', '.') + rest && name != head + mid + new string('0', to - from) + rest) continue;
+                by[level] = s;
+            }
+            if (by.Count == 0) return;
+            var l = new List<Caster> { new Caster { R = c.R, P = c.P, M = c.M, MP = c.MP } };
+            foreach (var s in by.Values)
+            {
+                int subs = s.sharedMesh.subMeshCount; if (!ReadSolid(s, subs, true)) continue;
+                l.Add(MakeCast(s, subs));
+            }
+            if (l.Count < 2) return;
+            c.Levels = l.ToArray(); c.Level = 0;
+            if (_levelLogs++ < 3) Mod.Log.Msg($"Shadows: {name} has {l.Count} levels of detail, its shadow follows the one you see");
+        }
+        private static int _levelLogs;
+        private static void Follow(Caster c, Vector3 head)
+        {
+            int to = -1; var l = c.Levels;
+            for (int i = 0; i < l.Length; i++) if (Fast.Seen(l[i].R, l[i].P)) { to = i; break; }
+            if (to < 0)
+            {
+                if (!Fast.Exists(c.R, c.P)) return;
+                var b = Fast.Bounds(c.R, c.P); float x = b.X - head.x, y = b.Y - head.y, z = b.Z - head.z;
+                to = x * x + y * y + z * z < 4f ? 0 : Math.Min(l.Length - 1, 2);
+            }
+            if (to == c.Level || !Fast.Shown(l[to].R, l[to].P)) return;
+            try
+            {
+                if (c.Woken != null) c.Woken.updateWhenOffscreen = false; c.Woken = null;
+                var n = l[to]; c.R = n.R; c.P = n.P; c.M = n.M; c.MP = n.MP; c.Level = to;
+                var s = n.R.TryCast<SkinnedMeshRenderer>(); if (s != null && !s.updateWhenOffscreen) { s.updateWhenOffscreen = true; c.Woken = s; }
+                CastVersion++; // the flashlight's list has to be written again
+            }
+            catch { c.Levels = null; }
+        }
         private static void Let(List<Caster> list)
         {
             foreach (var c in list) { try { if (c.Woken != null) c.Woken.updateWhenOffscreen = false; } catch { } }
@@ -372,8 +419,9 @@ namespace QuestShade
         public static bool HideBody { get => _hideBody; set { if (_hideBody == value) return; _hideBody = value; CastVersion++; } }
 
         // Everything that is there right now, for the map that is drawn every frame.
-        public static void PickCasts()
+        public static void PickCasts(Vector3 head)
         {
+            foreach (var g in _groups) foreach (var c in g.Casts) if (c.Levels != null) Follow(c, head);
             if (!_hideBody) { Pick(_bodyCasts, true); Pick(_heldCasts, false); }
             foreach (var g in _groups) Pick(g.Casts, false);
         }
@@ -743,13 +791,14 @@ namespace QuestShade
                 var mrs = from.GetComponentsInChildren<MeshRenderer>(false);
                 bool big = body == null && !npc && smrs.Length + mrs.Length > MaxRootRenderers;
                 if (big && (!_mapMode || smrs.Length + mrs.Length > 600)) { _skipRoots.Add(id); continue; } // a whole building or level chunk, not a prop
+                List<SkinnedMeshRenderer> all = null;
                 foreach (var smr in smrs)
                 {
                     if (body != null || npc ? grp.Meshes >= MaxPlayerMeshes : meshes >= MaxOtherMeshes || skins >= MaxOtherSkins) break;
                     if (smr == null || !smr.enabled || smr.sharedMesh == null || LowDetail(smr.transform)) continue;
                     var mesh = smr.sharedMesh; int subs = mesh.subMeshCount;
                     if (!ReadSolid(smr, subs, true)) continue;
-                    if (_mapMode) { grp.Src ??= smr; AddBody(grp.Casts, "NpcSkin", smr, mesh, subs, grp.Objs); grp.Meshes++; grp.Skins++; meshes++; skins++; continue; }
+                    if (_mapMode) { grp.Src ??= smr; AddBody(grp.Casts, "NpcSkin", smr, mesh, subs, grp.Objs); if (npc) AddLevels(grp.Casts[grp.Casts.Count - 1], smr, all ??= new List<SkinnedMeshRenderer>(smrs)); grp.Meshes++; grp.Skins++; meshes++; skins++; continue; }
                     var go = Skin("NpcSkin", smr, mesh, subs, _shade, _none).gameObject;
                     grp.Src ??= smr; grp.Copies.Add(go.GetComponent<Renderer>());
                     grp.Objs.Add(go); grp.Meshes++; grp.Skins++;
@@ -809,21 +858,43 @@ namespace QuestShade
             return av.parent != null ? av.parent : av;
         }
         // A lower-detail version of something that is also there in better detail. Quest levels and NPCs often only have the LOD1 or LOD2
-        // one: going by the name alone left all of those without a shadow.
+        // one: going by the name alone left all of those without a shadow. The best one is often just called "body", next to "body_LOD1" or
+        // "body_LOD01": those were not recognized, so an NPC was drawn twice, a gun four times and a car seven times into every shadow map.
         internal static bool LowDetail(Transform t)
         {
             string n = t.name;
-            if (!NotLod0(n)) return false;
+            if (!LodOf(n, out int at, out int from, out int to, out int level) || level == 0) return false;
             var p = t.parent; if (p == null) return false;
-            int i = n.LastIndexOf("LOD", StringComparison.OrdinalIgnoreCase) + 3;
-            for (char d = '0'; d < n[i]; d++) { var b = p.Find(n.Substring(0, i) + d + n.Substring(i + 1)); if (b != null && b.gameObject.activeInHierarchy) { var r = b.GetComponent<Renderer>(); if (r != null && r.enabled) return true; } }
+            string head = n.Substring(0, at), rest = n.Substring(to), plain = head.TrimEnd('_', ' ', '-', '.') + rest;
+            if (plain.Length > 0 && plain != rest && Drawn(p, plain)) return true;
+            string mid = n.Substring(at, from - at), digits = new string('0', to - from);
+            for (int d = 0; d < level; d++) if (Drawn(p, head + mid + d.ToString(digits) + rest)) return true;
             return false;
         }
-        // Lower-detail copies (LOD1, LOD2...) would stack extra shadows. Reading LODGroup data is fragile here, so go by name.
-        internal static bool NotLod0(string name)
+        private static bool Drawn(Transform parent, string name)
         {
-            int i = name.LastIndexOf("LOD", StringComparison.OrdinalIgnoreCase);
-            return i >= 0 && i + 3 < name.Length && char.IsDigit(name[i + 3]) && name[i + 3] != '0';
+            if (name.IndexOf('/') >= 0) return false; // (that would be a path)
+            if (Seen(parent.Find(name)) || (parent.name == name && Seen(parent))) return true; // next to it, or it hangs below the good one
+            // NPCs and cars often keep each level of detail in a folder of its own: "LOD0/body" and "LOD1/body_LOD1".
+            var up = parent.parent; if (up == null) return false;
+            if (Seen(up.Find(name))) return true;
+            int n = up.childCount; if (n > 24) return false;
+            for (int i = 0; i < n; i++) { var c = up.GetChild(i); if (c != null && c.Pointer != parent.Pointer && Seen(c.Find(name))) return true; }
+            return false;
+        }
+        private static bool Seen(Transform t)
+        {
+            if (t == null || !t.gameObject.activeInHierarchy) return false;
+            var r = t.GetComponent<Renderer>(); return r != null && r.enabled;
+        }
+        // "axle_LOD03 (1)": at = where LOD starts, from and to = its number. Going by the name, because reading LODGroup data is fragile here.
+        internal static bool LodOf(string name, out int at, out int from, out int to, out int level)
+        {
+            from = to = level = 0; at = name.LastIndexOf("LOD", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return false;
+            from = at + 3; if (from < name.Length && (name[from] == '_' || name[from] == ' ' || name[from] == '-')) from++;
+            to = from; while (to < name.Length && to - from < 3 && name[to] >= '0' && name[to] <= '9') level = level * 10 + name[to++] - '0';
+            return to > from;
         }
 
         private static bool BadFloorHit(RaycastHit hit)

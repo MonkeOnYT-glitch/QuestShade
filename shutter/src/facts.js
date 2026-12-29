@@ -86,7 +86,7 @@ QuestShade
     Shadows = on/off
     Shadow darkness = 0.1 to 1
     Shadow quality = Low, Medium, High or Ultra
-    Soft shadow edges = on/off, costs fps
+    Soft shadow edges = on/off, doesn't cost extra fps since 2.5.0
     Walls cast shadows too = on/off
     Guess the sun if a map has none = on/off
     Lamps cast shadows and light = on/off
@@ -120,6 +120,7 @@ QuestShade
     Filmmaking
       Record a camera move = record how the camera moves and play it again
     Join the QuestShade Discord = button
+    Fast runtime = on/off (on by default, takes two starts to change, see FAST RUNTIME)
     More camera settings
       Flip camera = button
       Hide / show camera = button, hides the camera body, it keeps recording
@@ -274,7 +275,14 @@ If the game crashes with a version older than 2.0.31: download the newest QuestS
 If it still crashes on the newest version: 1) check if the game starts with only QuestShade.dll taken out of Mods. 2) After the crash start the game one more time, then send Latest.log. That log says where the launch before it died.
 The log is a text file: /sdcard/MelonLoader/com.StressLevelZero.BONELAB/MelonLoader/Latest.log. You can attach it in Discord right here.
 
+FAST RUNTIME (since 2.5.0)
+LemonLoader's own runtime was built without optimization. QuestShade swaps it for an optimized build of the same source, which makes all code mods cheaper. Don't promise a number of fps, it depends on the map and mods.
+The first time it shows "RESTARTING IN 10 TO UPDATE RUNTIME" and closes the game. That is not a crash: open BONELAB again. It never happens while recording.
+If the game doesn't get going with it, the original runtime is used at the next start by itself. Off switch: BoneMenu > QuestShade > More > Fast runtime (takes two starts). Without the menu: put an empty file called original-runtime.txt into UserData/QuestShade.
+It is only swapped if the player has exactly the runtime it was made from, otherwise nothing is touched.
+
 FIXED IN (so updating helps)
+2.5.0: better fps with the same picture (shadows are only worked out where there can be one), and the fast runtime, see FAST RUNTIME.
 2.4.0: new glow without the dotted grain around lamps, and lens flare in the headset is back (off by default). Also fixed: thin see-through lines or stripes in blocky shapes around the edge of your view (in the headset and in headset recordings), and shadows, puddles or underwater light missing out there. That was a bug in 2.2.0 to 2.3.1 (shadows and sharpening drew them), not a setting (not TV lines, not TV static). On an older version: update. Until then, turning off QuestShade > Shadows > Shadows and QuestShade > Your view (headset) > Presets show in your headset hides them.
 2.0.31: two QuestShade crashes (when a level opens, and again and again after one crash).
 2.0.34: clouds made the game lag all the time in 2.0.33.

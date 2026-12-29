@@ -789,6 +789,13 @@ namespace Timeline
 
         public override void ReadFromStream(BinaryStream stream)
         {
+            var steps = ReadInSteps(stream);
+            while (steps.MoveNext()) {
+            }
+        }
+
+        public System.Collections.IEnumerator ReadInSteps(BinaryStream stream)
+        {
             worldPlayer.Stop();
 
             keyframes.Clear();
@@ -829,7 +836,10 @@ namespace Timeline
 
             TimelineLogger.Debug($"Read keyframe count: {keyframeCount}, {settingsCaptureCount}");
 
-            stream.ReadSerializableMember(worldPlayer);
+            var steps = worldPlayer.ReadInSteps(stream);
+            while (steps.MoveNext()) {
+                yield return null;
+            }
 
             UpdateKeyframeDisplays();
         }

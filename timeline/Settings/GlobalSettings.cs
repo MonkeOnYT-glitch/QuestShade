@@ -28,6 +28,9 @@ namespace Timeline.Settings
         public static bool stopRecordingBind = true;
         // Skips skinning actors no camera can see. On by default on Quest only.
         public static bool cullOffscreenActors = false;
+        public static bool checkForUpdates = true;
+        // Off until someone wants it: it puts new code in the game without asking.
+        public static bool installUpdates = false;
         public static float eyePeek = 0f;
         public static string referenceTrackName = "None";
         public static string targetMic = null;
@@ -50,6 +53,8 @@ namespace Timeline.Settings
         static MelonPreferences_Entry<bool> MP_hidePlaybackBodylog;
         static MelonPreferences_Entry<bool> MP_stopRecordingBind;
         static MelonPreferences_Entry<bool> MP_cullOffscreenActors;
+        static MelonPreferences_Entry<bool> MP_checkForUpdates;
+        static MelonPreferences_Entry<bool> MP_installUpdates;
         static MelonPreferences_Entry<float> MP_eyePeek;
         static MelonPreferences_Entry<string> MP_referenceTrackName;
         static MelonPreferences_Entry<string> MP_targetMic;
@@ -72,6 +77,9 @@ namespace Timeline.Settings
             MP_recordPress = category.CreateEntry<string>("recordPress", nameof(RecordPress.Hold));
 
             MP_cullOffscreenActors = category.CreateEntry<bool>("cullOffscreenActors", BoneLib.HelperMethods.IsAndroid());
+
+            MP_checkForUpdates = category.CreateEntry<bool>("checkForUpdates", true);
+            MP_installUpdates = category.CreateEntry<bool>("installUpdates", false);
 
             MP_eyePeek = category.CreateEntry<float>("eyePeek", 0f);
 
@@ -105,6 +113,8 @@ namespace Timeline.Settings
             }
 
             cullOffscreenActors = MP_cullOffscreenActors.Value;
+            checkForUpdates = MP_checkForUpdates.Value;
+            installUpdates = MP_installUpdates.Value;
             eyePeek = MP_eyePeek.Value;
 
             referenceTrackName = MP_referenceTrackName.Value;
@@ -136,6 +146,8 @@ namespace Timeline.Settings
             MP_recordPress.Value = recordPress.ToString();
 
             MP_cullOffscreenActors.Value = cullOffscreenActors;
+            MP_checkForUpdates.Value = checkForUpdates;
+            MP_installUpdates.Value = installUpdates;
             MP_eyePeek.Value = eyePeek;
 
             MP_referenceTrackName.Value = referenceTrackName;

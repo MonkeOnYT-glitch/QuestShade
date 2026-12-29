@@ -12,8 +12,8 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.4.0</Version>
-    <Version Condition="'$(ShadowDebug)' == 'true'">2.4.0</Version>
+    <Version>2.5.0</Version>
+    <Version Condition="'$(ShadowDebug)' == 'true'">2.5.0</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -71,6 +71,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="$(TimelineDll)" LogicalName="QuestShade.Timeline.dll" />
+    <EmbeddedResource Include="runtime\fast.gz" LogicalName="QuestShade.Runtime.fast" Condition="'$(QSStore)' != 'true'" />
+    <EmbeddedResource Include="runtime\shim.gz" LogicalName="QuestShade.Runtime.shim" Condition="'$(QSStore)' != 'true'" />
     <EmbeddedResource Include="$(Bundles)\android\questshade" LogicalName="QuestShade.Bundles.android" Condition="Exists('$(Bundles)\android\questshade')" />
   </ItemGroup>
 

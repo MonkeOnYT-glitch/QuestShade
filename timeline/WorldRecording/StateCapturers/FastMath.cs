@@ -12,6 +12,26 @@ namespace Timeline.WorldRecording.StateCapturers
             return t < 0f ? 0f : (t > 1f ? 1f : t);
         }
 
+        public static Vector3 One
+        {
+            get
+            {
+                Vector3 one = default;
+                one.x = one.y = one.z = 1f;
+                return one;
+            }
+        }
+
+        public static Quaternion Multiply(Quaternion a, Quaternion b)
+        {
+            Quaternion o = default;
+            o.x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y;
+            o.y = a.w * b.y + a.y * b.w + a.z * b.x - a.x * b.z;
+            o.z = a.w * b.z + a.z * b.w + a.x * b.y - a.y * b.x;
+            o.w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z;
+            return o;
+        }
+
         public static float SqrDistance(Vector3 a, Vector3 b)
         {
             float x = a.x - b.x;
@@ -58,7 +78,7 @@ namespace Timeline.WorldRecording.StateCapturers
         // What "if (unityObject)" checks, without the call into the game.
         public static bool IsAlive(UnityEngine.Object target)
         {
-            return target is not null && target.m_CachedPtr != IntPtr.Zero;
+            return target is not null && BoneMover.NativeObject(target) != IntPtr.Zero;
         }
     }
 }

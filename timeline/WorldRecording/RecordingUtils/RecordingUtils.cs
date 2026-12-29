@@ -174,7 +174,7 @@ namespace Timeline.WorldRecording.Utils
 
         public static void AttemptBeginRecordingSequence()
         {
-            if (WorldPlayer.recording || Counting || TimelineMainClass.timelineHolder == null)
+            if (WorldPlayer.recording || Counting || TimelineMainClass.timelineHolder == null || Timeline.Serialization.SaveManager.Loading)
             {
                 return;
             }

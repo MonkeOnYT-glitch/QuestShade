@@ -20,6 +20,7 @@ Shader "Hidden/QuestShade/HeadGlow"
         TEXTURE2D_X(_QS_GlowLow); SAMPLER(sampler_QS_GlowLow);
         #define QSG_A(uv) SAMPLE_TEXTURE2D_X_LOD(_QS_GlowIn, sampler_QS_GlowIn, uv, 0).rgb
         #define QSG_B(uv) SAMPLE_TEXTURE2D_X_LOD(_QS_GlowLow, sampler_QS_GlowLow, uv, 0).rgb
+        #define QSG_HEADSET 1
         #include "QSGlowSteps.hlsl"
 
         float4 _QS_GlowF; // lens flare, x: how strong (the last step multiplies it by the amount of glow, so that is divided out here), y: width / height
@@ -151,6 +152,37 @@ Shader "Hidden/QuestShade/HeadGlow"
                 s += half3(QSG_B(mid + n * at.x / asp).r, QSG_B(mid + n * at.y / asp).g, QSG_B(mid + n * at.z / asp).b) * near * 0.16;
                 return half4(s * _QS_GlowF.x, 0);
             }
+            ENDHLSL
+        }
+        Pass // 8: like 0, for the usual brightness curve
+        {
+            Name "First2"
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            half4 Frag(QSOut i) : SV_Target { QSG_EYE(i); return half4(QSGlowFirst2(i.uv), 1); }
+            ENDHLSL
+        }
+        Pass // 9: what the lens never shows, right in front of the eye, before the level is drawn. LEqual, not Always: that would switch off the chip's early depth check.
+        {
+            Name "LensMask"
+            ZTest LEqual ZWrite On Cull Off ColorMask 0
+            HLSLPROGRAM
+            #pragma vertex MaskVert
+            #pragma fragment MaskFrag
+            struct MaskIn { float3 v : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct MaskOut { float4 pos : SV_POSITION; UNITY_VERTEX_OUTPUT_STEREO };
+            MaskOut MaskVert(MaskIn i)
+            {
+                MaskOut o;
+                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                // Both eyes' shapes are in one mesh, z says which eye. The other eye's triangles shrink to nothing.
+                bool mine = abs(i.v.z - unity_StereoEyeIndex) < 0.5;
+                o.pos = mine ? float4(i.v.xy * float2(2, -2) + float2(-1, 1), UNITY_NEAR_CLIP_VALUE, 1) : float4(-2, -2, UNITY_NEAR_CLIP_VALUE, 1);
+                return o;
+            }
+            half4 MaskFrag(MaskOut i) : SV_Target { return 0; }
             ENDHLSL
         }
     }

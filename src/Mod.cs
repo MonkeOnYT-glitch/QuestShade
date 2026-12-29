@@ -39,6 +39,9 @@ namespace QuestShade
             {
                 Config.InitPaths();
                 _cfg.LoadAll();
+#if !THUNDERSTORE
+                FastRuntime.Start();
+#endif
                 if (!CheckGame()) return;
                 Bans.Load(Config.Root, _cfg);
                 if (Bans.All) { ExtrasLink.Banned = true; StartBanned(); return; }
@@ -110,7 +113,7 @@ namespace QuestShade
         private void StartBanned()
         {
             _out = true;
-            StartGuard.Finish();
+            StartGuard.Finish(); HeadPass.Front(false);
             StartUpdates();
             _boneLib = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "BoneLib");
             if (_boneLib) try { BoneMenuUi.BuildBanned(); } catch (Exception e) { Log.Msg("Menu: " + e.Message); }
@@ -190,6 +193,9 @@ namespace QuestShade
         public override void OnUpdate()
         {
             Frames.Update();
+#if !THUNDERSTORE
+            FastRuntime.Tick(_ready && InLevel(_fx.BoundCamera) ? _fx.BoundCamera : null, LoadingCard.Loading, _ready && (_cam.Recording || Streaming));
+#endif
             if (!_ready) { if (_out) TickBanned(Time.unscaledTime); else if (StartGuard.SitOut) StartGuard.TickOut(Time.unscaledTime); return; }
             StartGuard.In('U');
             try { Frame(); } finally { StartGuard.In('-'); }
@@ -280,7 +286,8 @@ namespace QuestShade
         private float _unfocusedSince = -1f, _noticeAt = -1f;
         private void FocusGuard(float now)
         {
-            if (Application.isFocused) { _unfocusedSince = -1f; return; }
+            bool front = Application.isFocused; HeadPass.Front(front);
+            if (front) { _unfocusedSince = -1f; return; }
             if (!_cam.Recording) return;
             if (_unfocusedSince < 0f) { _unfocusedSince = now; return; }
             if (now - _unfocusedSince < 0.25f) return;

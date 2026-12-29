@@ -15,3 +15,6 @@ QuestShade carries the built `Timeline.dll` inside its own DLL and starts it whe
 - Scenes keep their real speed below 30 fps, so they stay together with the voices.
 - It loads before MelonLoader looks through the mods, so add-ons like Timeline Colliders find it.
 - The user interface for PC is left out.
+- Its own updater (Timeline > Updates) is left out: this copy gets updated together with QuestShade.
+
+Version here: Timeline Overhaul 0.7.2 (branch `faster-loading`, commit `d2746b3b`).

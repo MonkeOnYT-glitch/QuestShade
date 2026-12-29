@@ -17,56 +17,60 @@ namespace QuestShade
             p.Enabled("Color") || p.Enabled("WhiteBalance") || p.Enabled("LiftGammaGain") || p.Enabled("ShadowsMidtonesHighlights") ||
             p.Enabled("SplitToning") || p.Enabled("ChannelMixer") || p.Has("ReShadeChain");
 
-        public static Texture2D Bake(Ini p, Texture2D reuse)
+        // Everything the colours of a preset need, read once. Of() is plain arithmetic, so it can run next to the game.
+        public sealed class Calc
         {
-            bool col = p.Enabled("Color");
-            float contrast = col ? 1f + p.Float("Color", "Contrast", 0) / 100f : 1f;
-            float sat = col ? 1f + p.Float("Color", "Saturation", 0) / 100f : 1f;
-            float hue = col ? p.Float("Color", "HueShift", 0) / 360f : 0f;
-            Color filter = col ? p.Color("Color", "ColorFilter", Color.white) : Color.white;
-            var fl = filter.linear; V3 filt = new V3(fl.r, fl.g, fl.b);
+            private readonly float contrast = 1f, sat = 1f, hue, stBal, sS, sE, hS, hE;
+            private readonly V3 filt, wb = V3.One, mr, mg, mb, stSv, stHv, smhS = V3.One, smhM = V3.One, smhH = V3.One, lift, gain, gam;
+            private readonly bool mix, split, smh, lgg; private readonly ReShadeColor.Chain rsChain;
 
-            V3 wb = V3.One;
-            if (p.Enabled("WhiteBalance")) wb = WhiteBalanceCoeffs(p.Float("WhiteBalance", "Temperature", 0), p.Float("WhiteBalance", "Tint", 0));
-
-            bool mix = p.Enabled("ChannelMixer");
-            V3 mr = mix ? F3.From(p.Vec3("ChannelMixer", "Red", new Vector3(100, 0, 0))) / 100f : new V3(1, 0, 0);
-            V3 mg = mix ? F3.From(p.Vec3("ChannelMixer", "Green", new Vector3(0, 100, 0))) / 100f : new V3(0, 1, 0);
-            V3 mb = mix ? F3.From(p.Vec3("ChannelMixer", "Blue", new Vector3(0, 0, 100))) / 100f : new V3(0, 0, 1);
-
-            bool split = p.Enabled("SplitToning");
-            Color stS = split ? p.Color("SplitToning", "Shadows", Color.gray) : Color.gray;
-            Color stH = split ? p.Color("SplitToning", "Highlights", Color.gray) : Color.gray;
-            float stBal = split ? p.Float("SplitToning", "Balance", 0) / 100f : 0f;
-            V3 stSv = new V3(stS.r, stS.g, stS.b), stHv = new V3(stH.r, stH.g, stH.b);
-
-            bool smh = p.Enabled("ShadowsMidtonesHighlights");
-            const string S = "ShadowsMidtonesHighlights";
-            V3 smhS = smh ? Smh(p.Vec4(S, "Shadows", new Vector4(1, 1, 1, 0))) : V3.One;
-            V3 smhM = smh ? Smh(p.Vec4(S, "Midtones", new Vector4(1, 1, 1, 0))) : V3.One;
-            V3 smhH = smh ? Smh(p.Vec4(S, "Highlights", new Vector4(1, 1, 1, 0))) : V3.One;
-            float sS = p.Float(S, "ShadowsStart", 0f), sE = p.Float(S, "ShadowsEnd", 0.3f);
-            float hS = p.Float(S, "HighlightsStart", 0.55f), hE = p.Float(S, "HighlightsEnd", 1f);
-
-            bool lgg = p.Enabled("LiftGammaGain");
-            Vector4 vl = lgg ? p.Vec4("LiftGammaGain", "Lift", new Vector4(1, 1, 1, 0)) : new Vector4(1, 1, 1, 0);
-            Vector4 vg = lgg ? p.Vec4("LiftGammaGain", "Gamma", new Vector4(1, 1, 1, 0)) : new Vector4(1, 1, 1, 0);
-            Vector4 vn = lgg ? p.Vec4("LiftGammaGain", "Gain", new Vector4(1, 1, 1, 0)) : new Vector4(1, 1, 1, 0);
-            V3 lift = new V3(vl.x - 1 + vl.w, vl.y - 1 + vl.w, vl.z - 1 + vl.w);
-            V3 gain = new V3(vn.x + vn.w, vn.y + vn.w, vn.z + vn.w);
-            V3 gam = new V3(1f / MathF.Max(0.01f, vg.x + vg.w), 1f / MathF.Max(0.01f, vg.y + vg.w), 1f / MathF.Max(0.01f, vg.z + vg.w));
-
-            var rsChain = ReShadeColor.Read(p);
-
-            int n = Size, w = n * n;
-            var bytes = new byte[w * n * 4];
-            float inv = 1f / (n - 1);
-            for (int b = 0; b < n; b++)
-            for (int g = 0; g < n; g++)
-            for (int r = 0; r < n; r++)
+            public Calc(Ini p)
             {
-                var c = new V3(ToLin(r * inv), ToLin(g * inv), ToLin(b * inv));
+                bool col = p.Enabled("Color");
+                contrast = col ? 1f + p.Float("Color", "Contrast", 0) / 100f : 1f;
+                sat = col ? 1f + p.Float("Color", "Saturation", 0) / 100f : 1f;
+                hue = col ? p.Float("Color", "HueShift", 0) / 360f : 0f;
+                Color filter = col ? p.Color("Color", "ColorFilter", Color.white) : Color.white;
+                var fl = filter.linear; filt = new V3(fl.r, fl.g, fl.b);
 
+                if (p.Enabled("WhiteBalance")) wb = WhiteBalanceCoeffs(p.Float("WhiteBalance", "Temperature", 0), p.Float("WhiteBalance", "Tint", 0));
+
+                mix = p.Enabled("ChannelMixer");
+                mr = mix ? F3.From(p.Vec3("ChannelMixer", "Red", new Vector3(100, 0, 0))) / 100f : new V3(1, 0, 0);
+                mg = mix ? F3.From(p.Vec3("ChannelMixer", "Green", new Vector3(0, 100, 0))) / 100f : new V3(0, 1, 0);
+                mb = mix ? F3.From(p.Vec3("ChannelMixer", "Blue", new Vector3(0, 0, 100))) / 100f : new V3(0, 0, 1);
+
+                split = p.Enabled("SplitToning");
+                Color stS = split ? p.Color("SplitToning", "Shadows", Color.gray) : Color.gray;
+                Color stH = split ? p.Color("SplitToning", "Highlights", Color.gray) : Color.gray;
+                stBal = split ? p.Float("SplitToning", "Balance", 0) / 100f : 0f;
+                stSv = new V3(stS.r, stS.g, stS.b); stHv = new V3(stH.r, stH.g, stH.b);
+
+                smh = p.Enabled("ShadowsMidtonesHighlights");
+                const string S = "ShadowsMidtonesHighlights";
+                if (smh)
+                {
+                    smhS = Smh(p.Vec4(S, "Shadows", new Vector4(1, 1, 1, 0)));
+                    smhM = Smh(p.Vec4(S, "Midtones", new Vector4(1, 1, 1, 0)));
+                    smhH = Smh(p.Vec4(S, "Highlights", new Vector4(1, 1, 1, 0)));
+                }
+                sS = p.Float(S, "ShadowsStart", 0f); sE = p.Float(S, "ShadowsEnd", 0.3f);
+                hS = p.Float(S, "HighlightsStart", 0.55f); hE = p.Float(S, "HighlightsEnd", 1f);
+
+                lgg = p.Enabled("LiftGammaGain");
+                Vector4 vl = lgg ? p.Vec4("LiftGammaGain", "Lift", new Vector4(1, 1, 1, 0)) : new Vector4(1, 1, 1, 0);
+                Vector4 vg = lgg ? p.Vec4("LiftGammaGain", "Gamma", new Vector4(1, 1, 1, 0)) : new Vector4(1, 1, 1, 0);
+                Vector4 vn = lgg ? p.Vec4("LiftGammaGain", "Gain", new Vector4(1, 1, 1, 0)) : new Vector4(1, 1, 1, 0);
+                lift = new V3(vl.x - 1 + vl.w, vl.y - 1 + vl.w, vl.z - 1 + vl.w);
+                gain = new V3(vn.x + vn.w, vn.y + vn.w, vn.z + vn.w);
+                gam = new V3(1f / MathF.Max(0.01f, vg.x + vg.w), 1f / MathF.Max(0.01f, vg.y + vg.w), 1f / MathF.Max(0.01f, vg.z + vg.w));
+
+                rsChain = ReShadeColor.Read(p);
+            }
+
+            // c: linear light. Comes back the way screens want it (sRGB, 0 to 1).
+            public V3 Of(V3 c)
+            {
                 if (!wb.IsOne) c = Lms2Lin(Mul(Lin2Lms(c), wb));
                 if (contrast != 1f)
                 {
@@ -108,7 +112,23 @@ namespace QuestShade
                 }
                 d = Sat01(d);
                 if (!rsChain.Empty) { float rr = d.x, gg = d.y, bb = d.z; ReShadeColor.Apply(rsChain, ref rr, ref gg, ref bb); d = new V3(rr, gg, bb); }
+                return d;
+            }
+        }
 
+        public static Texture2D Bake(Ini p, Texture2D reuse)
+        {
+            var calc = new Calc(p);
+            int n = Size, w = n * n;
+            var bytes = new byte[w * n * 4];
+            float inv = 1f / (n - 1);
+            for (int b = 0; b < n; b++)
+            for (int g = 0; g < n; g++)
+            for (int r = 0; r < n; r++)
+            {
+                var c = new V3(ToLin(r * inv), ToLin(g * inv), ToLin(b * inv));
+
+                var d = calc.Of(c);
                 int o = (g * w + b * n + r) * 4;
                 bytes[o] = B(d.x); bytes[o + 1] = B(d.y); bytes[o + 2] = B(d.z); bytes[o + 3] = 255;
             }
@@ -121,6 +141,33 @@ namespace QuestShade
             }
             var h = GCHandle.Alloc(bytes, GCHandleType.Pinned);
             try { tex.LoadRawTextureData(h.AddrOfPinnedObject(), bytes.Length); }
+            finally { h.Free(); }
+            tex.Apply(false, false);
+            return tex;
+        }
+
+        // The same colours as a block for the headset (QS_PLAIN in the shader): entry i of a side stands for a brightness of (i / 47) squared.
+        // It takes a moment, so it is worked out next to the game: until it's ready the headset uses the strip above. With 48 to a side it is
+        // closer to the exact colours than the strip.
+        public const int Side = 48;
+        public static byte[] Block(Calc calc)
+        {
+            const int n = Side; var bytes = new byte[n * n * n * 4]; int o = 0;
+            float L(int i) { float x = i / (n - 1f); return x * x; }
+            for (int b = 0; b < n; b++) for (int g = 0; g < n; g++) for (int r = 0; r < n; r++)
+            {
+                var d = calc.Of(new V3(L(r), L(g), L(b)));
+                bytes[o++] = B(d.x); bytes[o++] = B(d.y); bytes[o++] = B(d.z); bytes[o++] = 255;
+            }
+            return bytes;
+        }
+        public static Texture3D Fill(byte[] bytes, Texture3D reuse)
+        {
+            var tex = reuse;
+            if (tex == null) tex = new Texture3D(Side, Side, Side, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB, UnityEngine.Experimental.Rendering.TextureCreationFlags.None)
+                { name = "QuestShade_GradeBlock", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, anisoLevel = 0, hideFlags = HideFlags.HideAndDontSave };
+            var h = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+            try { if (!tex.SetPixelDataImpl(h.AddrOfPinnedObject(), 0, 1, bytes.Length, 0)) throw new Exception("it can't be filled"); }
             finally { h.Free(); }
             tex.Apply(false, false);
             return tex;

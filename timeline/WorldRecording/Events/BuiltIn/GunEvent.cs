@@ -13,7 +13,7 @@ namespace Timeline.WorldRecording.Events.BuiltIn
 {
     public class GunEvent : RecordingEvent
     {
-        GunEventTypes eventType;
+        public GunEventTypes eventType;
 
         public GunEvent(GunEventTypes eventTypes) {
             eventType = eventTypes;

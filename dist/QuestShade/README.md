@@ -21,6 +21,7 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 - Quest: copy the `Mods` and `Plugins` folders from the zip into `/sdcard/MelonLoader/com.StressLevelZero.BONELAB/`
 - `QuestShade.dll` is the mod, `QuestShadeUpdater.dll` (optional) installs updates when the game starts
 - `QuestShadeExtras.dll` and `QuestShadeExtrasUpdater.dll` are QS Extras. Leave them out if you don't want it
+- The first start shows "RESTARTING IN 10 TO UPDATE RUNTIME" and closes the game once. QuestShade then runs all code mods on an optimized build of LemonLoader's runtime (`libcoreclr.so`). Your original file is kept and comes back by itself if a start fails, or with BoneMenu > QuestShade > More > Fast runtime off
 
 Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap the trigger for a photo and hold it to record.
 

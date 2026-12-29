@@ -40,6 +40,7 @@ namespace Timeline.WorldRecording.Extras.Visual
         private bool holstersVisible = true;
         private bool bodyLogVisible = true;
         private bool bodyLogLineVisible = false;
+        private bool ballWanted = false;
 
         private List<GameObject> spawnedObjects = new List<GameObject>();
 
@@ -88,7 +89,7 @@ namespace Timeline.WorldRecording.Extras.Visual
             bodyLogBase.UpdateTargetObject(spawnedBodyLog);
             bodyLogBall.UpdateTargetObject(physicsSphere);
 
-            ToggleBodyLogBall(false);
+            ToggleBodyLogBall(ballWanted);
 
             foreach (var spawned in spawnedObjects) {
                 ClearUnnecessaryComponents(spawned);
@@ -197,9 +198,15 @@ namespace Timeline.WorldRecording.Extras.Visual
             spawnedObjects.Clear();
 
             initialized = false;
+            ballWanted = false;
         }
 
         public void ToggleBodyLogBall(bool enabled) {
+            // These appear a moment after the actor.
+            ballWanted = enabled;
+            if (!spawnedBodyLogSphere || !bodyLogLine) {
+                return;
+            }
             spawnedBodyLogSphere.SetActive(enabled);
             bodyLogLine.SetActive(enabled);
             bodyLogLineVisible = enabled;

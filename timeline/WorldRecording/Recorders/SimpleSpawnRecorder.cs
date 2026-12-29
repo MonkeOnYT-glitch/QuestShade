@@ -21,7 +21,7 @@ namespace Timeline.WorldRecording.Recorders
         public string barcode;
         public Vector3 position;
         public Quaternion rotation;
-        public Vector3 scale = Vector3.one;
+        public Vector3 scale = Timeline.WorldRecording.StateCapturers.FastMath.One;
         public Color color;
 
         public GameObject recentlySpawned;
@@ -158,7 +158,12 @@ namespace Timeline.WorldRecording.Recorders
             position = stream.ReadVector3();
             rotation = stream.ReadQuaternion();
 
-            color = new Color(stream.ReadSingle(), stream.ReadSingle(), stream.ReadSingle());
+            Color saved = default;
+            saved.r = stream.ReadSingle();
+            saved.g = stream.ReadSingle();
+            saved.b = stream.ReadSingle();
+            saved.a = 1f;
+            color = saved;
 
             scale = stream.ReadVector3();
         }

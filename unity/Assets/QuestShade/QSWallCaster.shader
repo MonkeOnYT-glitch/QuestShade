@@ -50,8 +50,7 @@ Shader "Hidden/QuestShade/WallCaster"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             float4x4 _QS_SWVP;
-            float4 _QS_SWDraw;  // xyz: map origin (light-side end of the box), w: nothing above this height casts (the ceiling over you)
-            float4 _QS_SWDir;   // xyz: light direction
+            float4 _QS_SWDraw;  // xyz: where the light is, w: how fine this map is next to one with all its dots (small ones have a third each way)
             struct Attributes { float4 positionOS : POSITION; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 d : TEXCOORD0; };
             Varyings Vert(Attributes i)
@@ -66,7 +65,7 @@ Shader "Hidden/QuestShade/WallCaster"
             {
                 // A little further away where the surface runs steeply along the beam, so it doesn't put stripes on itself.
                 float d = length(i.d);
-                return float4(d + min((abs(ddx(d)) + abs(ddy(d))) * 1.5, 0.6), 0, 0, 1);
+                return float4(d + min((abs(ddx(d)) + abs(ddy(d))) * 1.5 * _QS_SWDraw.w, 0.6), 0, 0, 1);
             }
             ENDHLSL
         }

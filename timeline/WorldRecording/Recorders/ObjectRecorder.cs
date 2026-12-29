@@ -156,6 +156,13 @@ namespace Timeline.WorldRecording.Recorders
             }
         }
 
+        // The same as ReadFromStream, with breaks in between.
+        public virtual System.Collections.IEnumerator ReadInSteps(BinaryStream stream)
+        {
+            ReadFromStream(stream);
+            yield break;
+        }
+
         public bool TryGetMetadata(string key, out string data) {
             data = "NONE";
 
@@ -178,6 +185,7 @@ namespace Timeline.WorldRecording.Recorders
         }
 
         public void ClearAllEventsAfterTime(float sceneTime) {
+            Wake();
             List<float> keysToRemove = new List<float>();
 
             foreach (var frame in recordingEvents)
@@ -194,13 +202,73 @@ namespace Timeline.WorldRecording.Recorders
             }
         }
 
+        // Nothing happens to it between these two times, so playback can pass over it.
+        private float sleptAt = 0f;
+        private float wakeAt = 0f;
+        private float nextTry = 0f;
+
+        public void Wake() {
+            wakeAt = 0f;
+            nextTry = 0f;
+        }
+
+        public virtual bool Asleep(float sceneTime) {
+            return sceneTime < wakeAt && sceneTime >= sleptAt;
+        }
+
+        protected virtual float StillUntil(float sceneTime) {
+            return 0f;
+        }
+
+        // Called right after it was put in its place.
+        public void TrySleep(float sceneTime) {
+            // Looking ahead costs something too, so not on every frame.
+            if (sceneTime < nextTry && nextTry - sceneTime < 1f) {
+                return;
+            }
+            nextTry = sceneTime + 0.2f;
+
+            float until = Math.Min(StillUntil(sceneTime), NextEvent(sceneTime));
+            if (until - sceneTime > 0.1f) {
+                sleptAt = sceneTime;
+                wakeAt = until;
+                nextTry = 0f;
+            }
+        }
+
+        // When the next event is due, or 0 when one is waiting already.
+        private float NextEvent(float sceneTime) {
+            IList<float> eventTimes = recordingEvents.Keys;
+            IList<RecordingEvent> events = recordingEvents.Values;
+
+            for (int i = 0; i < events.Count; i++) {
+                if (!(eventTimes[i] < sceneTime)) {
+                    return events[i].ranEvent ? 0f : eventTimes[i];
+                }
+                if (!events[i].ranEvent) {
+                    return 0f;
+                }
+            }
+            return float.PositiveInfinity;
+        }
+
         public void AddEvent(float sceneTime, RecordingEvent recordingEvent) {
+            Wake();
 
             while (recordingEvents.ContainsKey(sceneTime)) {
                 sceneTime += 0.01f;
             }
 
             recordingEvents.Add(sceneTime, recordingEvent);
+        }
+
+        public bool HasEvent(Func<RecordingEvent, bool> check) {
+            foreach (var recorded in recordingEvents) {
+                if (check(recorded.Value)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public void CheckAndRunEvents(float sceneTime) {
@@ -307,6 +375,7 @@ namespace Timeline.WorldRecording.Recorders
         }
 
         public void MarkAllEventsAsNotRun() {
+            Wake();
             foreach (var recordingEvent in recordingEvents)
             {
                 recordingEvent.Value.ranEvent = false;

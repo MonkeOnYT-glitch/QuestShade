@@ -86,7 +86,7 @@ namespace QuestShade
             if (_job == null)
             {
                 float age = now - _drawnAt, wx = head.x - _atX, wy = head.y - _atY, wz = head.z - _atZ;
-                bool again = !_ready || Res != ShadowMap.Size(Quality) || (_dirty && age > 0.5f) || wx * wx + wy * wy + wz * wz > Walk * Walk
+                bool again = !_ready || Res != Want() || (_dirty && age > 0.5f) || wx * wx + wy * wy + wz * wz > Walk * Walk
                     || (age > 0.25f && dx * _dirX + dy * _dirY + dz * _dirZ < 0.9999863f) // turned by 0.3 degrees
                     || (age > 0.5f && Abs(_clip - _drawnClip) > 0.3f);
                 // Doors and lifts: looked after every few seconds, drawn again only if one of them did move. (It was drawn again every time.)
@@ -116,11 +116,15 @@ namespace QuestShade
             rt.Create(); return rt;
         }
 
+        // Soft edges only look at every third dot (or every fourth, when they are finer), always the same ones: then only those are drawn.
+        private static int Between(int full) => Math.Max(3, (int)Math.Round(0.023f / (2f * Range / full)));
+        private static int Want() { int full = ShadowMap.Size(Quality); return ShadowMap.SoftOn ? 4 * (int)Math.Round(full / (4f * Between(full))) : full; }
+
         private static System.Collections.IEnumerator Draw(Vector3 head, float dx, float dy, float dz)
         {
             float clip = _clip; _dirty = false;
             if (!Caster()) yield break;
-            int size = ShadowMap.Size(Quality);
+            int size = Want(), full = ShadowMap.Size(Quality);
             if (Res != size) { foreach (var t in new[] { _rt, _back }) if (t != null) { t.Release(); UnityEngine.Object.Destroy(t); } _rt = _back = null; Shader.SetGlobalVector(OriginId, Vector4.zero); _ready = false; }
             Res = size;
             if (_back == null) _back = Map(Res, "QuestShade_WallShadowMap"); else if (!_back.IsCreated()) _back.Create();
@@ -129,7 +133,7 @@ namespace QuestShade
             var dir = new Vector3(dx, dy, dz);
             var rot = Quaternion.LookRotation(dir, Abs(dy) > 0.99f ? Vector3.forward : Vector3.up);
             Vector3 right = rot * Vector3.right, up = rot * Vector3.up;
-            float texel = 2f * Range / Res;
+            float texel = 2f * Range / size;
             // Whole texels, so edges stay put when the map moves along with you.
             Vector3 center = right * (Mathf.Round(Vector3.Dot(head, right) / texel) * texel) + up * (Mathf.Round(Vector3.Dot(head, up) / texel) * texel) + dir * Vector3.Dot(head, dir);
             Vector3 origin = center - dir * (Depth * 0.5f);
@@ -147,13 +151,14 @@ namespace QuestShade
             } while (at < _draw.Count);
 
             // All of it is there: the small copy, and from now on this is the one you see.
-            _cb.Clear(); _tile.Record(_cb, _back, 128, 128);
+            int side = size < full ? size / 4 : 128;
+            _cb.Clear(); _tile.Record(_cb, _back, side, side, flat: true);
             Graphics.ExecuteCommandBuffer(_cb);
             (_rt, _back) = (_back, _rt);
             _tile.Use();
             Shader.SetGlobalMatrix(MId, Matrix4x4.TRS(new Vector3(0.5f, 0.5f, 0f), Quaternion.identity, new Vector3(0.5f, 0.5f, 1f)) * proj * view);
             Shader.SetGlobalVector(DirId, new Vector4(dx, dy, dz, 1f / Res));
-            Shader.SetGlobalVector(ParamsId, new Vector4(texel, 0f, 0f, 0f));
+            Shader.SetGlobalVector(ParamsId, new Vector4(2f * Range / full, size < full ? 1f : Between(full), 0f, 0f));
             Shader.SetGlobalTexture(TexId, _rt);
             _origin = center; _atX = head.x; _atY = head.y; _atZ = head.z; _dirX = dx; _dirY = dy; _dirZ = dz; _drawnAt = Time.unscaledTime; _checkAt = _drawnAt + Refresh; _drawnClip = clip;
             if (!_ready) Mod.Log.Msg($"Wall shadows on: {drawn} walls / fixed objects around you, drawn over {frames + 1} frames{(clip < 1e5f ? ", indoors (the ceiling doesn't cast)" : "")}");
@@ -216,9 +221,9 @@ namespace QuestShade
         // ---- The flashlight: everything fixed inside its cone, added to the map that already has your hands, props and NPCs in it.
         private const int MaxFlash = 90;
         private static CommandBuffer _flCb; private static readonly List<Item> _flDraw = new List<Item>(); private static int _flOn; private static bool _flFailed;
-        private static float _flPickAt; private static Vector3 _flAt, _flDir;
+        private static float _flPickAt; private static Vector3 _flAt, _flDir; private static IntPtr _flOf;
 
-        public static void DrawFlash(RenderTexture rt, Vector3 at, Vector3 fwd, float angle, float range, Matrix4x4 vp)
+        public static void DrawFlash(RenderTexture rt, Vector3 at, Vector3 fwd, float angle, float range, Matrix4x4 vp, float fine)
         {
             if (_flFailed || _failed || _items.Count == 0 || rt == null || !Caster()) return;
             try
@@ -227,11 +232,11 @@ namespace QuestShade
                 if (_flOn == 0 && _mat.passCount < 2) { _flFailed = true; return; }
                 // Which walls: worked out a few times a second with some room around the beam, not every frame.
                 float now = Time.unscaledTime, mx = at.x - _flAt.x, my = at.y - _flAt.y, mz = at.z - _flAt.z;
-                if (now >= _flPickAt || _flOn == 0 || mx * mx + my * my + mz * mz > 0.25f || fwd.x * _flDir.x + fwd.y * _flDir.y + fwd.z * _flDir.z < 0.990268f) // 8 degrees
-                { _flPickAt = now + 0.5f; _flAt = at; _flDir = fwd; PickFlash(_flDraw, at, fwd, angle * 0.5f + 12f, range, MaxFlash, false); if (_flOn++ == 0) Mod.Log.Msg($"Flashlight: {_flDraw.Count} walls / fixed objects block the beam"); RecordFlash(rt); }
+                if (now >= _flPickAt || _flOn == 0 || _flOf != rt.Pointer || mx * mx + my * my + mz * mz > 0.25f || fwd.x * _flDir.x + fwd.y * _flDir.y + fwd.z * _flDir.z < 0.990268f) // 8 degrees
+                { _flPickAt = now + 0.5f; _flOf = rt.Pointer; _flAt = at; _flDir = fwd; PickFlash(_flDraw, at, fwd, angle * 0.5f + 12f, range, MaxFlash, false); if (_flOn++ == 0) Mod.Log.Msg($"Flashlight: {_flDraw.Count} walls / fixed objects block the beam"); RecordFlash(rt); }
                 if (_flDraw.Count == 0) return;
                 Shader.SetGlobalMatrix(VPId, vp);
-                Fast.Set(DrawId, at.x, at.y, at.z, 0f);
+                Fast.Set(DrawId, at.x, at.y, at.z, fine);
                 Graphics.ExecuteCommandBuffer(_flCb);
                 Prof.Add("(drawing flashlight walls)", t0);
             }
@@ -271,7 +276,7 @@ namespace QuestShade
                 DrawAll(_lpCb, _lpDraw);
             }
             Shader.SetGlobalMatrix(VPId, vp);
-            Fast.Set(DrawId, at.x, at.y, at.z, 0f);
+            Fast.Set(DrawId, at.x, at.y, at.z, 1f);
             Graphics.ExecuteCommandBuffer(_lpCb);
         }
         // Did a door near the lamp open or close since its walls were drawn?

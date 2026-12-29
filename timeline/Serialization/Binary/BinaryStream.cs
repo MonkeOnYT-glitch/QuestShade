@@ -114,26 +114,23 @@ namespace Timeline.Serialization.Binary
 
         public float ReadSingle()
         {
-           int size = sizeof(float);
-           float o = BitConverter.ToSingle(GetDataSection(streamIndex, size));
-           streamIndex += size;
+           float o = BitConverter.ToSingle(reservedData, streamIndex);
+           streamIndex += sizeof(float);
 
            return o;
         }
 
         public int ReadInt32()
         {
-            int size = sizeof(int);
-            int o = BitConverter.ToInt32(GetDataSection(streamIndex, size));
-            streamIndex += size;
+            int o = BitConverter.ToInt32(reservedData, streamIndex);
+            streamIndex += sizeof(int);
 
             return o;
         }
 
         public ushort ReadUInt16() {
-            int size = sizeof(ushort);
-            ushort o = BitConverter.ToUInt16(GetDataSection(streamIndex, size));
-            streamIndex += size;
+            ushort o = BitConverter.ToUInt16(reservedData, streamIndex);
+            streamIndex += sizeof(ushort);
 
             return o;
         }
@@ -159,12 +156,22 @@ namespace Timeline.Serialization.Binary
         }
 
         public Vector3 ReadVector3() {
-            return new Vector3(ReadSingle(), ReadSingle(), ReadSingle());
+            // Field by field: the constructor is a call into the game, and a scene has hundreds of thousands of these.
+            Vector3 o = default;
+            o.x = ReadSingle();
+            o.y = ReadSingle();
+            o.z = ReadSingle();
+            return o;
         }
 
         public Quaternion ReadQuaternion()
         {
-            return new Quaternion(ReadSingle(), ReadSingle(), ReadSingle(), ReadSingle());
+            Quaternion o = default;
+            o.x = ReadSingle();
+            o.y = ReadSingle();
+            o.z = ReadSingle();
+            o.w = ReadSingle();
+            return o;
         }
 
         public string ReadString() {
@@ -193,6 +200,8 @@ namespace Timeline.Serialization.Binary
 
             return length;
         }
+
+        public int Remaining => reservedData.Length - streamIndex;
 
         public byte[] GetReservedData() {
             return reservedData;

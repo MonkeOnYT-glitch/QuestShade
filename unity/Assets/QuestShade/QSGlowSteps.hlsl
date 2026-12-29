@@ -16,7 +16,9 @@ half3 QSCut(half3 x) { x = saturate((x - 0.86) * 7.143); return x * x; }
 // What a pixel gives to the glow.
 half3 QSGlowPart(half3 c)
 {
+#if !defined(QSG_HEADSET)
     UNITY_BRANCH if (_QS_GlowA.y > 0)
+#endif
     {
         // The headset's picture stops at white, each colour on its own: an orange window twice as bright as white arrives as yellow, and its glow
         // came out green. What was cut off can be guessed. Lamps are white, warm or cold but hardly ever green, so green belongs between the other two,
@@ -38,9 +40,29 @@ half3 QSGlowPart(half3 c)
   + (F(uv + (t) * float2(0, -2)) + F(uv + (t) * float2(-2, 0)) + F(uv + (t) * float2(2, 0)) + F(uv + (t) * float2(0, 2))) * 0.0625 \
   + F(uv) * 0.125)
 
+// The same with the usual x = 2, without the slow part (13 powers of three colours for every pixel).
+half3 QSGlowPart2(half3 c)
+{
+    half top = max(c.r, max(c.g, c.b)), k = QSCut(min(c.g, max(c.r, c.b)).xxx).x;
+    c.g = lerp(c.g, min(c.g, (c.r + c.b) * 0.5), k);
+    half pure = 1 - min(c.r, min(c.g, c.b)) / max(top, 0.001);
+    c *= 1 + (0.4 + pure) * QSCut(c);
+    c = min(c, _QS_GlowA.z) * 0.885;
+    return min(c, c * c);
+}
+
 half3 QSGlowRead(float2 uv) { return QSG_A(uv); }
 half3 QSGlowLight(float2 uv) { return QSGlowPart(QSG_A(uv)); }
 
+half3 QSGlowLight2(float2 uv) { return QSGlowPart2(QSG_A(uv)); }
+
+// 8 looks for the first step, the one with the most pixels by far: 0.05 of 255 apart from the 13 on average, on pictures of real levels.
+half3 QSGlowFirst2(float2 uv)
+{
+    float2 t = _QS_GlowT.xy;
+    return (QSGlowLight2(uv - t) + QSGlowLight2(uv + t) + QSGlowLight2(uv + float2(t.x, -t.y)) + QSGlowLight2(uv + float2(-t.x, t.y))) * 0.1875
+         + (QSGlowLight2(uv + float2(0, -2 * t.y)) + QSGlowLight2(uv + float2(0, 2 * t.y)) + QSGlowLight2(uv + float2(-2 * t.x, 0)) + QSGlowLight2(uv + float2(2 * t.x, 0))) * 0.0625;
+}
 half3 QSGlowFirst(float2 uv) { return QSG_13(QSGlowLight, uv, _QS_GlowT.xy); }      // the whole picture, straight to a quarter of its size
 half3 QSGlowDown(float2 uv) { return QSG_13(QSGlowRead, uv, _QS_GlowT.xy * 0.5); }  // half the size again
 

@@ -45,6 +45,12 @@ namespace Timeline.WorldRecording.Events.BuiltIn
         {
             RigmanagerRecorder rigmanagerRecorder = (RigmanagerRecorder) recorder;
 
+            // Every take starts with the avatar it was made with, which was put there a moment ago. Doing it again doubled
+            // the time it takes to start a scene.
+            if (rigmanagerRecorder.currentPlaybackAvatar && rigmanagerRecorder.currentAvatarBarcode == barcode) {
+                return;
+            }
+
             // Unparent them so they don't get destroyed
             foreach (var entityRecorderPin in rigmanagerRecorder.marrowEntityPinAssociators.ToList()) {
                 entityRecorderPin.Item1.SetAllCaptureAnchors(null, false);

@@ -11,6 +11,7 @@ namespace QuestShade
     {
         private static readonly int[] Ids = { Shader.PropertyToID("_QS_Panel0"), Shader.PropertyToID("_QS_Panel1"), Shader.PropertyToID("_QS_Panel2") };
         private static readonly int OnId = Shader.PropertyToID("_QS_Panels");
+        public static float Gain { get; private set; } // over 1: a menu is held back while eyes are adjusted to the dark
         public static Action<List<MeshRenderer>> Screens; // the in-game camera's screens
         public static Func<(Transform t, Rect r)?> Menu;   // the open menu, if any
         private static readonly List<MeshRenderer> _screens = new List<MeshRenderer>();
@@ -23,7 +24,7 @@ namespace QuestShade
 
         public static void BeginCamera(bool head)
         {
-            if (!head) { if (_was) { Shader.SetGlobalVector(OnId, Vector4.zero); _was = false; } return; }
+            if (!head) { if (_was) { Shader.SetGlobalVector(OnId, Vector4.zero); _was = false; Gain = 0f; } return; }
             int n = 0; float gain = 0f;
             try
             {
@@ -40,7 +41,7 @@ namespace QuestShade
             }
             catch { }
             _was = n > 0;
-            Shader.SetGlobalVector(OnId, new Vector4(n > 0 ? 1 : 0, n > 1 ? 1 : 0, n > 2 ? 1 : 0, gain));
+            Shader.SetGlobalVector(OnId, new Vector4(n > 0 ? 1 : 0, n > 1 ? 1 : 0, n > 2 ? 1 : 0, gain)); Gain = gain;
         }
 
         private static void Set(int i, Matrix4x4 m) => Shader.SetGlobalMatrix(Ids[i], m);

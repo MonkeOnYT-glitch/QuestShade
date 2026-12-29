@@ -72,6 +72,14 @@ namespace Timeline.WorldRecording
         private float actorGap = 0f;
         private readonly Stopwatch prepareTimer = new Stopwatch();
 
+        // Play in the menu gets the scene ready the same way, and then starts by itself.
+        private const float playPrepareSeconds = 0.32f;
+        private bool playWhenPrepared = false;
+        private AudioClip preparedTrack;
+        private RigmanagerRecorder waitingForExtras;
+        private float prepareStart = 0f;
+        private float slowestPrepareFrame = 0f;
+
         // How long moving everything takes, logged every ten seconds of playback.
         private readonly Stopwatch playbackTimer = new Stopwatch();
         private readonly Stopwatch recordTimer = new Stopwatch();
@@ -88,6 +96,7 @@ namespace Timeline.WorldRecording
             }
             else {
                 playHead = playHeadOverride;
+                GunRecorder.LearnFlashes(playbackRecorders);
             }
             
             playing = true;
@@ -108,7 +117,24 @@ namespace Timeline.WorldRecording
             }
         }
 
+        // Starts from the beginning once every actor is there, instead of making all of them in the first frame.
+        public void PlayWhenReady(AudioClip referenceTrack = null) {
+            playHead = preparedMoment;
+            paused = false;
+            playing = true;
+
+            BeginPreparing(playPrepareSeconds);
+            playWhenPrepared = true;
+            preparedTrack = referenceTrack;
+        }
+
         public void Pause() {
+            // Not started yet: it gets ready and then waits.
+            if (preparing && playWhenPrepared) {
+                playWhenPrepared = false;
+                return;
+            }
+
             playing = false;
             paused = true;
 
@@ -123,6 +149,8 @@ namespace Timeline.WorldRecording
         }
 
         public void BeginPreparing(float seconds) {
+            GunRecorder.LearnFlashes(playbackRecorders);
+
             int actors = 0;
             foreach (var recorder in playbackRecorders) {
                 if (recorder is RigmanagerRecorder) {
@@ -131,7 +159,11 @@ namespace Timeline.WorldRecording
             }
 
             preparing = true;
+            playWhenPrepared = false;
+            waitingForExtras = null;
             waitingForNextFrame = false;
+            prepareStart = Time.realtimeSinceStartup;
+            slowestPrepareFrame = 0f;
             nextActorAt = 0f;
             actorGap = Math.Min(0.15f, seconds / Math.Max(1, actors));
         }
@@ -143,6 +175,7 @@ namespace Timeline.WorldRecording
             }
 
             preparing = false;
+            FinishExtras();
 
             if (waitingForNextFrame) {
                 waitingForNextFrame = false;
@@ -150,6 +183,32 @@ namespace Timeline.WorldRecording
             }
 
             Pause();
+
+            if (playWhenPrepared) {
+                playWhenPrepared = false;
+                TimelineLogger.Msg($"Scene ready in {(Time.realtimeSinceStartup - prepareStart) * 1000f:0} ms, the slowest frame was {slowestPrepareFrame * 1000f:0} ms");
+                Play(preparedMoment, true, preparedTrack);
+                preparedTrack = null;
+            }
+        }
+
+        private void FinishExtras() {
+            RigmanagerRecorder rig = waitingForExtras;
+            waitingForExtras = null;
+
+            // It can have been removed in the meantime.
+            if (rig == null || !rig.initialized || !playbackRecorders.Contains(rig)) {
+                return;
+            }
+
+            try {
+                rig.InitializeExtras();
+            }
+            catch (Exception ex) {
+                TimelineLogger.Debug("Extras: " + ex.Message);
+            }
+
+            nextActorAt = Time.realtimeSinceStartup + actorGap;
         }
 
         private void Prepare() {
@@ -157,11 +216,25 @@ namespace Timeline.WorldRecording
             waitingForNextFrame = false;
             prepareTimer.Reset();
 
+            // The first one still has the button press in it.
+            if (Time.realtimeSinceStartup - prepareStart > Time.unscaledDeltaTime) {
+                slowestPrepareFrame = Math.Max(slowestPrepareFrame, Time.unscaledDeltaTime);
+            }
+
+            FinishExtras();
             UpdateScene(preparedMoment);
 
-            if (!waitingForNextFrame) {
-                FinishPreparing();
+            if (waitingForNextFrame || waitingForExtras != null) {
+                return;
             }
+
+            foreach (var recorder in playbackRecorders) {
+                if (recorder is RigmanagerRecorder rig && rig.initialized && rig.PrepareVoice()) {
+                    return;
+                }
+            }
+
+            FinishPreparing();
         }
 
         // Everything has to be loaded in the order it is listed, props look for the actors before them.
@@ -171,7 +244,7 @@ namespace Timeline.WorldRecording
             }
 
             if (recorder is RigmanagerRecorder) {
-                waitingForNextFrame = Time.realtimeSinceStartup < nextActorAt;
+                waitingForNextFrame = waitingForExtras != null || Time.realtimeSinceStartup < nextActorAt;
             }
             else {
                 waitingForNextFrame = prepareTimer.Elapsed.TotalMilliseconds > propMillisecondsPerFrame;
@@ -206,9 +279,17 @@ namespace Timeline.WorldRecording
 
         public void Stop(bool totalWipe = true, bool clearEvents = true)
         {
+            // The actors stay for the next run, so the last one needs the rest of its things.
+            if (!totalWipe) {
+                FinishExtras();
+            }
+
             playing = false;
             paused = false;
             preparing = false;
+            playWhenPrepared = false;
+            waitingForExtras = null;
+            preparedTrack = null;
 
             FinishRecording();
 
@@ -425,6 +506,14 @@ namespace Timeline.WorldRecording
             }
 
             TimelineLogger.Msg($"Playback: {playbackTimer.Elapsed.TotalMilliseconds / playbackFrames:0.00} ms per frame, {actors} actors moving right now{(recordTimer.ElapsedTicks > 0 ? $", recording {recordTimer.Elapsed.TotalMilliseconds / playbackFrames:0.00} ms per frame" : "")}");
+            if (samples > 0) {
+                double each = 1000.0 / System.Diagnostics.Stopwatch.Frequency / samples;
+                TimelineLogger.Msg($"  actors {actorTicks * each:0.00} ms, things {propTicks * each:0.00} ms ({awakeProps / (float) samples:0} moving, {sleepingProps / (float) samples:0} asleep)");
+            }
+            samples = 0;
+            actorTicks = propTicks = 0;
+            awakeProps = sleepingProps = 0;
+
             recordTimer.Reset();
 
             playbackTimer.Reset();
@@ -499,12 +588,36 @@ namespace Timeline.WorldRecording
 
         private static readonly Func<RecordingEvent, bool> takenByLivingActor = MarrowEntityRecorder.IsTakenByLivingActor;
 
+        // Where the time goes, looked at in detail on every 16th frame.
+        private int sampleIn = 0;
+        private int samples = 0;
+        private long actorTicks = 0;
+        private long propTicks = 0;
+        private int awakeProps = 0;
+        private int sleepingProps = 0;
+
         public void UpdateScene(float sceneTime) {
+            bool sample = playing && --sampleIn <= 0;
+            long since = 0;
+            if (sample) {
+                sampleIn = 16;
+                samples++;
+                since = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
+
             foreach (ObjectRecorder recorder in playbackRecorders)
             {
                 // They have no more data, they do not need to update.
                 if (recorder.takeLength < sceneTime)
                 {
+                    continue;
+                }
+
+                if (recorder.initialized && recorder.Asleep(sceneTime))
+                {
+                    if (sample) {
+                        sleepingProps++;
+                    }
                     continue;
                 }
 
@@ -527,17 +640,23 @@ namespace Timeline.WorldRecording
                         // Only loading counts, moving what is already there does not.
                         prepareTimer.Start();
 
+                        RigmanagerRecorder starting = preparing ? recorder as RigmanagerRecorder : null;
+
                         try {
-                            recorder.OnInitializedPlayback();
-                            if (preparing && recorder is RigmanagerRecorder) {
-                                nextActorAt = Time.realtimeSinceStartup + actorGap;
+                            if (starting != null) {
+                                starting.extrasLater = true;
+                                waitingForExtras = starting;
                             }
+                            recorder.OnInitializedPlayback();
                             if (recorder.hidden) {
                                 recorder.OnHide(true);
                             }
                         }
                         catch (Exception ex) {
                             // We don't want to brick the scene
+                        }
+                        if (starting != null) {
+                            starting.extrasLater = false;
                         }
                         prepareTimer.Stop();
                         recorder.initialized = true;
@@ -598,6 +717,22 @@ namespace Timeline.WorldRecording
                     }
 
                     recorder.Playback(sceneTime);
+
+                    if (prop != null && !(prop is GunRecorder)) {
+                        prop.TrySleep(sceneTime);
+                    }
+
+                    if (sample) {
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (recorder is RigmanagerRecorder) {
+                            actorTicks += now - since;
+                        }
+                        else {
+                            propTicks += now - since;
+                            awakeProps++;
+                        }
+                        since = now;
+                    }
                 }
             }
         }
@@ -706,6 +841,13 @@ namespace Timeline.WorldRecording
 
         public override void ReadFromStream(BinaryStream stream)
         {
+            var steps = ReadInSteps(stream);
+            while (steps.MoveNext()) {
+            }
+        }
+
+        public System.Collections.IEnumerator ReadInSteps(BinaryStream stream)
+        {
             MarrowEntityRecorder.ClearAllEvents();
             lastRecorderID = 1;
             playbackRecorders.Clear();
@@ -718,7 +860,12 @@ namespace Timeline.WorldRecording
 
                 SerializableRegistry.AttemptGetRecorderFromType(ID, out var playbackType);
 
-                ObjectRecorder objectRecorder = (ObjectRecorder) stream.ReadSerializableMember(playbackType);
+                ObjectRecorder objectRecorder = (ObjectRecorder) Activator.CreateInstance(playbackType);
+                var steps = objectRecorder.ReadInSteps(stream);
+                while (steps.MoveNext()) {
+                    yield return null;
+                }
+
                 if (lastRecorderID <= objectRecorder.recorderID) {
                     lastRecorderID = (ushort) (objectRecorder.recorderID + 1);
                 }
@@ -726,6 +873,7 @@ namespace Timeline.WorldRecording
                 objectRecorderIDMap.Add(objectRecorder.recorderID, objectRecorder);
 
                 playbackRecorders.Add(objectRecorder);
+                yield return null;
             }
 
             UpdateTotalTakeLength();

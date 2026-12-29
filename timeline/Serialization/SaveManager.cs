@@ -78,8 +78,108 @@ namespace Timeline.Serialization
             Tell(Saved, name);
         }
 
+        // Loading from the menu: unpacking happens on another thread, reading a little on every frame. All at once froze the
+        // game for a third of a second with eight actors.
+        private const double loadMillisecondsPerFrame = 2.5;
+
+        private static TimelineHolder loadingInto;
+        private static Task<BinaryStream> unpacking;
+        private static System.Collections.IEnumerator reading;
+        private static Action<bool> whenLoaded;
+        private static string loadingName; // QuestShade: for Loaded
+        private static readonly System.Diagnostics.Stopwatch loadTimer = new System.Diagnostics.Stopwatch();
+        private static double slowestStep;
+
+        public static bool Loading => loadingInto != null;
+
+        public static void LoadOverTime(string name, Action<bool> finished) {
+            string filePath = Path.Combine(TIMELINE_SAVE_DIRECTORY, name + TIMELINE_SAVE_EXTENSION);
+
+            CancelLoading();
+
+            if (!File.Exists(filePath)) {
+                finished(false);
+                return;
+            }
+
+            loadingInto = TimelineMainClass.timelineHolder;
+            whenLoaded = finished;
+            loadingName = name;
+            slowestStep = 0;
+            loadTimer.Restart();
+
+            // Nothing in here may touch the game, it is not its thread.
+            unpacking = Task.Run(() => {
+                BinaryStream stream = new BinaryStream(File.ReadAllBytes(filePath));
+                stream.Decompress();
+                return stream;
+            });
+        }
+
+        public static void CancelLoading() {
+            loadingInto = null;
+            unpacking = null;
+            reading = null;
+            whenLoaded = null;
+        }
+
+        public static void Update() {
+            if (loadingInto == null) {
+                return;
+            }
+
+            // Another level.
+            if (TimelineMainClass.timelineHolder != loadingInto) {
+                CancelLoading();
+                return;
+            }
+
+            if (reading == null && !unpacking.IsCompleted) {
+                return;
+            }
+
+            var step = System.Diagnostics.Stopwatch.StartNew();
+
+            try {
+                if (reading == null) {
+                    BinaryStream stream = unpacking.GetAwaiter().GetResult();
+                    int savedVersion = stream.ReadInt32();
+                    stream.binaryVersion = savedVersion;
+                    loadingInto.sessionVersion = savedVersion;
+                    reading = loadingInto.ReadInSteps(stream);
+                }
+
+                bool more = true;
+                while (more && step.Elapsed.TotalMilliseconds < loadMillisecondsPerFrame) {
+                    more = reading.MoveNext();
+                }
+                slowestStep = Math.Max(slowestStep, step.Elapsed.TotalMilliseconds);
+
+                if (more) {
+                    return;
+                }
+            }
+            catch (Exception ex) {
+                TimelineLogger.Error("The scene could not be loaded: " + ex);
+                TimelineHolder broken = loadingInto;
+                Action<bool> failed = whenLoaded;
+                CancelLoading();
+                broken.worldPlayer.RemoveAllRecorders();
+                failed(false);
+                return;
+            }
+
+            TimelineLogger.Msg($"Scene loaded in {loadTimer.ElapsedMilliseconds} ms, the longest wait in one frame was {slowestStep:0.0} ms");
+            Action<bool> done = whenLoaded;
+            CancelLoading();
+            Tell(Loaded, loadingName); // QuestShade
+            done(true);
+        }
+
         public static void LoadFromFile(string name)
         {
+            CancelLoading();
+
             string filePath = Path.Combine(TIMELINE_SAVE_DIRECTORY, name + TIMELINE_SAVE_EXTENSION);
             if (File.Exists(filePath))
             {

@@ -1,0 +1,281 @@
+diff --git a/src/mono/mono/metadata/sgen-stw.c b/src/mono/mono/metadata/sgen-stw.c
+index 3d8db9e..45c5822 100644
+--- a/src/mono/mono/metadata/sgen-stw.c
++++ b/src/mono/mono/metadata/sgen-stw.c
+@@ -93,16 +93,131 @@ update_current_thread_stack (void *start)
+ }
+ MONO_RESTORE_WARNING
+ 
++/*
++ * il2cpp has a GC of its own that stops the same threads. When both stop the world at the same moment, each can end up waiting for a thread the
++ * other one has already stopped, forever. il2cpp holds one lock for as long as it has the world stopped (GC_allocate_ml), so mono takes the same
++ * lock around its own stops: only one of them can be at it at a time.
++ * The lock has no name in the game's library. Both il2cpp_stop_gc_world and il2cpp_start_gc_world use it, so its address is read from the two of
++ * them, and only used if they agree. After a second without getting it mono goes on without, as it did before.
++ */
++#if defined(HOST_ANDROID) && defined(__aarch64__)
++#include <dlfcn.h>
++#include <sched.h>
++#include <time.h>
++#include <android/log.h>
++
++static gint32 *ml_gate_need;
++static guint8 *ml_gate_lock;
++static gboolean ml_gate_looked, ml_gate_held;
++
++static const guint32*
++ml_gate_follow (const guint32 *p)
++{
++	for (int i = 0; i < 4 && (*p & 0xFC000000u) == 0x14000000u; i++) /* b */
++		p += ((gint32)(*p << 6)) >> 6;
++	return p;
++}
++
++/* The address "adrp xN / add xN, xN, #x" builds right before the instruction that uses the lock, and the "ldr w" of GC_need_to_lock before that. */
++static gboolean
++ml_gate_read (const guint32 *p, gboolean stop, guint8 **lock, gint32 **need)
++{
++	guint64 page [32] = { 0 }, full [32] = { 0 };
++	gint32 *flag = NULL;
++	for (int i = 0; i < 20; i++) {
++		guint32 op = p [i], rd = op & 31, rn = (op >> 5) & 31;
++		if ((op & 0x9F000000u) == 0x90000000u) { /* adrp */
++			gint64 imm = (gint64)(((op >> 5) & 0x7FFFF) << 2 | ((op >> 29) & 3));
++			imm = (imm ^ 0x100000) - 0x100000;
++			page [rd] = ((guint64)(gsize)(p + i) & ~(guint64)0xFFF) + (guint64)(imm * 4096);
++			full [rd] = 0;
++		} else if ((op & 0xFFC00000u) == 0x91000000u && page [rn]) { /* add, no shift */
++			full [rd] = page [rn] + ((op >> 10) & 0xFFF);
++		} else if ((op & 0xFFC00000u) == 0xB9400000u && page [rn] && !flag) { /* ldr w */
++			flag = (gint32*)(gsize)(page [rn] + ((op >> 10) & 0xFFF) * 4);
++		} else if ((stop && (op & 0xFFFFFC00u) == 0x085FFC00u) || (!stop && (op & 0xFFFFFC1Fu) == 0xC89FFC1Fu)) { /* ldaxrb / stlr xzr */
++			if (!full [rn] || !flag)
++				return FALSE;
++			*lock = (guint8*)(gsize)full [rn];
++			*need = flag;
++			return TRUE;
++		} else if (op == 0xD65F03C0u) { /* ret */
++			return FALSE;
++		}
++	}
++	return FALSE;
++}
++
++static void
++ml_gate_find (void)
++{
++	void *lib = dlopen ("libil2cpp.so", RTLD_NOW | RTLD_NOLOAD);
++	if (!lib)
++		return; /* the game isn't loaded yet: look again next time */
++	ml_gate_looked = TRUE;
++	const guint32 *stop = (const guint32*)dlsym (lib, "il2cpp_stop_gc_world"), *start = (const guint32*)dlsym (lib, "il2cpp_start_gc_world");
++	guint8 *a = NULL, *b = NULL;
++	gint32 *na = NULL, *nb = NULL;
++	gboolean ok = stop && start && ml_gate_read (ml_gate_follow (stop), TRUE, &a, &na) && ml_gate_read (ml_gate_follow (start), FALSE, &b, &nb)
++		&& a == b && na == nb && ((gsize)a & 7) == 0;
++	if (ok) {
++		ml_gate_need = na;
++		ml_gate_lock = a;
++	}
++	__android_log_print (ANDROID_LOG_INFO, "MonoGate", ok ? "taking turns with il2cpp's GC" : "il2cpp's GC lock wasn't found, not taking turns");
++}
++
++static void
++ml_gate_enter (void)
++{
++	if (!ml_gate_looked)
++		ml_gate_find ();
++	if (!ml_gate_lock || !*(volatile gint32*)ml_gate_need)
++		return;
++	for (int i = 0; i < 64; i++) {
++		if (!__atomic_test_and_set (ml_gate_lock, __ATOMIC_ACQUIRE)) {
++			ml_gate_held = TRUE;
++			return;
++		}
++		if (i > 16)
++			sched_yield ();
++	}
++	for (int i = 0; i < 10000; i++) {
++		struct timespec t = { 0, 100000 };
++		nanosleep (&t, NULL);
++		if (!__atomic_test_and_set (ml_gate_lock, __ATOMIC_ACQUIRE)) {
++			ml_gate_held = TRUE;
++			return;
++		}
++	}
++	__android_log_print (ANDROID_LOG_WARN, "MonoGate", "il2cpp's GC kept its lock for over a second, going on without it");
++}
++
++static void
++ml_gate_leave (void)
++{
++	if (!ml_gate_held)
++		return;
++	ml_gate_held = FALSE;
++	__atomic_store_n ((guint64*)(void*)ml_gate_lock, 0, __ATOMIC_RELEASE); /* the same 8 bytes il2cpp clears */
++}
++#else
++#define ml_gate_enter() do { } while (0)
++#define ml_gate_leave() do { } while (0)
++#endif
++
+ static void
+ acquire_gc_locks (void)
+ {
+ 	LOCK_INTERRUPTION;
+ 	mono_thread_info_suspend_lock ();
++	ml_gate_enter ();
+ }
+ 
+ static void
+ release_gc_locks (void)
+ {
++	ml_gate_leave ();
+ 	mono_thread_info_suspend_unlock ();
+ 	UNLOCK_INTERRUPTION;
+ }
+diff --git a/src/mono/mono/utils/mono-threads-coop.c b/src/mono/mono/utils/mono-threads-coop.c
+index 4f3ea53..594cc70 100644
+--- a/src/mono/mono/utils/mono-threads-coop.c
++++ b/src/mono/mono/utils/mono-threads-coop.c
+@@ -582,6 +582,11 @@ threads_suspend_policy_default (void)
+ {
+ #if defined (ENABLE_COOP_SUSPEND)
+ 	return MONO_THREADS_SUSPEND_FULL_COOP;
++#elif defined (HOST_ANDROID)
++	/* Hybrid asks a running thread to stop and then waits until it gets around to it. A thread that is inside il2cpp (the game calls back and
++	 * forth all the time, and not every way in tells mono about it) may never do: it can be waiting for something that a stopped thread holds.
++	 * So stop them all with a signal, wherever they are. */
++	return MONO_THREADS_SUSPEND_FULL_PREEMPTIVE;
+ #elif defined (ENABLE_HYBRID_SUSPEND)
+ 	return MONO_THREADS_SUSPEND_HYBRID;
+ #else
+diff --git a/src/mono/mono/utils/mono-threads-posix-signals.c b/src/mono/mono/utils/mono-threads-posix-signals.c
+index 3f9f4af..b8eb432 100644
+--- a/src/mono/mono/utils/mono-threads-posix-signals.c
++++ b/src/mono/mono/utils/mono-threads-posix-signals.c
+@@ -29,6 +29,25 @@
+ #include "mono-threads-debug.h"
+ #include "mono-threads-coop.h"
+ 
++/*
++ * il2cpp's own GC stops its threads with SIGPWR and SIGXCPU, the same two mono uses on Android. With both in one process a signal can end up
++ * with the wrong one: il2cpp's handler then runs on a thread it doesn't know and crashes, or a wakeup gets lost. 64 bit Android has working
++ * realtime signals, so mono takes free ones of its own there. il2cpp's two stay open while mono has a thread stopped, otherwise the two
++ * collectors can end up waiting for each other.
++ */
++#if defined(HOST_ANDROID) && !defined(__LP64__)
++#define ML_SHARED_SIGNALS 1
++#endif
++
++static void
++ml_leave_il2cpp_signals_open (sigset_t *set)
++{
++#if defined(HOST_ANDROID) && !defined(ML_SHARED_SIGNALS)
++	sigdelset (set, SIGPWR);
++	sigdelset (set, SIGXCPU);
++#endif
++}
++
+ gint
+ mono_threads_suspend_search_alternative_signal (void)
+ {
+@@ -227,6 +246,20 @@ ml_v2_signal_generic_handler(int _dummy, siginfo_t* info, void* context)
+ 
+     THREADS_SUSPEND_DEBUG("[%p] [%d] is registered thread", mono_native_thread_id_get(), info->si_signo);
+ 
++    /*
++     * Nobody else had a handler on this signal when we took it (we use realtime signals of our own), so it can only be from us.
++     * Going by suspend_source here is a race: the thread says it has resumed before it resets suspend_source, and the next
++     * suspend can start in between. That one then failed the assert in mono_threads_pthread_kill, or its signal was dropped.
++     */
++    if (!merged->original->sa_sigaction) {
++        gboolean saveHp = merged->new->sa_sigaction == suspend_signal_handler;
++        int hp_index = saveHp ? mono_hazard_pointer_save_for_signal_handler () : 0;
++        merged->new->sa_sigaction(_dummy, info, context);
++        if (saveHp)
++            mono_hazard_pointer_restore_for_signal_handler (hp_index);
++        goto done;
++    }
++
+     int hp_save_index;
+     gboolean shouldSaveHandler = info->si_signo == suspend_signal_num;
+ 
+@@ -334,6 +367,7 @@ signal_add_handler (int signo, void (*handler)(int, siginfo_t *, void *), int fl
+ 
+ 	managed_sa->sa_sigaction = handler;
+ 	sigfillset (&managed_sa->sa_mask);
++	ml_leave_il2cpp_signals_open (&managed_sa->sa_mask);
+ 	managed_sa->sa_flags = SA_SIGINFO | flags;
+ 
+ 	ret = sigaction (signo, managed_sa, old_sa);
+@@ -356,6 +390,7 @@ signal_add_handler (int signo, void (*handler)(int, siginfo_t *, void *), int fl
+ 	struct sigaction sa;
+ 	sa.sa_sigaction = ml_v2_signal_generic_handler;
+ 	sigfillset(&sa.sa_mask);
++	ml_leave_il2cpp_signals_open (&sa.sa_mask);
+ 	sa.sa_flags = managed_sa->sa_flags | old_sa->sa_flags;
+ 
+ 	ret = sigaction(signo, &sa, NULL);
+@@ -365,7 +400,7 @@ signal_add_handler (int signo, void (*handler)(int, siginfo_t *, void *), int fl
+ static int
+ abort_signal_get (void)
+ {
+-#if defined(HOST_ANDROID)
++#if defined(ML_SHARED_SIGNALS)
+ 	return SIGTTIN;
+ #elif defined (__OpenBSD__)
+ 	return SIGUSR1;
+@@ -384,7 +419,7 @@ abort_signal_get (void)
+ static int
+ suspend_signal_get (void)
+ {
+-#if defined(HOST_ANDROID)
++#if defined(ML_SHARED_SIGNALS)
+ 	return SIGPWR;
+ #elif defined (SIGRTMIN)
+ 	static int suspend_signum = -1;
+@@ -403,7 +438,7 @@ suspend_signal_get (void)
+ static int
+ restart_signal_get (void)
+ {
+-#if defined(HOST_ANDROID)
++#if defined(ML_SHARED_SIGNALS)
+ 	return SIGXCPU;
+ #elif defined (SIGRTMIN)
+ 	static int restart_signum = -1;
+@@ -438,6 +473,7 @@ mono_threads_suspend_init_signals (void)
+ 	restart_signal_num = restart_signal_get ();
+ 
+ 	sigfillset (&suspend_signal_mask);
++	ml_leave_il2cpp_signals_open (&suspend_signal_mask);
+ 	sigdelset (&suspend_signal_mask, restart_signal_num);
+ 
+ 	sigemptyset (&suspend_ack_signal_mask);
+@@ -464,7 +500,7 @@ mono_threads_suspend_init_signals (void)
+ 	On 32bits arm Android, signals with values >=32 are not usable as their headers ship a broken sigset_t.
+ 	See 5005c6f3fbc1da584c6a550281689cc23f59fe6d for more details.
+ 	*/
+-#ifdef HOST_ANDROID
++#ifdef ML_SHARED_SIGNALS
+ 	g_assert (suspend_signal_num < 32);
+ 	g_assert (restart_signal_num < 32);
+ 	g_assert (abort_signal_num < 32);
+diff --git a/src/mono/mono/utils/mono-threads-posix.c b/src/mono/mono/utils/mono-threads-posix.c
+index 4a7fefd..9c736b5 100644
+--- a/src/mono/mono/utils/mono-threads-posix.c
++++ b/src/mono/mono/utils/mono-threads-posix.c
+@@ -171,11 +171,8 @@ mono_threads_pthread_kill (MonoThreadInfo *info, int signum)
+ {
+ 	THREADS_SUSPEND_DEBUG ("sending signal %d to %p[%p]\n", signum, info, mono_thread_info_get_tid (info));
+ 
+-	if (info->suspend_source_locked) {
+-		g_assert(info->suspend_source == MONO_THREAD_SUSPEND_SOURCE_RUNTIME);
+-	} else {
+-		info->suspend_source = MONO_THREAD_SUSPEND_SOURCE_RUNTIME;
+-	}
++	/* No assert when it is locked: the thread may still be on its way out of the last signal, see ml_v2_signal_generic_handler. */
++	info->suspend_source = MONO_THREAD_SUSPEND_SOURCE_RUNTIME;
+ 
+ 	const int signal_queue_ovf_retry_count G_GNUC_UNUSED = 5;
+ 	const gulong signal_queue_ovf_sleep_us G_GNUC_UNUSED = 10 * 1000; /* 10 milliseconds */

@@ -38,7 +38,7 @@ namespace QuestShade
     {
         private static Material _mat; private static CommandBuffer _cb; private static Matrix4x4 _one;
         private static RenderTexture[] _down, _up; private static RenderTexture _out, _lamps, _disc;
-        private static int _w, _h, _sizes; private static float _spread; private static bool _dead, _new, _shown, _rec, _recFlare, _recGlow; private static float _off; private static int _skipped;
+        private static int _w, _h, _sizes; private static float _spread; private static bool _square, _dead, _new, _shown, _rec, _recFlare, _recGlow; private static float _off; private static int _skipped;
         private static RenderTextureDescriptor _like; private static RenderTargetIdentifier _recLevel;
         private static float _amount, _power = 2f, _weight = 1f, _flare; private static Color _tint = Color.white;
 
@@ -59,6 +59,7 @@ namespace QuestShade
         private static void Send()
         {
             if (_mat == null || _sizes == 0) return;
+            bool square = Mathf.Abs(_power - 2f) < 0.02f && _mat.passCount > 8; if (square != _square) { _square = square; _rec = false; }
             bool glow = _amount > 0f; float much = glow ? _amount * Glow.Even(_sizes, _weight) : 1f;
             _mat.SetVector(Glow.A, new Vector4(_power, 1f, 4f, glow ? _weight : 1f));
             _mat.SetVector(Glow.B, glow ? new Vector4(_tint.r * much, _tint.g * much, _tint.b * much, 2f) : new Vector4(1f, 1f, 1f, 0f));
@@ -166,7 +167,7 @@ namespace QuestShade
             var cb = _cb ??= new CommandBuffer { name = "QuestShade glow" }; cb.Clear();
             int last = _sizes - 1;
             cb.SetGlobalTexture(InId, level);
-            Step(cb, _down[0], 0, new Vector4(1f / _w, 1f / _h, 0f, 0f));
+            Step(cb, _down[0], _square ? 8 : 0, new Vector4(1f / _w, 1f / _h, 0f, 0f));
             for (int i = 1; i <= last; i++) { cb.SetGlobalTexture(InId, Id(_down[i - 1])); Step(cb, _down[i], 1, new Vector4(1f / _down[i - 1].width, 1f / _down[i - 1].height, 0f, 0f)); }
             if (flare)
             {

@@ -144,10 +144,39 @@ namespace QuestShade
                     *(int*)(p + _oStoreD) = 0;
                 }
             }
-            ref var rec = ref Scene((RenderTargetIdentifier*)(r + _oColor), (RenderTargetIdentifier*)(r + _oDepth), (RenderTargetIdentifier*)(xr + _oEye), keep);
+            ref var rec = ref Scene((RenderTargetIdentifier*)(r + _oColor), (RenderTargetIdentifier*)(r + _oDepth), (RenderTargetIdentifier*)(xr + _oEye), keep, Lens(xr));
             var ctx = *(ScriptableRenderContext*)&context;
             Say("bind: run"); ctx.ExecuteCommandBuffer(rec.Cb); Say("bind: done");
             _bound = true;
+        }
+
+        // The corners the lens never shows. The headset hands their shape to the engine, but the engine only draws it where a triangle can pick its eye
+        // by itself, which the Quest can't. Covered up first, nothing of the level gets worked out there.
+        public static bool LensOn = true;
+        private static int _oMask = -1, _oMaskMat = -1, _lensPass; private static Mesh _lens; private static Material _lensMat; private static IntPtr _lensAt = (IntPtr)1; private static bool _lensDead;
+        private static IntPtr Lens(byte* xr)
+        {
+            if (_lensDead || !LensOn) return IntPtr.Zero;
+            try
+            {
+                if (_oMask < 0) { _oMask = Off(typeof(XRPass), "occlusionMeshCombined"); _oMaskMat = Off(typeof(XRPass), "occlusionMeshMaterial"); if (_oMask < 16) { _lensDead = true; return IntPtr.Zero; } }
+                IntPtr at = *(IntPtr*)(xr + _oMask);
+                if (at == _lensAt) return _lens != null ? at : IntPtr.Zero;
+                _lensAt = at; _lens = null;
+                if (at == IntPtr.Zero) { Mod.Log.Msg("Lens corners: the headset gave no shape" + (_oMaskMat >= 16 && *(IntPtr*)(xr + _oMaskMat) == IntPtr.Zero ? " (the game has no shader for it)" : "")); return IntPtr.Zero; }
+                if (_lensMat == null)
+                {
+                    if (ShaderPack.HeadGlow == null) { _lensDead = true; return IntPtr.Zero; }
+                    _lensMat = new Material(ShaderPack.HeadGlow) { name = "QuestShade_LensMask", hideFlags = HideFlags.HideAndDontSave };
+                    ShaderPack.SetStereo(_lensMat, true); _lensPass = _lensMat.FindPass("LensMask");
+                    if (_lensPass < 0) { _lensDead = true; return IntPtr.Zero; }
+                }
+                var m = new Mesh(at); int n = m.vertexCount; var b = m.bounds;
+                Mod.Log.Msg($"Lens corners: {n} points, {b.min.x:0.00},{b.min.y:0.00} to {b.max.x:0.00},{b.max.y:0.00}");
+                if (n < 3) return IntPtr.Zero;
+                _lens = m; return at;
+            }
+            catch (Exception e) { _lensDead = true; Mod.Log.Warning("Lens corners: not skipped (" + e.Message + ")"); return IntPtr.Zero; }
         }
 
         private static Color _back; private static int _backAt = -1000;
@@ -156,7 +185,7 @@ namespace QuestShade
         private struct Rec
         {
             public CommandBuffer Cb, End; public Pic Color, Depth, Eye; public bool Keep; public Color Back;
-            public bool EndDepth, EndGamma; public IntPtr EndMat; public Rect EndRect;
+            public IntPtr Mask; public bool EndDepth, EndGamma; public int EndWay; public IntPtr EndMat; public Rect EndRect;
         }
         private struct Pic { public long A, B, C, D, E; public bool Is(Pic o) => A == o.A && B == o.B && C == o.C && D == o.D && E == o.E; }
         private static readonly Rec[] _recs = new Rec[4]; private static int _recNext, _recNow;
@@ -178,7 +207,7 @@ namespace QuestShade
             if (*(long*)(l + 24) != 2) throw new Exception("a list of " + what + " looks different");
             return l;
         }
-        private static ref Rec Scene(RenderTargetIdentifier* color, RenderTargetIdentifier* depth, RenderTargetIdentifier* eye, bool keep)
+        private static ref Rec Scene(RenderTargetIdentifier* color, RenderTargetIdentifier* depth, RenderTargetIdentifier* eye, bool keep, IntPtr mask)
         {
             if (Time.frameCount - _backAt > 30) { _backAt = Time.frameCount; _back = _cam.backgroundColor.linear; }
             var back = _back; Pic c = *(Pic*)color, d = *(Pic*)depth, e = *(Pic*)eye;
@@ -187,7 +216,7 @@ namespace QuestShade
             if (slot < 0) { slot = _recNext; _recNext = (_recNext + 1) % _recs.Length; }
             _recNow = slot;
             ref var o = ref _recs[slot];
-            if (o.Cb != null && o.Eye.Is(e) && o.Color.Is(c) && o.Depth.Is(d) && o.Keep == keep && o.Back.r == back.r && o.Back.g == back.g && o.Back.b == back.b && o.Back.a == back.a) return ref o;
+            if (o.Cb != null && o.Eye.Is(e) && o.Color.Is(c) && o.Depth.Is(d) && o.Keep == keep && o.Mask == mask && o.Back.r == back.r && o.Back.g == back.g && o.Back.b == back.b && o.Back.a == back.a) return ref o;
             if (_pics == IntPtr.Zero)
             {
                 Say("lists: make");
@@ -205,6 +234,8 @@ namespace QuestShade
             Say("lists: fill"); var into = (RenderTargetIdentifier*)(_pics + 32); into[0] = *color; into[1] = *eye; Say("lists: filled");
             _target(o.Cb.Pointer, _pics, depth, _load, _store, (int)RenderBufferLoadAction.DontCare, (int)(keep ? RenderBufferStoreAction.Store : RenderBufferStoreAction.DontCare), 0, (int)CubemapFace.Unknown, -1);
             Say("target set"); o.Cb.ClearRenderTarget(true, true, back);
+            if (mask != IntPtr.Zero) o.Cb.DrawMesh(_lens, Matrix4x4.identity, _lensMat, 0, _lensPass);
+            o.Mask = mask;
             o.Color = c; o.Depth = d; o.Eye = e; o.Keep = keep; o.Back = back; o.EndMat = IntPtr.Zero;
             return ref o;
         }
@@ -248,12 +279,22 @@ namespace QuestShade
         // True: the engine's last step couldn't be reached at all, so there is no place for a glow.
         public static bool Missing => _attached && _endGame == null;
 
+        // Brighter than white in 4 bytes a pixel instead of 8: half as much to write and read back, and never more than 1 of 255 apart.
+        private static UnityEngine.Experimental.Rendering.GraphicsFormat _light;
+        private static UnityEngine.Experimental.Rendering.GraphicsFormat Light()
+        {
+            if (_light != UnityEngine.Experimental.Rendering.GraphicsFormat.None) return _light;
+            const UnityEngine.Experimental.Rendering.GraphicsFormat small = UnityEngine.Experimental.Rendering.GraphicsFormat.B10G11R11_UFloatPack32;
+            bool ok = SystemInfo.IsFormatSupported(small, UnityEngine.Experimental.Rendering.FormatUsage.Blend) && SystemInfo.IsFormatSupported(small, UnityEngine.Experimental.Rendering.FormatUsage.Linear);
+            return _light = ok ? small : UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat;
+        }
+
         // A small two-eye picture like the ones the game draws into. hdr: brighter than white, and in finer steps.
         public static RenderTexture Picture(RenderTextureDescriptor like, int w, int h, bool hdr, string name)
         {
             int* a = (int*)&like;
             a[0] = w; a[1] = h; a[2] = 1; a[3] = 2; a[_oMips] = 1; a[_oStencil] = a[_oStencil2] = 0;
-            a[_oFormat] = (int)(hdr ? UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat : UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB);
+            a[_oFormat] = (int)(hdr ? Light() : UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB);
             a[_oFlags] = (a[_oFlags] & ~(1 | 2 | 4 | 1024)) | (hdr ? 0 : 4); // no smaller copies, never resized
             var rt = new RenderTexture(like) { name = name, hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             if (!rt.Create()) throw new Exception("no picture for " + name);
@@ -266,22 +307,69 @@ namespace QuestShade
             ref var o = ref _recs[_recNow];
             var rect = *(Rect*)(cam + _oRect); bool gamma = (((int*)(xr + _oEyeDesc))[_oFlags] & 4) == 0;
             float* a = (float*)&rect; var was = o.EndRect; float* b = (float*)&was;
-            if (o.EndMat != _matAt || o.EndDepth != _depth || o.EndGamma != gamma || a[0] != b[0] || a[1] != b[1] || a[2] != b[2] || a[3] != b[3])
+            int way = Way((RenderTextureDescriptor*)(cam + _oDesc));
+            if (o.EndMat != _matAt || o.EndWay != way || o.EndDepth != _depth || o.EndGamma != gamma || a[0] != b[0] || a[1] != b[1] || a[2] != b[2] || a[3] != b[3])
             {
                 var cb = o.End ??= new CommandBuffer { name = "QuestShade last step" };
                 cb.Clear();
                 if (gamma) cb.EnableShaderKeyword("_LINEAR_TO_SRGB_CONVERSION"); // (the engine switches this off again at the start of every camera)
                 cb.SetGlobalTexture(SourceId, *(RenderTargetIdentifier*)(r + _oColor));
                 if (_depth) cb.SetGlobalTexture(DepthId, *(RenderTargetIdentifier*)(r + _oDepth));
+                if (way > 0)
+                {
+                    // Where can a shadow be at all? One pixel per square of 16.
+                    cb.SetRenderTarget(new RenderTargetIdentifier(_squares, 0, CubemapFace.Unknown, -1), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
+                    cb.SetViewport(new Rect(0f, 0f, _sqX, _sqY));
+                    cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, 0f, 0f));
+                    cb.DrawProcedural(_one, _mat, 3, MeshTopology.Quads, 4);
+                    cb.SetGlobalTexture(SquareTexId, new RenderTargetIdentifier(_squares, 0, CubemapFace.Unknown, -1));
+                }
                 cb.SetRenderTarget(*(RenderTargetIdentifier*)(xr + _oEye), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
+                if (way > 0) cb.ClearRenderTarget(false, true, Color.black, 1f); // the squares behind the edge of the lens aren't drawn at all
                 cb.SetViewport(rect);
                 cb.SetGlobalVector(ScaleId, _flip);
-                cb.DrawProcedural(_one, _mat, 0, MeshTopology.Quads, 4);
-                o.EndMat = _matAt; o.EndDepth = _depth; o.EndGamma = gamma; o.EndRect = rect;
+                if (way > 0)
+                {
+                    // Every square once, by the smallest program that can do it. (With clouds, the lamp squares are done by the big one.)
+                    int light = (way & 2) != 0 ? 2 : 1; bool lamp = (way & 4) != 0;
+                    int n = _sqX * _sqY * 6;
+                    cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, -1f, 0.06f)); cb.DrawProcedural(_one, _mat, light, MeshTopology.Triangles, n);
+                    if (lamp) { cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, 0.25f, 0.75f)); cb.DrawProcedural(_one, _mat, 4, MeshTopology.Triangles, n); }
+                    cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, lamp ? 0.75f : 0.25f, 2f)); cb.DrawProcedural(_one, _mat, 0, MeshTopology.Triangles, n);
+                    cb.SetGlobalVector(SquaresId, Vector4.zero);
+                }
+                else cb.DrawProcedural(_one, _mat, 0, MeshTopology.Quads, 4);
+                o.EndWay = way; o.EndMat = _matAt; o.EndDepth = _depth; o.EndGamma = gamma; o.EndRect = rect;
             }
             var ctx = *(ScriptableRenderContext*)&context;
             Say("end: run"); ctx.ExecuteCommandBuffer(o.End); Say("end: done");
             _missed = 0; _drawn++;
+        }
+
+        // Most of what you see has no shadow anywhere near it, and still every pixel ran the whole shadow program, which costs more than the level itself.
+        // So it only runs in the squares of the picture where one of the lights has something in its way. The rest looks exactly the same without it.
+        // 0 = not now, 1 = on, + 2 = there are clouds, + 4 = a lamp or the flashlight is on.
+        public static bool Shadows, Sky; public static int Test; // Test: 1 = off, 2 = the lamp gets no program of its own
+        private static readonly int SquaresId = Shader.PropertyToID("_QS_Squares"), SquareTexId = Shader.PropertyToID("_QS_SquareTex");
+        private static RenderTexture _squares; public static int SquareSide = 16; private static int _sqSide, _sqX, _sqY, _sqW, _sqH; private static bool _sqBad, _sqSaid;
+        private static int Way(RenderTextureDescriptor* like)
+        {
+            if (!Shadows || !_depth || _sqBad || Test == 1 || Panels.Gain > 1f) return 0;
+            int w = ((int*)like)[0], h = ((int*)like)[1];
+            if (_squares == null || _sqSide != SquareSide || w != _sqW || h != _sqH || !_squares.IsCreated())
+            {
+                if (_mat.passCount < 5) { _sqBad = true; return 0; }
+                try
+                {
+                    if (_squares != null) { _squares.Release(); UnityEngine.Object.Destroy(_squares); _squares = null; }
+                    _sqW = w; _sqH = h; _sqX = Math.Max(1, (w + SquareSide / 2) / SquareSide); _sqY = Math.Max(1, (h + SquareSide / 2) / SquareSide); _sqSide = SquareSide;
+                    _squares = Picture(*like, _sqX, _sqY, false, "QuestShade_Squares"); _squares.filterMode = FilterMode.Point;
+                    for (int i = 0; i < _recs.Length; i++) _recs[i].EndMat = IntPtr.Zero;
+                    if (!_sqSaid) { _sqSaid = true; Mod.Log.Msg($"Headset picture: shadows are only worked out where there can be some ({_sqX}x{_sqY} squares)"); }
+                }
+                catch (Exception e) { _sqBad = true; Mod.Log.Warning("Headset picture: shadows are worked out everywhere (" + e.Message + ")"); return 0; }
+            }
+            return 1 | (Sky ? 2 : ShadowMap.LampOn && Test != 2 ? 4 : 0);
         }
 
         private static void Depth(IntPtr context, byte* data)
@@ -453,10 +541,18 @@ namespace QuestShade
             {
                 _starts = 0;
                 try { if (File.Exists(File1)) { var s = File.ReadAllText(File1).Split(' '); if (s.Length == 2 && s[0] == Mod.BuildVersion) int.TryParse(s[1], out _starts); } } catch { }
-                if (_starts >= 1) { _guard = false; Fail("the game closed right after it started last time, delete headset-picture.try to try again"); return false; }
+                if (_starts >= 2) { _guard = false; Fail("the game closed right after it started twice in a row, delete headset-picture.try to try again"); return false; }
             }
-            try { File.WriteAllText(File1, Mod.BuildVersion + " " + (_starts + 1)); _guard = true; } catch { }
+            try { File.WriteAllText(File1, Mod.BuildVersion + " " + (_starts + 1)); _guard = true; _paused = false; } catch { }
             return true;
+        }
+        // Closing the game (Quest menu, headset off, our own restart) isn't a crash: the note only counts while the game is in front.
+        private static bool _paused;
+        public static void Front(bool front)
+        {
+            if (!_guard || front == !_paused) return;
+            _paused = !front;
+            try { if (front) File.WriteAllText(File1, Mod.BuildVersion + " " + (_starts + 1)); else File.Delete(File1); } catch { }
         }
         private static void Done() { if (!_guard) return; _guard = false; _starts = 0; try { File.Delete(File1); } catch { } }
 

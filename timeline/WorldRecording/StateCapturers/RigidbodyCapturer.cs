@@ -22,7 +22,7 @@ namespace Timeline.WorldRecording.StateCapturers
 
         MarrowBody cachedBody;
 
-        Vector3 lastPosition = Vector3.zero;
+        Vector3 lastPosition = default;
         public override byte SerializeableID => (byte) TimelineSerializedTypes.RIGIDBODY_CAPTURER;
 
         public RigidbodyCapturer(Rigidbody targetObject) : base(targetObject.gameObject)
@@ -93,6 +93,10 @@ namespace Timeline.WorldRecording.StateCapturers
                     }
                 }
             }
+        }
+
+        internal override float StillUntil(float sceneTime) {
+            return moveWithVelocity ? 0f : base.StillUntil(sceneTime);
         }
 
         public void VelocityMove(Rigidbody body, Vector3 targetPos, Quaternion targetRot)

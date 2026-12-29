@@ -28,7 +28,7 @@ using static MelonLoader.MelonLogger;
 namespace Timeline
 {
     public static class TimelineModInfo {
-        public const string VERSION = "0.6.1";
+        public const string VERSION = "0.7.2";
     }
     public class TimelineMainClass : MelonMod
     {
@@ -68,10 +68,39 @@ namespace Timeline
 
             TimelineAssets.LoadAssets(uiBundle);
 
+            // QuestShade: the updater is left out, QuestShade updates this copy.
             BonemenuHandler.Initialize();
             
 
             SerializableRegistry.RegisterAll();
+
+            try {
+                TimelineGore.Mod.Start(BonemenuHandler.gorePage);
+            }
+            catch (Exception ex) {
+                TimelineLogger.Error("Gore could not start: " + ex);
+            }
+        }
+
+        public override void OnUpdate()
+        {
+            // Gore comes after the actors have moved.
+            try {
+                UpdateTimeline();
+            }
+            finally {
+                TimelineGore.Mod.Update();
+            }
+        }
+
+        public override void OnFixedUpdate()
+        {
+            TimelineGore.Mod.FixedUpdate();
+        }
+
+        public override void OnLateUpdate()
+        {
+            TimelineGore.Mod.LateUpdate();
         }
         
         // We need it early
@@ -90,6 +119,7 @@ namespace Timeline
 
         private void InitializeTimeline() {
             RuntimeCapturedAssets.CaptureAssets();
+            BoneMover.Prepare();
 
             // TODO: Move this somewhere else
             AudioSourceComponentManager.cachedAudioSources.Clear();
@@ -114,12 +144,13 @@ namespace Timeline
             TimelineLogger.Debug("UI Started!");
         }
 
-        public override void OnUpdate()
+        private void UpdateTimeline()
         {
             // QuestShade: the game limits deltaTime to 1/30 s, so below 30 fps scenes ran too slowly and drifted away from the voices.
             lastDeltaTime = Mathf.Min(Time.unscaledDeltaTime, 0.25f) * Time.timeScale;
 
             TimelineAudioManager.UpdateMicrophone();
+            SaveManager.Update();
 
             if (waitingForInit) {
                 initTime -= lastDeltaTime;

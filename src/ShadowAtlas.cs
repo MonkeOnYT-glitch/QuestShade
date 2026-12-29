@@ -6,32 +6,39 @@ using UnityEngine.Rendering;
 
 namespace QuestShade
 {
-    internal sealed class Caster { public Renderer R; public IntPtr P; public Material[] M; public IntPtr[] MP; public SkinnedMeshRenderer Woken; public bool Npc; public float Room = 0.03f; } // Room: how far it may reach outside its bounds (m)
+    internal sealed class Caster { public Renderer R; public IntPtr P; public Material[] M; public IntPtr[] MP; public SkinnedMeshRenderer Woken; public bool Npc; public float Room = 0.03f; public Caster[] Levels; public int Level; } // Levels: the same body part in less and less detail; Room: how far it may reach outside its bounds (m)
 
     // The map that is drawn every frame, packed. It covers 16 m plus a close-up around you, and nearly all of that was empty: 8 million dots cleared,
     // written out and read back in every frame, for a body, a gun and a few NPCs. Now only the squares around those things exist, side by side in a small
     // picture. The dots are the very same ones, so shadows look exactly as before; the small copy (ShadowTiles) tells the headset pass where each square went.
     internal static unsafe class ShadowAtlas
     {
-        private const int Half = 64, MaxGroups = 16;                     // squares across one half of the whole map, each way
+        private const int Half = 64; public const int MaxGroups = 16;                    // squares across one half of the whole map, each way
         private struct Area { public bool Near; public int X0, Y0, X1, Y1, AX, AY, Into; public int W => X1 - X0; public int H => Y1 - Y0; }
         private struct Thing { public Caster C; public int Near, Far; }
         private static Area[] _areas = new Area[64]; private static int _n;
         private static readonly List<Thing> _things = new List<Thing>(); private static readonly List<int> _live = new List<int>();
-        private static readonly int[] SizeW = { 32, 48, 32, 64, 48, 64, 64, 96, 128 }, SizeH = { 32, 32, 48, 32, 48, 48, 64, 64, 64 };
+        private static readonly int[] SizeW = { 32, 48, 32, 64, 48, 64, 80, 64, 96, 80, 96, 112, 128 }, SizeH = { 32, 32, 48, 32, 48, 48, 48, 64, 48, 64, 64, 64, 64 }; // (smallest first)
         private static int _size = -1; private static float _smallerAt;
         private static float _range, _near; private static int _res, _guardN; private static Vector3 _c, _nc, _r, _u;
         private static readonly int ZoomId = Shader.PropertyToID("_QS_SMZoom"), PlaceId = Shader.PropertyToID("_QS_SMPlace"), PackId = Shader.PropertyToID("_QS_SMPack");
-        public static RenderTexture Map { get; private set; }
+        public static RenderTexture Map { get; private set; } public static RenderTexture Few { get; private set; } private static bool _few;
         public static string Now => Map == null ? "" : $"{Map.width}x{Map.height}";
 
         // The frame starts. center, nearAt: the middle of both halves; right, up: seen from the sun.
         public static void Begin(int res, float range, float near, Vector3 center, Vector3 nearAt, Vector3 right, Vector3 up, bool soft)
-        { _res = res; _range = range; _near = near; _c = center; _nc = nearAt; _r = right; _u = up; _guardN = soft ? 4 : 3; _n = 0; _things.Clear(); }
+        { _few = soft; _res = res; _range = range; _near = near; _c = center; _nc = nearAt; _r = right; _u = up; _guardN = 3; _n = 0; _things.Clear(); }
 
         public static void Add(Caster c)
         {
             var b = Fast.Bounds(c.R, c.P);
+            if (_few)
+            {
+                float x = (b.X - _c.x) * _r.x + (b.Y - _c.y) * _r.y + (b.Z - _c.z) * _r.z, y = (b.X - _c.x) * _u.x + (b.Y - _c.y) * _u.y + (b.Z - _c.z) * _u.z, far = _range + c.Room;
+                // (Broken bounds are never outside.)
+                if (Math.Abs(x) - Math.Abs(_r.x) * b.EX - Math.Abs(_r.y) * b.EY - Math.Abs(_r.z) * b.EZ > far || Math.Abs(y) - Math.Abs(_u.x) * b.EX - Math.Abs(_u.y) * b.EY - Math.Abs(_u.z) * b.EZ > far) return;
+                Thing f; f.C = c; f.Near = -1; f.Far = 0; _things.Add(f); return;
+            }
             float ea = Math.Abs(_r.x) * b.EX + Math.Abs(_r.y) * b.EY + Math.Abs(_r.z) * b.EZ + c.Room, ee = Math.Abs(_u.x) * b.EX + Math.Abs(_u.y) * b.EY + Math.Abs(_u.z) * b.EZ + c.Room;
             float a = (b.X - _nc.x) * _r.x + (b.Y - _nc.y) * _r.y + (b.Z - _nc.z) * _r.z, e = (b.X - _nc.x) * _u.x + (b.Y - _nc.y) * _u.y + (b.Z - _nc.z) * _u.z;
             Thing t; t.C = c; t.Near = Place(true, a, e, ea, ee, _near, _guardN);
@@ -90,15 +97,22 @@ namespace QuestShade
             _areas[a].Into = me; _areas[b].Into = me;
         }
         private static readonly Comparison<int> Tallest = (a, b) => { int d = _areas[b].H - _areas[a].H; return d != 0 ? d : a - b; };
+        // Each one goes where it can lie lowest, like in a game of falling blocks. _top: how high every column is by now.
+        private static readonly int[] _top = new int[2 * Half];
         private static bool Fits(int w, int h)
         {
-            int x = 0, y = 0, row = 0;
+            Array.Clear(_top, 0, w);
             foreach (int i in _live)
             {
-                ref var g = ref _areas[i]; if (g.W > w) return false;
-                if (x + g.W > w) { x = 0; y += row; row = 0; }
-                if (y + g.H > h) return false;
-                g.AX = x; g.AY = y; x += g.W; row = Math.Max(row, g.H);
+                ref var g = ref _areas[i]; int low = int.MaxValue, at = 0;
+                for (int x = 0; x + g.W <= w; x++)
+                {
+                    if (x > 0 && _top[x] == _top[x - 1]) continue; // no better than one further left
+                    int top = 0; for (int k = x; k < x + g.W; k++) if (_top[k] > top) top = _top[k];
+                    if (top < low) { low = top; at = x; }
+                }
+                if (low + g.H > h || low == int.MaxValue) return false;
+                g.AX = at; g.AY = low; for (int k = at; k < at + g.W; k++) _top[k] = low + g.H;
             }
             return true;
         }
@@ -107,7 +121,11 @@ namespace QuestShade
         {
             Live(); while (_live.Count > MaxGroups) { Fewer(); Live(); }
             int last = SizeW.Length - 1, need = last;
-            if (can) { _live.Sort(Tallest); for (int i = 0; i < last; i++) if (Fits(SizeW[i], SizeH[i])) { need = i; break; } }
+            if (can)
+            {
+                int all = 0; foreach (int i in _live) all += _areas[i].W * _areas[i].H;
+                _live.Sort(Tallest); for (int i = 0; i < last; i++) if (all <= SizeW[i] * SizeH[i] && Fits(SizeW[i], SizeH[i])) { need = i; break; }
+            }
             // Bigger right away, smaller only once that lasted: making a new picture takes a moment.
             float now = Time.unscaledTime;
             if (need >= _size) { _size = need; _smallerAt = now + 5f; }
@@ -122,13 +140,7 @@ namespace QuestShade
         {
             Pack(tiles.CanPack); int n = _res / Half, w = SizeW[_size] * n, h = SizeH[_size] * n;
             if (Map != null && (Map.width != w || Map.height != h)) { Map.Release(); UnityEngine.Object.Destroy(Map); Map = null; }
-            if (Map == null)
-            {
-                var fmt = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RHalf) ? RenderTextureFormat.RHalf : RenderTextureFormat.RFloat;
-                Map = new RenderTexture(w, h, 16, fmt, RenderTextureReadWrite.Linear)
-                { name = "QuestShade_ShadowMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
-                Map.Create();
-            }
+            if (Map == null) { Map = Make(w, h); Map.Create(); }
             cb.Clear(); IntPtr list = Fast.Of(cb);
             cb.SetRenderTarget(new RenderTargetIdentifier(Map), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
             bool npcs = false; foreach (var t in _things) npcs |= t.C.Npc;
@@ -137,17 +149,33 @@ namespace QuestShade
             if (npcs) { Draw(cb, list, true, n, w, h, yDown); cb.ClearRenderTarget(true, false, Color.clear, 1f); }
             Draw(cb, list, false, n, w, h, yDown);
             Fast.Set(cb, list, PlaceId, 0f, 0f, 0f, 0f); cb.SetGlobalFloat(ZoomId, 0f); // nobody else's map is packed
-            tiles.RecordPacked(cb, Map, n, _live.Count, Fill);
+            tiles.RecordPacked(cb, Map, n, _live.Count);
             Fast.Set(PackId, 2f * _res / w, (float)_res / h, (float)n / w, (float)n / h);
         }
-        private static void Fill(IntPtr to)
+        // Soft edges: one small map with only the points those look at (_QS_SMFew in the shader), so there is nothing to pack.
+        public static void RecordFew(CommandBuffer cb, ShadowTiles tiles, int size)
         {
-            float* f = (float*)to;
-            for (int i = 0; i < _live.Count; i++)
-            {
-                var g = _areas[_live[i]]; int side = g.Near ? 0 : Half; float* a = f + i * 4, b = f + (MaxGroups + i) * 4;
-                a[0] = g.X0 + side; a[1] = g.Y0; a[2] = g.X1 + side; a[3] = g.Y1; b[0] = g.AX - g.X0 - side; b[1] = g.AY - g.Y0; b[2] = b[3] = 0f;
-            }
+            if (Map != null) { Map.Release(); UnityEngine.Object.Destroy(Map); Map = null; _size = -1; }
+            if (Few != null && Few.width != size) { Few.Release(); UnityEngine.Object.Destroy(Few); Few = null; }
+            if (Few == null) { Few = Make(size, size); Few.Create(); }
+            cb.Clear(); IntPtr list = Fast.Of(cb);
+            cb.SetRenderTarget(new RenderTargetIdentifier(Few), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
+            bool npcs = false; foreach (var t in _things) npcs |= t.C.Npc;
+            cb.ClearRenderTarget(true, true, new Color(1000f, 0f, 0f, 1f), npcs ? 0f : 1f);
+            Fast.Set(cb, list, PlaceId, 0f, 0f, 0f, 0f); cb.SetGlobalFloat(ZoomId, 0f);
+            if (npcs) { foreach (var t in _things) if (t.C.Npc) Draw(cb, list, t.C); cb.ClearRenderTarget(true, false, Color.clear, 1f); }
+            foreach (var t in _things) if (!t.C.Npc) Draw(cb, list, t.C);
+            tiles.Record(cb, Few, size / 4, size / 4);
+        }
+        public static void NoFew() { if (Few == null) return; Few.Release(); UnityEngine.Object.Destroy(Few); Few = null; }
+        private static RenderTexture Make(int w, int h) => new RenderTexture(w, h, 16, SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RHalf) ? RenderTextureFormat.RHalf : RenderTextureFormat.RFloat, RenderTextureReadWrite.Linear)
+        { name = "QuestShade_ShadowMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
+
+        // One area: its squares in the whole map, and how far it was moved from there.
+        public static void Where(int i, out Vector4 at, out Vector4 by)
+        {
+            var g = _areas[_live[i]]; int side = g.Near ? 0 : Half; at = by = default;
+            at.x = g.X0 + side; at.y = g.Y0; at.z = g.X1 + side; at.w = g.Y1; by.x = g.AX - g.X0 - side; by.y = g.AY - g.Y0;
         }
 
         private static void Draw(CommandBuffer cb, IntPtr list, bool npcs, int n, int w, int h, bool yDown)

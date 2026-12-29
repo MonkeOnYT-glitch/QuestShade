@@ -158,7 +158,7 @@ namespace QuestShade
             page.CreateBool("Shadows", Color.white, cfg.Shadows, v => { cfg.Shadows = v; Save(); if (v) Shadows.Retry(); });
             page.CreateFloat("Shadow darkness", Color.white, cfg.ShadowDarkness, 0.05f, 0.1f, 1f, v => { cfg.ShadowDarkness = v; Save(); });
             page.CreateEnum("Shadow quality", Color.white, cfg.ShadowQuality, v => { cfg.ShadowQuality = (ShadowRes)v; Save(); });
-            page.CreateBool("Soft shadow edges (costs fps)", Color.white, cfg.SoftShadows, v => { cfg.SoftShadows = v; Save(); });
+            page.CreateBool("Soft shadow edges", Color.white, cfg.SoftShadows, v => { cfg.SoftShadows = v; Save(); });
             page.CreateBool("Walls cast shadows too", Color.white, cfg.WallShadows, v => { cfg.WallShadows = v; cfg.FlashlightWorldShadows = v; Save(); });
             page.CreateBool("Guess the sun if a map has none", Color.white, cfg.GuessSun, v => { cfg.GuessSun = v; Save(); });
             page.CreateBool("Lamps cast shadows and light", Color.white, cfg.LampLight, v => { cfg.LampLight = v; Save(); });
@@ -169,6 +169,9 @@ namespace QuestShade
             var more = root.CreatePage("More", Color.gray, 0, true);
             FilmPage(more, mod, cfg);
             ExtrasPages(more, mod, cfg);
+#if !THUNDERSTORE
+            more.CreateBool("Fast runtime", Color.white, !FastRuntime.Off, v => Notify(FastRuntime.Switch(v), 4f));
+#endif
             more.CreateFunction("Join the QuestShade Discord", new Color(0.35f, 0.4f, 0.95f), () => mod.OpenDiscord());
         }
 

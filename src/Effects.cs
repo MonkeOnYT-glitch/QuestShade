@@ -45,7 +45,7 @@ namespace QuestShade
         private static bool IsQuest => Application.platform == RuntimePlatform.Android;
 
         public void MarkDirty() => _dirty = true;
-        private float _rebuiltAt = -10f; private string _lutKey;
+        private float _rebuiltAt = -10f; private string _lutKey, _gradeKey; // _gradeKey: the colours in use, null = none
 
         private bool EnsureShader()
         {
@@ -128,7 +128,7 @@ namespace QuestShade
                 _variant.Remove(_matGrade.Pointer); SetVariant(_matGrade, 1); // the copy above brought the other material's size along
                 _matGrade.SetVector(ID.Texel, new Vector4(1f / dst.width, 1f / dst.height, dst.width, dst.height));
                 _matGrade.SetTexture(SourceTexId, src);
-                Graphics.Blit(src, dst, _matGrade);
+                Graphics.Blit(src, dst, _matGrade, 0); // 0: only the final picture. Without it every step of the shader is drawn, one over the other (4 ms per video frame)
                 _matGrade.SetTexture(SourceTexId, null);
                 return true;
             }
@@ -478,7 +478,7 @@ namespace QuestShade
 
         // The final pass comes in a few sizes (see the shader). The whole thing is far too heavy to run when nothing needs it: Quest GPUs
         // slow down for code that is only there, not just for code that runs. So each camera gets the smallest one that does the job.
-        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_CLOUD", "QS_LITE_SOFTC" };
+        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_CLOUD", "QS_LITE_SOFTC", "QS_LITE_SOFT" };
         private readonly System.Collections.Generic.Dictionary<IntPtr, int> _variant = new System.Collections.Generic.Dictionary<IntPtr, int>();
         private int _headVariant = -1;
         private bool SetVariant(Material m, int v)
@@ -495,9 +495,47 @@ namespace QuestShade
             bool shadow = ShadowMap.Drawing;
             var live = m.GetVector(ID.Live);
             bool full = WorldFx.Heavy || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
-            int v = full ? 0 : shadow && ShadowMap.SoftOn ? 4 : WorldFx.Active ? 3 : shadow ? 2 : 1;
-            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 3 ? "colours + shadows + clouds" : "colours + soft shadows + clouds")); }
+            int v = full ? 0 : shadow && ShadowMap.SoftOn ? (WorldFx.Active ? 4 : 5) : WorldFx.Active ? 3 : shadow ? 2 : 1;
+            if (head) { HeadPass.Shadows = v >= 2; HeadPass.Sky = v == 3 || v == 4; SetPlain(v > 0 && m == _mat && ShaderPack.HeadsetActive); }
+            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 3 ? "colours + shadows + clouds" : v == 4 ? "colours + soft shadows + clouds" : "colours + soft shadows")); }
         }
+
+        // Your own view while nothing bends it, splits its colours or breaks it up, which is most of the time: a short version of all the colours
+        // (QSStack in QSEffects.hlsl, looks the same). It keeps its colour table as a block, which is worked out next to the game.
+        private const string PlainKey = "QS_PLAIN"; public static bool NoPlain; // NoPlain: for tests
+        private bool _plainOn, _plainSaid, _plainFits, _plainAsk = true, _blockBad; private Texture3D _block; private string _blockKey, _blockMaking; private System.Threading.Tasks.Task<byte[]> _blockTask;
+        private void SetPlain(bool may)
+        {
+            if (_plainAsk)
+            {
+                _plainAsk = false;
+                bool No(int id) => _mat.GetVector(id).x <= 0f;
+                _plainFits = No(ID.CA) && No(ID.Noise) && No(ID.Scan) && No(ID.Glitch) && No(ID.Curve) && _mat.GetVector(ID.Distort).x == 0f && _mat.GetVector(ID.Posterize).x <= 1f;
+            }
+            bool on = may && _plainFits && !NoPlain && (_plainHeadset || _tonemap <= 0.5f) && !(_cfg != null && _cfg.HeadsetZoom > 1.01f) && (_plainHeadset || _gradeKey == null || BlockReady());
+            if (on == _plainOn) return;
+            if (!_plainSaid && on) { _plainSaid = true; Mod.Log.Msg("Headset colours: the short version"); }
+            _plainOn = on; if (on) _mat.EnableKeyword(PlainKey); else _mat.DisableKeyword(PlainKey);
+        }
+        private bool BlockReady()
+        {
+            if (_blockKey == _gradeKey && _block != null) return true;
+            if (_blockBad) return false;
+            try
+            {
+                if (_blockTask == null)
+                {
+                    var calc = new Grade.Calc(_cfg.Preset); _blockMaking = _gradeKey;
+                    _blockTask = System.Threading.Tasks.Task.Run(() => Grade.Block(calc));
+                }
+                if (!_blockTask.IsCompleted) return false;
+                var bytes = _blockTask.Result; _blockTask = null; if (_blockMaking != _gradeKey) return false; // (the colours were changed in the meantime)
+                _block = Grade.Fill(bytes, _block); _mat.SetTexture(BlockId, _block); _blockKey = _gradeKey;
+                return true;
+            }
+            catch (Exception e) { _blockBad = true; _blockTask = null; Mod.Log.Warning("Colours: staying with the table as a strip (" + (e.InnerException ?? e).Message + ")"); return false; }
+        }
+        private static readonly int BlockId = Shader.PropertyToID("_QS_Lut3");
 
         public static Action<bool> LensHide;
 
@@ -742,7 +780,7 @@ namespace QuestShade
             if (k < 0.003f) k = 0f;
             if (k == 0f && _slowApplied == 0f) return;
             if (_slowBase && Mathf.Abs(k - _slowApplied) < 0.004f && k > 0f) return;
-            _slowK = k; SendExtra(cfg, true);
+            _slowK = k; SendExtra(cfg, true); _plainAsk = true;
             _slowSat = k * cfg.SlowFxSaturation;
             _appliedEv = float.NaN; // re-send the tone values (saturation rides along in them)
             _slowApplied = k;
@@ -845,11 +883,12 @@ BokehIntensity = 0.3
                 // The colour table only changes with the colour settings, and working it out is the slow part.
                 string lk = p.Key(Grade.Uses);
                 if (_lut == null || lk != _lutKey) { _lut = Grade.Bake(p, _lut); _lutKey = lk; }
+                _gradeKey = lk;
                 m.SetTexture(ID.Lut, _lut);
                 m.SetVector(ID.LutParams, new Vector4(1f / (Grade.Size * Grade.Size), 1f / Grade.Size, Grade.Size - 1, 1));
                 n++;
             }
-            else m.SetVector(ID.LutParams, Vector4.zero);
+            else { m.SetVector(ID.LutParams, Vector4.zero); _gradeKey = null; }
 
             float exposure = p.Enabled("Color") ? p.Float("Color", "Exposure", 0f) : 0f;
             float tm = 0;
@@ -899,7 +938,7 @@ BokehIntensity = 0.3
             n += Set(m, ID.Posterize, p, "Posterize", s => new Vector4(p.Float(s, "Levels", 0f), 0, 0, 0), v => v.x > 1);
             n += Set(m, ID.Curve, p, "CRT", s => new Vector4(Mathf.Clamp01(p.Float(s, "Curvature", 0.3f)), 0, 0, 0), v => v.x > 0);
 
-            _matMono.CopyPropertiesFromMaterial(_mat);
+            _matMono.CopyPropertiesFromMaterial(_mat); _matMono.DisableKeyword(PlainKey);
             _matMono.SetVector(ID.God, Vector4.zero);
             _hurtApplied = -1f; _deathApplied = -1f; _headHurtApplied = -1f; _headDeathApplied = -1f; _fisheyeApplied = -1f; _presetDistort = _lensDistort = _mat.GetVector(ID.Distort); _toneCam = _mat.GetVector(ID.Tone);
             ShaderPack.SetStereo(_matMono, false);
@@ -929,7 +968,7 @@ BokehIntensity = 0.3
         }
         private int ApplyV2(Config cfg)
         {
-            _variant.Clear(); // the materials were just copied from each other, sizes included
+            _variant.Clear(); _plainAsk = true; // the materials were just copied from each other, sizes included
             bool beta = Mod.BetaOn;
             var head = beta && cfg.OverlayHeadset != Overlay.Off ? new Vector4((int)cfg.OverlayHeadset, cfg.OverlayStrength, 1, 0) : Vector4.zero;
             var lens = beta && cfg.OverlayCamera != Overlay.Off && cfg.OverlayCamera < Overlay.Bodycam ? new Vector4((int)cfg.OverlayCamera, cfg.OverlayStrength, 0, 0) : Vector4.zero;
