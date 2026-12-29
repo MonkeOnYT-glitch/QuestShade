@@ -4,7 +4,7 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 
 ## Features
 
-- Colour grading, bloom, vignette, sharpening, grain, chromatic aberration, fisheye, CRT and scanlines
+- Colour grading, soft bloom like in the PC version (headset, photos and videos), lens flare, vignette, sharpening, grain, chromatic aberration, fisheye, CRT and scanlines
 - 12 built-in presets, a preset editor in the headset, and a public preset browser
 - Imports ReShade presets (drop the .ini in `UserData/QuestShade/ReShade/`)
 - Eye adaptation, brighter dark maps, lamp, flashlight and sun shadows

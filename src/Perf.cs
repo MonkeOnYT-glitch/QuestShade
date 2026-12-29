@@ -36,7 +36,7 @@ namespace QuestShade
             _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.03f);
             float ratio = _ema / _target;
             _lightFor = (Light ? ratio < 1.15f && Level == 0 : ratio > 1.3f) ? _lightFor + dt : 0f;
-            if (_lightFor > (Light ? _wait : 4f)) { Light = !Light; _lightFor = 0f; if (!Light) _wait = Mathf.Min(_wait * 2f, 120f); Mod.Log.Msg($"Perf: {1f / _ema:0} fps - {(Light ? "lighter" : "full")} glow and shadows"); }
+            if (_lightFor > (Light ? _wait : 4f)) { Light = !Light; _lightFor = 0f; if (!Light) _wait = Mathf.Min(_wait * 2f, 120f); Mod.Log.Msg($"Perf: {1f / _ema:0} fps - {(Light ? "lighter" : "full")} shadows"); }
             if (Level < 4 && ratio > Trip[Level]) { _overFor += dt; _underFor = 0f; }
             else if (Level > 0 && ratio < Trip[Level - 1] * 0.75f) { _underFor += dt; _overFor = 0f; }
             else { _overFor = 0f; _underFor = 0f; }

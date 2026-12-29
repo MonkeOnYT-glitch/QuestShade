@@ -13,7 +13,7 @@ public static class BuildBundles
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { GraphicsDeviceType.Direct3D11, GraphicsDeviceType.Vulkan });
 
-        var shaders = new[] { "Assets/QuestShade/QSFinalBlit.shader", "Assets/QuestShade/QSScreen.shader", "Assets/QuestShade/QSYUV.shader", "Assets/QuestShade/QSScene.shader", "Assets/QuestShade/QSPost.shader", "Assets/QuestShade/QSBody.shader", "Assets/QuestShade/QSOutline.shader", "Assets/QuestShade/QSShadow.shader", "Assets/QuestShade/QSShadowCaster.shader", "Assets/QuestShade/QSWallCaster.shader" };
+        var shaders = new[] { "Assets/QuestShade/QSFinalBlit.shader", "Assets/QuestShade/QSScreen.shader", "Assets/QuestShade/QSYUV.shader", "Assets/QuestShade/QSScene.shader", "Assets/QuestShade/QSPost.shader", "Assets/QuestShade/QSBody.shader", "Assets/QuestShade/QSOutline.shader", "Assets/QuestShade/QSShadow.shader", "Assets/QuestShade/QSShadowCaster.shader", "Assets/QuestShade/QSWallCaster.shader", "Assets/QuestShade/QSHeadGlow.shader" };
         // QS Extras is its own mod (extras/ in the repository) with its own small bundle.
         var extras = new[] { "Assets/QuestShade/QSGlow.shader", "Assets/QuestShade/QSBlood.shader", "Assets/QuestShade/QSBloodPaint.shader" };
         foreach (var shader in System.Linq.Enumerable.Concat(shaders, extras))

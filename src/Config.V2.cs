@@ -17,7 +17,7 @@ namespace QuestShade
         public float GunCamUp = 0.07f, GunCamBack = 0.14f, GunCamSide = 0f;
         // Headset
         public bool HeadsetEffects = true, HeadsetDof, HeadOnNeck = true;
-        public float HeadsetBlur = 0f, HeadsetDirt = 0f, HeadsetZoom = 1f, HeadsetGlow = 1f;
+        public float HeadsetBlur = 0f, HeadsetDirt = 0f, HeadsetZoom = 1f, HeadsetGlow = 1f, HeadsetFlare = 0f;
         public Overlay OverlayHeadset = Overlay.Off, OverlayCamera = Overlay.Off;
         public float OverlayStrength = 0.7f;
         public string OverlayName = "Alex Rivera", OverlayNumber = "X81079338"; // the writing on the GoPro and bodycam overlays
@@ -67,6 +67,7 @@ namespace QuestShade
             HeadsetDirt = Mathf.Clamp(ini.Float("General", "HeadsetLensDirt", 0f), 0f, 2f);
             HeadsetZoom = Mathf.Clamp(ini.Float("General", "HeadsetZoom", 1f), 0.5f, 3.3f);
             HeadsetGlow = Mathf.Clamp(ini.Float("General", "HeadsetGlow", 1f), 0f, 6f);
+            HeadsetFlare = Mathf.Clamp(ini.Float("General", "HeadsetLensFlare", 0f), 0f, 2f);
             OverlayHeadset = Enum.TryParse<Overlay>(ini.Str("General", "OverlayHeadset", "Off"), true, out var oh) ? oh : Overlay.Off;
             if (OverlayHeadset >= Overlay.Bodycam) OverlayHeadset = Overlay.Off; // camera only
             OverlayName = OverlayLine(ini.Str("General", "OverlayName", "Alex Rivera")); OverlayNumber = OverlayLine(ini.Str("General", "OverlayNumber", "X81079338"));
@@ -92,7 +93,7 @@ namespace QuestShade
             SetKey("Camera", "Steady", F(Steady)); SetKey("Camera", "GunShake", F(GunShake));
             SetKey("Camera", "GunCamUp", F(GunCamUp)); SetKey("Camera", "GunCamBack", F(GunCamBack)); SetKey("Camera", "GunCamSide", F(GunCamSide));
             SetKey("General", "HeadsetEffects", B(HeadsetEffects)); SetKey("General", "HeadsetDepthOfField", B(HeadsetDof));
-            SetKey("General", "HeadsetMotionBlur", F(HeadsetBlur)); SetKey("General", "HeadsetLensDirt", F(HeadsetDirt)); SetKey("General", "HeadsetZoom", F(HeadsetZoom)); SetKey("General", "HeadsetGlow", F(HeadsetGlow));
+            SetKey("General", "HeadsetMotionBlur", F(HeadsetBlur)); SetKey("General", "HeadsetLensDirt", F(HeadsetDirt)); SetKey("General", "HeadsetZoom", F(HeadsetZoom)); SetKey("General", "HeadsetGlow", F(HeadsetGlow)); SetKey("General", "HeadsetLensFlare", F(HeadsetFlare));
             SetKey("General", "OverlayHeadset", OverlayHeadset.ToString()); SetKey("General", "OverlayCamera", OverlayCamera.ToString());
             SetKey("General", "OverlayStrength", F(OverlayStrength));
             SetKey("General", "OverlayName", OverlayName); SetKey("General", "OverlayNumber", OverlayNumber);
@@ -118,7 +119,7 @@ namespace QuestShade
             FlashlightWorldShadows = !max;
             Shadows = !max;
             ShadowQuality = max ? ShadowRes.Low : ShadowRes.High;
-            if (max) OverlayHeadset = Overlay.Off;
+            if (max) { OverlayHeadset = Overlay.Off; HeadsetFlare = 0f; }
             ExtrasLink.PerfMax = max; ExtrasLink.PerfPicks++; // QS Extras turns its own expensive things off (or back on)
             SetKey("Lighting", "FlashlightWorldShadows", B(FlashlightWorldShadows));
             SaveMenuSettings();

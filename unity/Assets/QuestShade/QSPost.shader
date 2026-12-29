@@ -15,8 +15,7 @@ Shader "Hidden/QuestShade/Post"
         TEXTURE2D(_MainTex);       SAMPLER(sampler_MainTex);       float4 _MainTex_TexelSize;
         TEXTURE2D(_QS_BloomLow);   SAMPLER(sampler_QS_BloomLow);   float4 _QS_BloomLow_TexelSize;
         TEXTURE2D(_QS_BloomTex);   SAMPLER(sampler_QS_BloomTex);
-        float4 _QS_Bloom;
-        float4 _QS_BloomTint;
+        float4 _QS_Bloom; // x: 1 = there is glow, yz: where the preset's lens flare starts, and how gently
         TEXTURE2D(_QS_FlareTex);   SAMPLER(sampler_QS_FlareTex);
         TEXTURE2D(_QS_DirtTex);    SAMPLER(sampler_QS_DirtTex);
         float4 _QS_Flare;
@@ -43,6 +42,10 @@ Shader "Hidden/QuestShade/Post"
             c = (any(isnan(c)) || any(isinf(c))) ? half3(0, 0, 0) : c;
             return min(max(c, 0), 32);
         }
+
+        #define QSG_A(uv) Safe(SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb)
+        #define QSG_B(uv) SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, uv, 0).rgb
+        #include "QSGlowSteps.hlsl"
 
         half3 Box4(float2 uv, float2 texel)
         {
@@ -117,23 +120,7 @@ Shader "Hidden/QuestShade/Post"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
-            half4 Frag(V i) : SV_Target
-            {
-                float4 d = _QS_BloomLow_TexelSize.xyxy * float4(1, 1, -1, 0);
-                half3 s;
-                s  = SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv - d.xy, 0).rgb;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv - d.wy, 0).rgb * 2;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv - d.zy, 0).rgb;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv + d.zw, 0).rgb * 2;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv, 0).rgb * 4;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv + d.xw, 0).rgb * 2;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv + d.zy, 0).rgb;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv + d.wy, 0).rgb * 2;
-                s += SAMPLE_TEXTURE2D_LOD(_QS_BloomLow, sampler_QS_BloomLow, i.uv + d.xy, 0).rgb;
-                s *= 1.0 / 16;
-                half3 high = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv, 0).rgb;
-                return half4(high + s * _QS_Bloom.w, 1);
-            }
+            half4 Frag(V i) : SV_Target { return half4(QSGlowUp(i.uv), 1); } // glow: back up, one size at a time (see QSGlowSteps)
             ENDHLSL
         }
 
@@ -200,19 +187,14 @@ Shader "Hidden/QuestShade/Post"
                 UNITY_BRANCH if (_QS_DofMix > 0) c = Blurred(c, SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).a, uv);
                 UNITY_BRANCH if (_QS_God.x > 0)
                     c += SAMPLE_TEXTURE2D_LOD(_QS_GodTex, sampler_QS_GodTex, uv, 0).rgb * _QS_God.x;
-                UNITY_BRANCH if (_QS_Bloom.x > 0 || _QS_Flare.x > 0)
+                UNITY_BRANCH if (_QS_Bloom.x > 0) c += saturate(1 - c) * SAMPLE_TEXTURE2D_LOD(_QS_BloomTex, sampler_QS_BloomTex, uv, 0).rgb;
+                UNITY_BRANCH if (_QS_Flare.x > 0)
                 {
-                    half3 glow = SAMPLE_TEXTURE2D_LOD(_QS_BloomTex, sampler_QS_BloomTex, uv, 0).rgb;
-                    half3 add = glow * _QS_Bloom.x * _QS_BloomTint.rgb;
-                    UNITY_BRANCH if (_QS_Flare.x > 0)
-                    {
-                        half3 flare = SAMPLE_TEXTURE2D_LOD(_QS_FlareTex, sampler_QS_FlareTex, uv, 0).rgb * _QS_Flare.x;
-                        add += flare;
-                        UNITY_BRANCH if (_QS_Dirt.x > 0)
-                            // Dirt only lights up when something really bright is in the shot.
-                            add += flare * SAMPLE_TEXTURE2D_LOD(_QS_DirtTex, sampler_QS_DirtTex, uv, 0).r * _QS_Dirt.x * 6 * smoothstep(0.03, 0.18, max(flare.r, max(flare.g, flare.b)) );
-                    }
-                    c += add;
+                    half3 flare = SAMPLE_TEXTURE2D_LOD(_QS_FlareTex, sampler_QS_FlareTex, uv, 0).rgb * _QS_Flare.x;
+                    c += flare;
+                    UNITY_BRANCH if (_QS_Dirt.x > 0)
+                        // Dirt only lights up when something really bright is in the shot.
+                        c += flare * SAMPLE_TEXTURE2D_LOD(_QS_DirtTex, sampler_QS_DirtTex, uv, 0).r * _QS_Dirt.x * 6 * smoothstep(0.03, 0.18, max(flare.r, max(flare.g, flare.b)) );
                 }
                 return c;
             }
@@ -569,6 +551,32 @@ Shader "Hidden/QuestShade/Post"
                     }
                 return float4(lo, hi, SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, (at + 0.5) / _QS_TileP.xy, 0).ba);
             }
+            ENDHLSL
+        }
+        // 19 to 21: glow, see QSGlowSteps. The picture straight to a quarter of its size, half of that again (as often as needed), and the result.
+        // Pass 3 is the way back up in between.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            half4 Frag(V i) : SV_Target { return half4(QSGlowFirst(i.uv), 1); }
+            ENDHLSL
+        }
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            half4 Frag(V i) : SV_Target { return half4(QSGlowDown(i.uv), 1); }
+            ENDHLSL
+        }
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            half4 Frag(V i) : SV_Target { return half4(QSGlowLast(i.uv), 1); }
             ENDHLSL
         }
     }

@@ -55,18 +55,20 @@ namespace QuestShade
             if (!ShaderPack.Load()) { Status = ShaderPack.Error; return false; }
             _mat = new Material(ShaderPack.FinalBlit) { name = "QuestShade_FinalBlit_XR", hideFlags = HideFlags.HideAndDontSave };
             _matMono = new Material(ShaderPack.FinalBlit) { name = "QuestShade_FinalBlit", hideFlags = HideFlags.HideAndDontSave };
+            _mat.SetVector(ID.God, Vector4.zero); _matMono.SetVector(ID.God, Vector4.zero); // not in the shader's own list: reading it before it was ever set logs an error every frame
             ShaderPack.SetStereo(_matMono, false);
             if (ShaderPack.Post != null)
             {
                 _matPre = new Material(ShaderPack.FinalBlit) { name = "QuestShade_Prepass", hideFlags = HideFlags.HideAndDontSave };
+                _matPre.SetVector(ID.God, Vector4.zero);
                 _post = new Material(ShaderPack.Post) { name = "QuestShade_Post", hideFlags = HideFlags.HideAndDontSave };
             }
             return true;
         }
 
         private Material _matPre, _post;
-        private float _bloomIntensity, _dofStrength, _dofMaxBlur, _dofBokeh;
-        private Vector4 _bloomVec;
+        private float _bloomIntensity, _dofStrength, _dofMaxBlur, _dofBokeh, _flareFrom;
+        private Vector4 _glowA; private Color _glowTint = Color.white; // the camera's glow, see QSGlowSteps.hlsl
         public bool CanPost => Active && _post != null && _cfg != null;
         public bool PhotoHQ;
         private Config _cfg;
@@ -78,29 +80,26 @@ namespace QuestShade
         public bool WantsPreviewHQ => HQReady && _cfg.BloomDofPreview;
         public bool WantsDepth => _dofStrength > 0f;
 
-        private bool _liveDof;
+        private bool _liveDof, _liveGlow;
         private void ApplyHeadsetDepth() { if (Active && _liveDof && _data != null) HeadDepth.Want(); }
 
+        // In the headset: glow, lens flare (both in HeadGlow.cs) and blurred far things.
         private void SetLive(Config cfg, Ini p)
         {
-            bool live = cfg.HeadsetBloom && _bloomIntensity > 0f;
-            _liveDof = cfg.HeadsetDof && _dofMaxBlur >= 0.5f; // the switch is enough: the preset doesn't need blur of its own
-            _matMono.SetVector(ID.Live, Vector4.zero);
-            _matMono.SetVector(ID.LiveFlare, Vector4.zero);
-            if (!live && !_liveDof) { _mat.SetVector(ID.Live, Vector4.zero); _mat.SetVector(ID.LiveFlare, Vector4.zero); return; }
+            _matMono.SetVector(ID.Live, Vector4.zero); if (_matPre != null) _matPre.SetVector(ID.Live, Vector4.zero);
+            // Only the switch in the menu counts, not "Extra glow" (that one is for photos and videos). A preset without glow of its own gets the PC version's.
+            float own = p.Enabled("Bloom") ? p.Float("Bloom", "Intensity", 0f) : 0f;
+            float glow = cfg.HeadsetBloom && (cfg.HeadsetEffects || !Mod.BetaOn) ? Glow.Amount(own > 0f ? own : 0.6f) * cfg.HeadsetGlow : 0f;
+            float flare = cfg.HeadsetFlare > 0.01f ? cfg.HeadsetFlare : 0f;
+            HeadGlow.Set(glow, p.Float("Bloom", "Threshold", 0.85f), Mathf.Clamp01(p.Float("Bloom", "Scatter", 0.7f)), _glowTint, flare);
+            _liveGlow = (glow > 0f || flare > 0f) && HeadGlow.Possible;
+            _liveDof = cfg.HeadsetDof && _dofMaxBlur >= 0.5f; // the same here
             int eyeH = XRSettings.enabled && XRSettings.eyeTextureHeight > 0 ? XRSettings.eyeTextureHeight : (_cam != null ? _cam.pixelHeight : 1080);
             float blur = Mathf.Min(_dofMaxBlur * 0.4f, 8f) * eyeH / 1080f; // gentle: a wide blur right in front of your eyes is hard to look at
-            _mat.SetVector(ID.Live, new Vector4(live ? Level(_bloomIntensity) * 0.85f * _calInt * cfg.HeadsetGlow : 0f, _liveDof ? 1f : 0f, blur, _dofBokeh));
-            float flare = 0f; // headset lens flare off (stacked ghost reflections on the bloom); photos/video keep theirs
-            _mat.SetVector(ID.LiveFlare, new Vector4(flare * 0.45f * _calInt, Mathf.Clamp(p.Float("LensFlare", "Spacing", 0.35f), 0.1f, 0.8f),
-                Mathf.Clamp(p.Float("LensFlare", "Halo", 0.4f), 0.05f, 0.7f) * 0.6f, 0f));
-            float thr = Mathf.Max(Mathf.Clamp(p.Float("Bloom", "Threshold", 0.85f), 0f, 4f), _calThr);
-            _mat.SetVector(ID.LiveBloom, new Vector4(thr, thr * Mathf.Clamp01(p.Float("Bloom", "SoftKnee", 0.5f)), 0.006f + 0.01f * Mathf.Clamp01(p.Float("Bloom", "Scatter", 0.7f)), Perf.Light ? 1f : 0f)); _bloomLight = Perf.Light;
-            var tint = p.Color("Bloom", "Tint", Color.white);
-            _mat.SetVector(ID.LiveTint, new Vector4(tint.r, tint.g, tint.b, 1));
-            Mod.Log.Msg($"Headset bloom {(live ? "on" : "off")}, depth of field {(_liveDof ? "on" : "off")} (light version)");
+            _mat.SetVector(ID.Live, new Vector4(_liveGlow ? 1f : 0f, _liveDof ? 1f : 0f, blur, _dofBokeh));
+            if (_liveGlow || _liveDof) Mod.Log.Msg($"In the headset: glow {(glow > 0f ? glow.ToString("0.###") : "off")}, lens flare {(flare > 0f ? flare.ToString("0.##") : "off")}, blurred far things {(_liveDof ? "on" : "off")}");
         }
-        private readonly RenderTexture[] _down = new RenderTexture[6], _up = new RenderTexture[6];
+        private readonly RenderTexture[] _down = new RenderTexture[8], _up = new RenderTexture[8];
 
         private static readonly int SourceTexId = Shader.PropertyToID("_SourceTex");
         private Material _matGrade;
@@ -141,8 +140,7 @@ namespace QuestShade
         {
             if (raw == null || dst == null || _post == null) return;
             int w = raw.width, h = raw.height;
-            RenderTexture src = raw, glow = null, dof = null, dof2 = null, flare = null, flare2 = null, god = null;
-            int levels = 0;
+            RenderTexture src = raw, soft = null, dof = null, dof2 = null, flare = null, flare2 = null;
             try
             {
                 var tex = new Vector4(1f / dst.width, 1f / dst.height, dst.width, dst.height);
@@ -150,10 +148,11 @@ namespace QuestShade
                 bool ss = raw.width > dst.width + 1;
                 // Photos and videos have no anti-aliasing of their own: the last pass smooths the edges (not for the camera's little screen).
                 _post.SetVector(ID.SS, ss ? new Vector4(1, 0.25f / dst.width, 0.25f / dst.height, 0) : light ? Vector4.zero : new Vector4(0, 1f / w, 1f / h, 1));
-                if (extras && _bloomIntensity > 0f && !_calDone) Calibrate(raw);
-                var bloomV = BloomEff(); if (_stOn) bloomV.x *= 1f + 4f * St(Fx.Glow);
-                _post.SetVector(ID.Bloom, extras ? bloomV : Vector4.zero);
-                bool lens = extras && LensFx;
+                float glow = extras ? Glow.Amount(_bloomIntensity) : 0f; if (_stOn) glow *= 1f + 4f * St(Fx.Glow);
+                bool lens = extras && LensFx, flares = lens && _flareVec.x > 0f;
+                if (flares && !_calDone) Calibrate(raw);
+                float from = Mathf.Max(_flareFrom, _calThr);
+                _post.SetVector(ID.Bloom, new Vector4(glow > 0f ? 1f : 0f, from, from * 0.8f, 0f));
                 _post.SetVector(ID.God, Vector4.zero);
                 _post.SetVector(ID.Flare, lens ? _flareVec : Vector4.zero);
                 _post.SetVector(ID.Dirt, lens ? new Vector4(_dirtAmt, 0, 0, 0) : Vector4.zero);
@@ -169,7 +168,7 @@ namespace QuestShade
                     dof2 = RenderTexture.GetTemporary(hw, hh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); dof2.DiscardContents();
                     Graphics.Blit(dof, dof2, _post, 5);
                     _post.SetTexture(DofTexId, dof2); _post.SetFloat(DofMixId, wide);
-                    glow = dof2;
+                    soft = dof2;
                 }
                 else if (extras && _dofStrength > 0f)
                 {
@@ -183,35 +182,24 @@ namespace QuestShade
                         src = dof2;
                     }
                 }
-                if (extras && (_bloomIntensity > 0f || lens))
+                if (glow > 0f) CameraGlow(soft != null ? soft : src, w, h, glow);
+                if (flares)
                 {
-                    int bw = Math.Max(1, w / 2), bh = Math.Max(1, h / 2);
-                    for (; levels < _down.Length && Math.Min(bw, bh) >= 8; levels++, bw /= 2, bh /= 2)
-                        _down[levels] = RenderTexture.GetTemporary(bw, bh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
-                    Graphics.Blit(glow != null ? glow : src, _down[0], _post, 1);
-                    for (int i = 1; i < levels; i++) Graphics.Blit(_down[i - 1], _down[i], _post, 2);
-                    var low = _down[levels - 1];
-                    for (int i = levels - 2; i >= 0; i--)
+                    // The preset's own lens flare: what is bright, smaller and smaller, then thrown across the picture.
+                    int fw = Math.Max(1, w / 2), fh = Math.Max(1, h / 2); var one = soft != null ? soft : src;
+                    for (int i = 0; i < 3; i++, fw = Math.Max(1, fw / 2), fh = Math.Max(1, fh / 2))
                     {
-                        _up[i] = RenderTexture.GetTemporary(_down[i].width, _down[i].height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
-                        _post.SetTexture(ID.BloomLow, low);
-                        Graphics.Blit(_down[i], _up[i], _post, 3);
-                        low = _up[i];
+                        var next = RenderTexture.GetTemporary(fw, fh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                        Graphics.Blit(one, next, _post, i == 0 ? 1 : 2);
+                        if (i > 0) RenderTexture.ReleaseTemporary(one);
+                        one = next;
                     }
-                    _post.SetTexture(ID.BloomTex, low);
-                    if (lens && _flareVec.x > 0f && levels >= 2)
-                    {
-                        var fsrc = levels >= 3 ? _down[2] : _down[1];
-                        flare = RenderTexture.GetTemporary(fsrc.width, fsrc.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
-                        Graphics.Blit(fsrc, flare, _post, 6);
-                        flare2 = RenderTexture.GetTemporary(Math.Max(1, flare.width / 2), Math.Max(1, flare.height / 2), 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
-                        Graphics.Blit(flare, flare2, _post, 2);
-                        _post.SetTexture(ID.FlareTex, flare2);
-                    }
-                    else _post.SetTexture(ID.FlareTex, Texture2D.blackTexture);
-                    _post.SetVector(ID.God, Vector4.zero);
-                    float norm = 0, wgt = 1; for (int i = 0; i < levels; i++) { norm += wgt; wgt *= bloomV.w; }
-                    _post.SetVector(ID.Bloom, new Vector4(bloomV.x * 1.8f / Mathf.Max(1f, norm), bloomV.y, bloomV.z, bloomV.w));
+                    flare = RenderTexture.GetTemporary(one.width, one.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                    Graphics.Blit(one, flare, _post, 6);
+                    RenderTexture.ReleaseTemporary(one);
+                    flare2 = RenderTexture.GetTemporary(Math.Max(1, flare.width / 2), Math.Max(1, flare.height / 2), 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                    Graphics.Blit(flare, flare2, _post, 2);
+                    _post.SetTexture(ID.FlareTex, flare2);
                 }
                 Graphics.Blit(src, dst, _post, 4);
                 // Motion blur blends with the previous frame, so it only makes sense on video. The preview and photos never use it
@@ -249,13 +237,36 @@ namespace QuestShade
                 if (dof2 != null) RenderTexture.ReleaseTemporary(dof2);
                 if (flare != null) RenderTexture.ReleaseTemporary(flare);
                 if (flare2 != null) RenderTexture.ReleaseTemporary(flare2);
-                if (god != null) RenderTexture.ReleaseTemporary(god);
                 for (int i = 0; i < _down.Length; i++)
                 {
                     if (_down[i] != null) { RenderTexture.ReleaseTemporary(_down[i]); _down[i] = null; }
                     if (_up[i] != null) { RenderTexture.ReleaseTemporary(_up[i]); _up[i] = null; }
                 }
             }
+        }
+
+        // The camera's glow: the same steps as in the headset, from the camera's own picture, which knows how bright a lamp really is.
+        // from: the picture (the blurred one with half the size, if there is one). The result stays in _up[0].
+        private void CameraGlow(RenderTexture from, int w, int h, float amount)
+        {
+            int n = Glow.Sizes(w, h, out float spread), bw = Math.Max(1, (w + 2) / 4), bh = Math.Max(1, (h + 2) / 4);
+            float much = amount * Glow.Even(n, _glowA.w);
+            _post.SetVector(Glow.A, _glowA); _post.SetVector(Glow.B, new Vector4(_glowTint.r * much, _glowTint.g * much, _glowTint.b * much, 2f));
+            for (int i = 0; i < n; i++, bw = Math.Max(1, (bw + 1) / 2), bh = Math.Max(1, (bh + 1) / 2))
+            {
+                _down[i] = RenderTexture.GetTemporary(bw, bh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); _down[i].DiscardContents();
+                _post.SetVector(Glow.T, i == 0 ? new Vector4(1f / w, 1f / h, 0f, 0f) : new Vector4(1f / _down[i - 1].width, 1f / _down[i - 1].height, 0f, 0f));
+                Graphics.Blit(i == 0 ? from : _down[i - 1], _down[i], _post, i == 0 ? 19 : 20);
+            }
+            var low = _down[n - 1];
+            for (int i = n - 2; i >= 0; i--)
+            {
+                _up[i] = RenderTexture.GetTemporary(_down[i].width, _down[i].height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); _up[i].DiscardContents();
+                _post.SetTexture(ID.BloomLow, low); _post.SetVector(Glow.T, new Vector4(0f, 0f, spread / low.width, spread / low.height));
+                Graphics.Blit(_down[i], _up[i], _post, i == 0 ? 21 : 3);
+                low = _up[i];
+            }
+            _post.SetTexture(ID.BloomTex, low);
         }
 
         // The timestamp, on top of the finished picture (see the last pass of QSPost).
@@ -289,14 +300,14 @@ namespace QuestShade
         private RenderTexture _calRT;
         private AsyncGPUReadbackRequest _calReq;
         private bool _calPending, _calDone;
-        private float _calThr, _calInt = 1f;
+        private float _calThr;
         private readonly byte[] _calBytes = new byte[64 * 36 * 4];
 
-        public bool CalibrationWanted => !_calDone && !_calPending && _bloomIntensity > 0f;
+        public void ResetCalibration() { _calDone = _calPending = false; _calThr = 0f; }
 
-        public void ResetCalibration() { _calDone = _calPending = false; _calThr = 0f; _calInt = 1f; }
-
-        public void Calibrate(RenderTexture raw)
+        // The lens flare of a preset is for what is brighter than most of the level: a lamp in a dark room, but not the whole sky outside.
+        // How bright that is gets read from the camera's first picture in every level.
+        private void Calibrate(RenderTexture raw)
         {
             if (_calDone || _calPending || raw == null) return;
             try
@@ -310,7 +321,7 @@ namespace QuestShade
                 _calReq = AsyncGPUReadback.Request(_calRT, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
                 _calPending = true;
             }
-            catch (Exception e) { _calDone = true; Mod.Log.Warning("Bloom calibration unavailable: " + e.Message); }
+            catch (Exception e) { _calDone = true; Mod.Log.Warning("Camera lens flare: brightness of the level unknown (" + e.Message + ")"); }
         }
 
         private void CalibrationTick()
@@ -332,25 +343,10 @@ namespace QuestShade
                 if (mean < 0.02f && p90 < 0.05f) return;
                 float bright = Mathf.InverseLerp(0.3f, 0.7f, mean);
                 _calThr = Mathf.Clamp(Mathf.Lerp(p90 * 0.85f, p95 * 0.97f, bright), 0f, Mathf.Lerp(0.85f, 0.95f, bright));
-                _calInt = Mathf.Clamp(0.3f / Mathf.Max(mean, 0.01f), 0.55f, 1f);
                 _calDone = true;
-                MarkDirty();
-                Mod.Log.Msg($"Bloom calibrated for this level: brightness {mean:0.00} (top 10% {p90:0.00}) -> threshold {_calThr:0.00}, strength x{_calInt:0.00}");
+                Mod.Log.Msg($"Camera lens flare: this level's brightness is {mean:0.00} (top 10% {p90:0.00}), so it starts at {Mathf.Max(_flareFrom, _calThr):0.00}");
             }
-            catch (Exception e) { _calDone = true; Mod.Log.Warning("Bloom calibration failed: " + e.Message); }
-        }
-
-        private Vector4 BloomEff()
-        {
-            float thr = Mathf.Max(_bloomVec.y, _calThr);
-            return new Vector4(Level(_bloomVec.x) * _calInt, thr, thr * 0.8f, _bloomVec.w);
-        }
-
-        private static float Level(float intensity)
-        {
-            if (intensity <= 0f) return 0f;
-            const float target = 0.8f;
-            return intensity * Mathf.Clamp(Mathf.Sqrt(target / intensity), 0.6f, 1.4f);
+            catch (Exception e) { _calDone = true; Mod.Log.Warning("Camera lens flare: " + e.Message); }
         }
 
         private static readonly int DofTexId = Shader.PropertyToID("_QS_DofTex"), DofMixId = Shader.PropertyToID("_QS_DofMix");
@@ -385,13 +381,10 @@ namespace QuestShade
         {
             if (_post == null) { _bloomIntensity = _dofStrength = 0f; return; }
             _bloomIntensity = p.Enabled("Bloom") ? Mathf.Max(0f, p.Float("Bloom", "Intensity", 0f)) * (_cfg != null ? _cfg.BloomStrength : 1f) : 0f;
-            float thr = Mathf.Clamp(p.Float("Bloom", "Threshold", 0.85f), 0f, 4f) * 0.5f;
-            float knee = thr * 0.8f;
-            _bloomIntensity *= 1.0f;
-            _bloomVec = new Vector4(_bloomIntensity, thr, knee, Mathf.Max(0.8f, Mathf.Clamp01(p.Float("Bloom", "Scatter", 0.7f))));
-            _post.SetVector(ID.Bloom, _bloomVec);
-            var tint = p.Color("Bloom", "Tint", Color.white);
-            _post.SetVector(ID.BloomTint, new Vector4(tint.r, tint.g, tint.b, 1));
+            float thr = Mathf.Clamp(p.Float("Bloom", "Threshold", 0.85f), 0f, 4f);
+            _glowA = new Vector4(Glow.Power(thr), 0f, 12f, Glow.Weight(Mathf.Clamp01(p.Float("Bloom", "Scatter", 0.7f))));
+            _glowTint = p.Color("Bloom", "Tint", Color.white); _flareFrom = thr * 0.5f;
+            _post.SetVector(ID.Bloom, Vector4.zero);
             _post.SetTexture(ID.BloomTex, Texture2D.blackTexture);
 
             float fl = p.Enabled("LensFlare") ? Mathf.Clamp(p.Float("LensFlare", "Intensity", 0f), 0f, 3f) : 0f;
@@ -485,7 +478,7 @@ namespace QuestShade
 
         // The final pass comes in a few sizes (see the shader). The whole thing is far too heavy to run when nothing needs it: Quest GPUs
         // slow down for code that is only there, not just for code that runs. So each camera gets the smallest one that does the job.
-        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_BLOOM", "QS_LITE_SOFT", "QS_LITE_SKY", "QS_LITE_CLOUD", "QS_LITE_SOFTC" };
+        private static readonly string[] Variants = { null, "QS_LITE", "QS_LITE_SHADOW", "QS_LITE_CLOUD", "QS_LITE_SOFTC" };
         private readonly System.Collections.Generic.Dictionary<IntPtr, int> _variant = new System.Collections.Generic.Dictionary<IntPtr, int>();
         private int _headVariant = -1;
         private bool SetVariant(Material m, int v)
@@ -502,8 +495,8 @@ namespace QuestShade
             bool shadow = ShadowMap.Drawing;
             var live = m.GetVector(ID.Live);
             bool full = WorldFx.Heavy || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
-            bool glow = live.x > 0f; int v = full ? 0 : shadow && ShadowMap.SoftOn ? (glow ? 4 : 7) : WorldFx.Active ? (glow ? 5 : 6) : glow ? 3 : shadow ? 2 : 1;
-            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 4 ? "colours + soft shadows" : v == 5 ? "colours + shadows + bloom + clouds" : v == 6 ? "colours + shadows + clouds" : v == 7 ? "colours + soft shadows + clouds" : "colours + shadows + bloom")); }
+            int v = full ? 0 : shadow && ShadowMap.SoftOn ? 4 : WorldFx.Active ? 3 : shadow ? 2 : 1;
+            if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 3 ? "colours + shadows + clouds" : "colours + soft shadows + clouds")); }
         }
 
         public static Action<bool> LensHide;
@@ -557,6 +550,7 @@ namespace QuestShade
                 if (photo) CamDiag.Step(PhotoHQ ? "lens render (bloom/dof prepass)" : "lens render");
                 var pass = stereo ? _mat : head ? _matMono : photo ? (PhotoHQ && _matPre != null ? _matPre : _matMono) : null;
                 PickVariant(pass, head);
+                if (head) HeadGlow.Frame(stereo && _liveGlow);
                 if (head) { if (stereo && HeadPass.Begin(_renderer, cam, pass, HeadDepth.Wanted)) HeadDepth.NotNeeded(); else HeadDepth.Begin(_cfg, _renderer, _data); }
                 fbp.m_BlitMaterial = pass != null ? pass : _origBlit;
                 if (photo && cam.targetTexture != null)
@@ -617,20 +611,14 @@ namespace QuestShade
                 Mod.Log.Msg("Final blit restored to the game's original");
             }
             if (_postChanged && _data != null) { try { _data.renderPostProcessing = _origPost; } catch { } }
-            HeadDepth.Unhooked();
+            HeadDepth.Unhooked(); HeadGlow.Off();
             _postChanged = false;
             _hooked = false; _renderer = null; _origBlit = null;
             Active = false;
         }
 
-        private bool _bloomLight;
         public void Tick(Config cfg)
         {
-            if (_bloomLight != Perf.Light && _mat != null)
-            {
-                _bloomLight = Perf.Light;
-                var lb = _mat.GetVector(ID.LiveBloom); lb.w = _bloomLight ? 1f : 0f; _mat.SetVector(ID.LiveBloom, lb);
-            }
             // Applying everything takes a moment, so holding a menu button down only does it a few times a second, not on every click.
             if (_dirty && Time.unscaledTime - _rebuiltAt > 0.35f)
             {
@@ -920,7 +908,7 @@ BokehIntensity = 0.3
             _cfg = cfg;
             if (cfg.BloomDofAll && p.Str("Import", "Answer", "") != "compress") p = p.WithFallback(DefaultExtras, "Bloom", "DepthOfField");
             try { RebuildHQ(p); } catch (Exception e) { _bloomIntensity = _dofStrength = 0f; Mod.Log.Warning("Bloom/DOF setup failed: " + e.Message); }
-            try { SetLive(cfg, p); } catch (Exception e) { _liveDof = false; Mod.Log.Warning("Headset bloom/DOF setup failed: " + e.Message); }
+            try { SetLive(cfg, p); } catch (Exception e) { _liveDof = _liveGlow = false; Mod.Log.Warning("Headset glow/blur setup failed: " + e.Message); }
             _hasHQ = _bloomIntensity > 0f || _dofStrength > 0f || LensFx || MotionBlurOn;
             if (_hasHQ) n++;
             n += ApplyV2(cfg);
@@ -967,10 +955,10 @@ BokehIntensity = 0.3
             {
                 foreach (var id in HeadsetPlainIds) _mat.SetVector(id, Vector4.zero);
                 _mat.SetVector(ID.Tone, new Vector4(1f, 0f, 0f, 0f));
-                var lv = _mat.GetVector(ID.Live); lv.x = 0f; lv.y = 0f; _mat.SetVector(ID.Live, lv); _liveDof = false;
+                var lv = _mat.GetVector(ID.Live); lv.y = 0f; _mat.SetVector(ID.Live, lv); _liveDof = false;
             }
             bool world = beta && (cfg.Wet > 0.01f || cfg.Clouds > 0.01f || cfg.HeadsetBlur > 0.01f || cfg.HeadsetZoom > 1.01f);
-            return (head.x > 0 ? 1 : 0) + (lens.x > 0 ? 1 : 0) + (dirt > 0f ? 1 : 0) + (world ? 1 : 0);
+            return (head.x > 0 ? 1 : 0) + (lens.x > 0 ? 1 : 0) + (dirt > 0f ? 1 : 0) + (world ? 1 : 0) + (_liveGlow ? 1 : 0);
         }
         private static readonly int[] HeadsetPlainIds = { ID.LutParams, ID.Vignette, ID.Sharpen, ID.CA, ID.Distort, ID.Grain, ID.Scan, ID.Glitch, ID.Noise, ID.Posterize, ID.Curve };
         public Material HeadsetMaterial => _mat;
@@ -995,7 +983,7 @@ BokehIntensity = 0.3
                 Noise = Shader.PropertyToID("_QS_Noise"), Posterize = Shader.PropertyToID("_QS_Posterize"), Time = Shader.PropertyToID("_QS_Time"),
                 Curve = Shader.PropertyToID("_QS_Curve"), Texel = Shader.PropertyToID("_QS_SrcTexel"),
                 Dof = Shader.PropertyToID("_QS_Dof"), DofAF = Shader.PropertyToID("_QS_DofAF"), DofPx = Shader.PropertyToID("_QS_DofPx"),
-                Bloom = Shader.PropertyToID("_QS_Bloom"), BloomTint = Shader.PropertyToID("_QS_BloomTint"),
+                Bloom = Shader.PropertyToID("_QS_Bloom"),
                 BloomTex = Shader.PropertyToID("_QS_BloomTex"), BloomLow = Shader.PropertyToID("_QS_BloomLow"),
                 PrevTex = Shader.PropertyToID("_QS_PrevTex"), MotionBlur = Shader.PropertyToID("_QS_MotionBlur"),
                 Flare = Shader.PropertyToID("_QS_Flare"), FlareTex = Shader.PropertyToID("_QS_FlareTex"),
@@ -1003,7 +991,7 @@ BokehIntensity = 0.3
                 SunL = Shader.PropertyToID("_QS_SunL"), SunR = Shader.PropertyToID("_QS_SunR"),
                 Dirt = Shader.PropertyToID("_QS_Dirt"), DirtTex = Shader.PropertyToID("_QS_DirtTex"),
                 SS = Shader.PropertyToID("_QS_SS"), Overlay = Shader.PropertyToID("_QS_Overlay"), NoWorld = Shader.PropertyToID("_QS_NoWorld"), Hurt = Shader.PropertyToID("_QS_Hurt"),
-                Live = Shader.PropertyToID("_QS_Live"), LiveBloom = Shader.PropertyToID("_QS_LiveBloom"), LiveTint = Shader.PropertyToID("_QS_LiveTint"), LiveFlare = Shader.PropertyToID("_QS_LiveFlare"), LiveDirt = Shader.PropertyToID("_QS_LiveDirt");
+                Live = Shader.PropertyToID("_QS_Live"), LiveDirt = Shader.PropertyToID("_QS_LiveDirt");
             public static readonly int[] Stack = { LutParams, Tone, Vignette, VignetteColor, VignetteCenter, Sharpen, CA, Distort,
                 Grain, Scan, Glitch, Noise, Posterize, Time, Curve, Hurt };
         }

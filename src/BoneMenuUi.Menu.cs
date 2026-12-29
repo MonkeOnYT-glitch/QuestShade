@@ -130,7 +130,7 @@ namespace QuestShade
             _builtinPage = presets.CreatePage("Built-in presets", Color.white, 0, true);
             _presetPage = presets.CreatePage("Your presets", Color.white, 0, true);
             PresetEditorUi.Build(presets, mod, cfg);
-            presets.CreateFloat("Extra glow", Color.white, cfg.BloomDofAll ? cfg.BloomStrength : 0f, 0.5f, 0f, 10f, v => { cfg.BloomDofAll = v > 0f; if (v > 0f) cfg.BloomStrength = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
+            presets.CreateFloat("Extra glow (camera)", Color.white, cfg.BloomDofAll ? cfg.BloomStrength : 0f, 0.5f, 0f, 10f, v => { cfg.BloomDofAll = v > 0f; if (v > 0f) cfg.BloomStrength = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
             _importPage = presets.CreatePage("ReShade imports", Color.white, 0, true);
         }
 
@@ -143,6 +143,7 @@ namespace QuestShade
             head.CreateBool("Presets show in your headset", Color.white, cfg.HeadsetEffects, v => { cfg.HeadsetEffects = v; SaveFx(); });
             head.CreateFloat("Field of view (100 = normal)", Color.white, Mathf.Round(ZoomToFov(cfg.HeadsetZoom) / 5f) * 5f, 5f, 40f, MaxFov, v => SetFov(cfg, v));
             head.CreateFloat("Glow (0 = off)", Color.white, cfg.HeadsetBloom ? cfg.HeadsetGlow : 0f, 0.25f, 0f, 6f, v => { cfg.HeadsetBloom = v > 0f; if (v > 0f) cfg.HeadsetGlow = v; SaveFx(); });
+            head.CreateFloat("Lens flare (0 = off)", Color.white, cfg.HeadsetFlare, 0.25f, 0f, 2f, v => { cfg.HeadsetFlare = v; SaveFx(); });
             head.CreateFloat("Motion blur (0 = off)", Color.white, cfg.HeadsetBlur, 0.1f, 0f, 1f, v => { cfg.HeadsetBlur = v; Save(); });
             head.CreateBool("Blur far things", Color.white, cfg.HeadsetDof, v => { cfg.HeadsetDof = v; SaveFx(); });
             head.CreateFloat("Lens dirt (near bright light)", Color.white, cfg.HeadsetDirt, 0.25f, 0f, 2f, v => { cfg.HeadsetDirt = v; SaveFx(); });

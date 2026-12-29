@@ -130,8 +130,14 @@ half3 QSStack(float2 uv, float2 pixelPos)
         half3 n = QS_FETCH(suv + px * float2(0.5, 1)) * rel, s = QS_FETCH(suv - px * float2(0.5, 1)) * rel;
         half3 e = QS_FETCH(suv + px * float2(1, -0.5)) * rel, w = QS_FETCH(suv - px * float2(1, -0.5)) * rel;
     #else
-        half3 n = QS_FETCH(suv + float2(0, px.y)) * rel, s = QS_FETCH(suv - float2(0, px.y)) * rel;
-        half3 e = QS_FETCH(suv + float2(px.x, 0)) * rel, w = QS_FETCH(suv - float2(px.x, 0)) * rel;
+        half3 n = QS_FETCH(suv + float2(0, px.y)), s = QS_FETCH(suv - float2(0, px.y));
+        half3 e = QS_FETCH(suv + float2(px.x, 0)), w = QS_FETCH(suv - float2(px.x, 0));
+        // The outer parts of the headset's view come in blocks of equal pixels (foveation). Only the rim of a block has other neighbours, so
+        // sharpening drew thin lines around every block. One side the same as here (but for rounding): leave that direction alone.
+        half4 k = half4(dot(abs(n - baseC), 1), dot(abs(s - baseC), 1), dot(abs(e - baseC), 1), dot(abs(w - baseC), 1));
+        if (min(k.x, k.y) * 300 <= max(k.x, k.y)) n = s = baseC;
+        if (min(k.z, k.w) * 300 <= max(k.z, k.w)) e = w = baseC;
+        n *= rel; s *= rel; e *= rel; w *= rel;
     #endif
         half3 mn = min(col, min(min(n, s), min(e, w)));
         half3 mx = max(col, max(max(n, s), max(e, w)));

@@ -169,6 +169,11 @@ half QSPanels(float3 o, float3 w)
     return max(QSPanelHit(_QS_Panel0, _QS_Panels.x, o, dir, dist), max(QSPanelHit(_QS_Panel1, _QS_Panels.y, o, dir, dist), QSPanelHit(_QS_Panel2, _QS_Panels.z, o, dir, dist)));
 }
 
+float4 QSAround(float2 uv, float2 d) // the depth left, right, below and above
+{
+    return float4(SampleSceneDepth(uv - float2(d.x, 0)), SampleSceneDepth(uv + float2(d.x, 0)), SampleSceneDepth(uv - float2(0, d.y)), SampleSceneDepth(uv + float2(0, d.y)));
+}
+
 QSGeo QSGetGeo(float2 uv)
 {
     QSGeo g;
@@ -192,11 +197,14 @@ QSGeo QSGetGeo(float2 uv)
     g.nrm = QSFacing(uv, g.wn, s0, float2(QSNear1(QSDepthAt(uv + float2(px.x, 0))) - s0, QSNear1(QSDepthAt(uv + float2(0, px.y))) - s0) / px);
     g.edge = 0;
 #else
-    float2 ux = float2(px.x, 0), uy = float2(0, px.y);
-    float rl = SampleSceneDepth(uv - ux), rr = SampleSceneDepth(uv + ux), rd = SampleSceneDepth(uv - uy), ru = SampleSceneDepth(uv + uy);
+    // The headset draws in blocks further out, with one depth for all of a block. See QSSide: four pixels further is right for all of them.
+    px = _QS_SrcTexel.x > 0 ? _QS_SrcTexel.xy : px; float k = 1;
+    float4 n4 = QSAround(uv, px * 0.75);
+    UNITY_BRANCH if (any(n4 == raw)) { n4 = QSAround(uv, px * 4); k = 0.25; }
     float d0 = LinearEyeDepth(raw, _ZBufferParams);
-    float4 dd = abs(LinearEyeDepth(float4(rl, rr, rd, ru), _ZBufferParams) - d0);
-    g.nrm = QSFacing(uv, g.wn, QSNear1(raw), float2(dd.y < dd.x ? rr - raw : raw - rl, dd.w < dd.z ? ru - raw : raw - rd) * _ZBufferParams.z / px);
+    float4 dd = abs(1 / (_ZBufferParams.z * n4 + _ZBufferParams.w) - d0) * k; // (LinearEyeDepth takes one number: it only ever looked at the first of the four)
+    dd += float4(uv < px / k, uv + px / k > 1).xzyw * 1e6; // nothing out there: at the rim of the picture only one side counts
+    g.nrm = QSFacing(uv, g.wn, QSNear1(raw), float2(dd.y < dd.x ? n4.y - raw : raw - n4.x, dd.w < dd.z ? n4.w - raw : raw - n4.z) * (_ZBufferParams.z * k) / px);
     g.edge = max(min(dd.x, dd.y), min(dd.z, dd.w)) / max(d0, 1e-3);
 #endif
     g.nrm = dot(g.nrm, g.dir) > 0 ? -g.nrm : g.nrm; // towards you

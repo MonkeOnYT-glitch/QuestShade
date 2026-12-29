@@ -70,13 +70,14 @@ QuestShade
       Reset to original = button
       Delete this preset = button
     Preset browser = presets other players shared, click one to get it
-    Extra glow = 0 to 10
+    Extra glow (camera) = 0 to 10, only for photos and videos. The headset has its own: Your view (headset) > Glow
     ReShade imports = shows what was imported and why a file was skipped or failed
       Reload = button, looks for new files
   Your view (headset)
     Presets show in your headset = on/off
     Field of view = the FOV you see in the headset, 100 = normal, higher can warp and lag. Never changes photos or videos
-    Glow = 0 to 6, 0 = off
+    Glow = 0 to 6, 0 = off, 1 = like in BONELAB's PC version (new look since 2.4.0)
+    Lens flare = 0 to 2, 0 = off (the default). Soft reflections of bright lamps, in the headset (since 2.4.0)
     Motion blur = 0 to 1, 0 = off
     Blur far things = on/off, depth of field in the headset, off by default because it costs fps
     Lens dirt = 0 to 2
@@ -229,6 +230,8 @@ Flashlight beams and the flashlight boost were removed from QS Extras in 2.3.0. 
 PRESETS AND LOOKS
 ReShade presets: put the .ini or .txt file (not a .zip, not ReShade.ini) in UserData/QuestShade/ReShade, then QuestShade > Presets (the look) > ReShade imports > Reload. No .fx files needed. That page also says why a file was skipped or failed.
 Brightness, contrast, saturation, warmth, sharpness, glow, grain and more are in QuestShade > Presets (the look) > Edit preset. It always changes the preset you have on.
+Lens flare: for the headset it is Your view (headset) > Lens flare (since 2.4.0, off by default, turn it up). For photos and videos it belongs to the preset: Edit preset > Lens > Lens flare (camera only). Clean Cam and Found Footage have one.
+Glow (bloom): since 2.4.0 it looks like the one in BONELAB's PC version, soft and without the dotted grain around lamps. In the headset: Your view (headset) > Glow, 0 = off. In photos and videos it comes with the preset.
 To share a preset: Edit preset > Share publicly, or post the file in <#1569084749769613454>.
 NPCs cast shadows on the ground and walls but not on their own body (since 2.0.38), because that made weird dark patches on them.
 
@@ -272,6 +275,7 @@ If it still crashes on the newest version: 1) check if the game starts with only
 The log is a text file: /sdcard/MelonLoader/com.StressLevelZero.BONELAB/MelonLoader/Latest.log. You can attach it in Discord right here.
 
 FIXED IN (so updating helps)
+2.4.0: new glow without the dotted grain around lamps, and lens flare in the headset is back (off by default). Also fixed: thin see-through lines or stripes in blocky shapes around the edge of your view (in the headset and in headset recordings), and shadows, puddles or underwater light missing out there. That was a bug in 2.2.0 to 2.3.1 (shadows and sharpening drew them), not a setting (not TV lines, not TV static). On an older version: update. Until then, turning off QuestShade > Shadows > Shadows and QuestShade > Your view (headset) > Presets show in your headset hides them.
 2.0.31: two QuestShade crashes (when a level opens, and again and again after one crash).
 2.0.34: clouds made the game lag all the time in 2.0.33.
 2.0.36: DLSS 5 videos come back about 4 times faster.

@@ -125,12 +125,12 @@ namespace QuestShade
         {
             if (!head && !lens) { if (Active) Shader.SetGlobalVector(MB, Vector4.zero); return; }
             bool stereo = head && cam.stereoEnabled;
-            if (head && _cfg != null && headMat != null && (_blur > 0.01f || _cfg.HeadsetZoom > 1.01f || _cfg.HeadsetDirt > 0.01f || _cfg.OverlayHeadset != Overlay.Off))
+            if (head && _cfg != null && headMat != null && (_blur > 0.01f || _cfg.HeadsetZoom > 1.01f || _cfg.HeadsetDirt > 0.01f || _cfg.OverlayHeadset != Overlay.Off || HeadGlow.Flares))
             {
                 var l = Ahead(stereo ? WideFov.Eye(cam, Camera.StereoscopicEye.Left) : cam.projectionMatrix);
                 var r = stereo ? Ahead(WideFov.Eye(cam, Camera.StereoscopicEye.Right)) : l;
                 var mid = new Vector4(l.x, l.y, r.x, r.y);
-                headMat.SetVector(ZoomCId, mid); headMat.SetVector(OvMidId, mid); headMat.SetVector(MBCId, mid);
+                headMat.SetVector(ZoomCId, mid); headMat.SetVector(OvMidId, mid); headMat.SetVector(MBCId, mid); HeadGlow.Middle(mid);
             }
             if (!Active) return;
             Shader.SetGlobalVector(WetId, new Vector4(_wet.x, _wet.y, _wet.z, head ? 1f : 0f));

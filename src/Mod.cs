@@ -181,7 +181,6 @@ namespace QuestShade
             _fx.ResetCalibration();
             if (_startNotice != null) _noticeAt = Time.unscaledTime + 6f;
             Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); Diag.OnLevel(sceneName);
-            _calibTries = 0; _nextCalibAt = Time.unscaledTime + 9f;
             _nextCamCheck = 0f;
             _fx.MarkDirty();
         }
@@ -215,9 +214,8 @@ namespace QuestShade
                 if (_cfg.PollChanges(now)) { _fx.MarkDirty(); _cam.Refresh(_cfg, _fx.BoundCamera); RefreshPresetMenu(); }
                 if (_cfg.PresetName != _leveledFor)
                 {
-                    bool first = _leveledFor == null;
+                    if (_leveledFor != null) _fx.MarkDirty();
                     _leveledFor = _cfg.PresetName;
-                    if (!first) { _fx.ResetCalibration(); _fx.MarkDirty(); _calibTries = 0; _nextCalibAt = now + 0.5f; }
                 }
                 StartGuard.In('e');
                 if (now >= _nextCamCheck)
@@ -299,7 +297,7 @@ namespace QuestShade
         }
 
         private readonly System.Diagnostics.Stopwatch _sw = new System.Diagnostics.Stopwatch();
-        private float _nextCalibAt; private int _calibTries; private float _uiDumpAt = -1f;
+        private float _uiDumpAt = -1f;
         private string _leveledFor;
         private double _ownMs, _ownMax;
 
@@ -333,13 +331,7 @@ namespace QuestShade
                 StartGuard.In('l');
                 { long t0 = Prof.Now; LoadingCard.Tick(_cfg, _fx.BoundCamera, _cam.Open ? _cam.LensCamera : null, _cam.Streaming, _cam.LensHiddenLayer, _cam.LensOnlyLayer); Prof.Add("loading screen", t0); }
                 StartGuard.In('p');
-                if (!_cam.Open)
-                {
-                    _cam.PrewarmTick(_cfg, head);
-                    float now = Time.unscaledTime;
-                    if (_fx.CalibrationWanted && !_cam.Prewarming && now > _nextCalibAt && _calibTries < 8)
-                    { _calibTries++; _nextCalibAt = now + 5f; _cam.SchedulePrewarm(0f); }
-                }
+                if (!_cam.Open) _cam.PrewarmTick(_cfg, head);
                 StartGuard.In('s');
                 Shadows.CameraOpen = _cam.Open;
                 Shadows.Lens = _cam.Open ? _cam.LensCamera : null;

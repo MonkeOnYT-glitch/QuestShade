@@ -7,7 +7,7 @@ namespace QuestShade
 {
     internal static class ShaderPack
     {
-        public static Shader FinalBlit, Screen, Yuv, Scene, Post, Body, Outline, Shadow, ShadowCaster, WallCaster;
+        public static Shader FinalBlit, Screen, Yuv, Scene, Post, Body, Outline, Shadow, ShadowCaster, WallCaster, HeadGlow;
         private static Il2CppAssetBundle _bundle; private static readonly System.Collections.Generic.Dictionary<string, Texture2D> _tex = new System.Collections.Generic.Dictionary<string, Texture2D>();
 
         // Overlay pictures are big: each one is only loaded when you pick it.
@@ -48,6 +48,7 @@ namespace QuestShade
                 Shadow = Get(bundle, "Assets/QuestShade/QSShadow.shader");
                 ShadowCaster = Get(bundle, "Assets/QuestShade/QSShadowCaster.shader");
                 WallCaster = Get(bundle, "Assets/QuestShade/QSWallCaster.shader");
+                HeadGlow = Get(bundle, "Assets/QuestShade/QSHeadGlow.shader");
                 try
                 {
                     Handheld = Body != null ? bundle.LoadAsset<GameObject>("Assets/QuestShade/HandheldCam/QSHandheld.prefab") : null;
@@ -55,7 +56,7 @@ namespace QuestShade
                 }
                 catch (Exception e) { Mod.Log.Warning("Camera model failed to load: " + e.Message); Handheld = null; }
                 if (FinalBlit == null) { Error = "post shader not supported on this GPU"; Mod.Log.Error(Error); return false; }
-                Mod.Log.Msg($"Shader pack loaded ({bytes.Length / 1024} KB): blit={Ok(FinalBlit)} screen={Ok(Screen)} yuv={Ok(Yuv)} bloom/dof={Ok(Post)} shadows={Ok(Shadow)} shadow map={Ok(ShadowCaster)} camera model={(Handheld != null ? "ok" : "missing")}");
+                Mod.Log.Msg($"Shader pack loaded ({bytes.Length / 1024} KB): blit={Ok(FinalBlit)} screen={Ok(Screen)} yuv={Ok(Yuv)} bloom/dof={Ok(Post)} headset glow={Ok(HeadGlow)} shadows={Ok(Shadow)} shadow map={Ok(ShadowCaster)} camera model={(Handheld != null ? "ok" : "missing")}");
                 return true;
             }
             catch (Exception e) { Error = "shader pack error: " + e.Message; Mod.Log.Error("Shader pack: " + e); return false; }

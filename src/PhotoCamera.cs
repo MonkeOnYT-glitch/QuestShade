@@ -496,7 +496,6 @@ namespace QuestShade
 
         private int _prewarmStep = -1; private float _prewarmAt; private RenderTexture _prewarmRaw; private bool _prewarmLogged;
         public void SchedulePrewarm(float delay = 4f) { _prewarmStep = 0; _prewarmAt = Time.unscaledTime + delay; }
-        public bool Prewarming => _prewarmStep >= 0;
 
         public void PrewarmTick(Config cfg, Camera head)
         {
@@ -526,7 +525,6 @@ namespace QuestShade
                     var dst = RenderTexture.GetTemporary(256, 144, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                     Fx.ProcessHQ(_prewarmRaw, dst);
                     RenderTexture.ReleaseTemporary(dst);
-                    Fx.Calibrate(_prewarmRaw);
                 }
                 if (!_prewarmLogged) { _prewarmLogged = true; Mod.Log.Msg("Camera prewarmed"); }
             }

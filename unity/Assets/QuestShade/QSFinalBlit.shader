@@ -27,31 +27,29 @@ Shader "Hidden/QuestShade/FinalBlit"
             #pragma multi_compile_local_fragment _ QS_PREPASS
             // Small versions of this pass. A Quest GPU pays for code it doesn't even run (a big shader needs more registers than it has and
             // spills them to memory: 2.0.1 ran at 10-15 fps with everything switched off), so what isn't in use is left out of the program.
-            // none = everything, QS_LITE = colours only, QS_LITE_SHADOW = + crisp shadows, QS_LITE_BLOOM = + headset bloom,
-            // QS_LITE_SOFT = the same with soft shadow edges, and clouds, QS_LITE_SKY = crisp shadows + bloom + clouds,
-            // QS_LITE_CLOUD / QS_LITE_SOFTC = crisp / soft shadows + clouds without the bloom.
-            #pragma multi_compile_local_fragment _ QS_LITE QS_LITE_SHADOW QS_LITE_BLOOM QS_LITE_SOFT QS_LITE_SKY QS_LITE_CLOUD QS_LITE_SOFTC
-            #if defined(QS_LITE_SOFT) || defined(QS_LITE_SKY) || defined(QS_LITE_CLOUD) || defined(QS_LITE_SOFTC)
+            // none = everything, QS_LITE = colours only, QS_LITE_SHADOW = + crisp shadows, QS_LITE_CLOUD = + clouds, QS_LITE_SOFTC = + clouds, with soft
+            // shadow edges. All of them can show the glow: since 2.4.0 that is one look at a small picture per pixel, no longer worth versions of its own.
+            #pragma multi_compile_local_fragment _ QS_LITE QS_LITE_SHADOW QS_LITE_CLOUD QS_LITE_SOFTC
+            #if defined(QS_LITE_CLOUD) || defined(QS_LITE_SOFTC)
                 #define QS_SKY 1
             #else
                 #define QS_SKY 0
             #endif
             #if defined(QS_LITE)
                 #define QS_SHADOWS 0
-                #define QS_BLOOM 0
                 #define QS_FULL 0
             #elif defined(QS_LITE_SHADOW) || defined(QS_LITE_CLOUD) || defined(QS_LITE_SOFTC)
                 #define QS_SHADOWS 1
-                #define QS_BLOOM 0
-                #define QS_FULL 0
-            #elif defined(QS_LITE_BLOOM) || defined(QS_LITE_SOFT) || defined(QS_LITE_SKY)
-                #define QS_SHADOWS 1
-                #define QS_BLOOM 1
                 #define QS_FULL 0
             #else
                 #define QS_SHADOWS 1
-                #define QS_BLOOM 1
                 #define QS_FULL 1
+            #endif
+            // Only the headset gets its glow here (the camera's is in QSPost), so on a Quest the versions for one eye don't even look for it.
+            #if defined(QS_STEREO_MULTIVIEW) || defined(QS_STEREO_INSTANCING) || !defined(SHADER_API_MOBILE)
+                #define QS_GLOW 1
+            #else
+                #define QS_GLOW 0
             #endif
             #define QS_OVERLAYS QS_FULL
             #if defined(QS_STEREO_MULTIVIEW)
@@ -225,11 +223,23 @@ Shader "Hidden/QuestShade/FinalBlit"
             }
             // This pixel, for whatever needs it. Filled in once, at the top of the pass.
             static QSVary qsV; static float qsRaw;
+            // A headset draws the outer parts of its picture in blocks of 2 or 4 pixels, and since 2.2.0 the whole level is drawn like that (HeadPass.cs).
+            // Everything in a block has the same depth: the pixel next door said "no slope at all", or at the end of a block four times too much. Out there
+            // shadows went missing or drew thin lines in squares. So both sides are asked, and when one of them is the same block, the pixels exactly four
+            // further: with blocks of 1, 2 or 4 that is always the right distance. (0.75: surely the next pixel, or surely still the same block.)
+            float QSSide(float2 uv, float s, float2 px)
+            {
+                float a = QSDepthAt(uv + px * 0.75), b = QSDepthAt(uv - px * 0.75), k = 1;
+                UNITY_BRANCH if (a == qsRaw || b == qsRaw) { px *= 4; k = 0.25; a = QSDepthAt(uv + px); b = QSDepthAt(uv - px); }
+                a = QSNear1(a) - s; b = s - QSNear1(b);
+                // The side that belongs to the same surface. At the rim of the picture there is only one.
+                return (any(uv < px) || (all(uv + px < 1) && abs(a) < abs(b)) ? a : b) * k;
+            }
             // Which way the surface here faces: only from how the depth changes to the next pixel (never ddx/ddy, see above).
             float3 QSNormal(float2 uv, float s)
             {
                 float2 px = _QS_SrcTexel.x > 0 ? _QS_SrcTexel.xy : 1.0 / 1600;
-                float2 g = float2(QSNear1(QSDepthAt(uv + float2(px.x, 0))) - s, QSNear1(QSDepthAt(uv + float2(0, px.y))) - s) / px;
+                float2 g = float2(QSSide(uv, s, float2(px.x, 0)), QSSide(uv, s, float2(0, px.y))) / px;
                 float3 n = s * cross(qsV.rayX, qsV.rayY) + g.x * cross(qsV.rayY, qsV.ray) + g.y * cross(qsV.ray, qsV.rayX);
                 return n * (qsV.eye.w / max(length(n), 1e-9));
             }
@@ -284,7 +294,7 @@ Shader "Hidden/QuestShade/FinalBlit"
                 }
                 return lit / 36;
             }
-            #if defined(QS_LITE_SOFT) || defined(QS_LITE_SOFTC)
+            #if defined(QS_LITE_SOFTC)
                 #define QS_SOFTK 1
                 #define QS_EDGE(tex, uv, d, t, slope, k) QSSoft(TEXTURE2D_ARGS(tex, sampler##tex), uv, d, t, slope, k)
             #elif QS_FULL
@@ -488,10 +498,10 @@ Shader "Hidden/QuestShade/FinalBlit"
                               : pow(saturate((f - d) / f), max(_QS_Dof.w, 0.1)) * _QS_DofAF.w;
             }
 
-            float4 _QS_Live;
-            float4 _QS_LiveBloom;
-            float4 _QS_LiveTint;
-            float4 _QS_LiveFlare;
+            float4 _QS_Live; // x: glow or lens flare on, y: far things blurred, z: how wide, w: how much bright spots stand out in it
+            #if QS_GLOW
+            TEXTURE2D_X(_QS_GlowTex); SAMPLER(sampler_QS_GlowTex); half _QS_GlowOn; // 0 until there is one
+            #endif
             float4 _QS_God;
             float4 _QS_SunL;
             float4 _QS_SunR;
@@ -597,63 +607,9 @@ Shader "Hidden/QuestShade/FinalBlit"
                     c = QSDust(c, uv, 24, 3, _QS_LiveDirt.x * 0.7, 0.35);
                 }
             #endif
-            #if QS_BLOOM
-                UNITY_BRANCH if (_QS_Live.x > 0)
-                {
-                    half3 b = 0;
-                    float2 rad = _QS_LiveBloom.z * float2(_QS_SrcTexel.w * _QS_SrcTexel.x, 1);
-                    half knee = max(_QS_LiveBloom.y, 1e-4);
-                    float2 cell = floor(frac(uv * _QS_SrcTexel.zw * 0.5) * 2.0);
-                    float phase = cell.x + cell.y * 2.0;
-                    float sp, cp;
-                    sincos(phase * 2.3999632, sp, cp);
-                    float2 rx = float2(cp, -sp) * rad.x, ry = float2(sp, cp) * rad.y;
-                    // Two halves of the same spiral. When the game can't keep up only the first is used (w: 1): half the work, a bit grainier.
-                    UNITY_UNROLL for (int h = 0; h < 2; h++)
-                    {
-                        UNITY_BRANCH if (h == 0 || _QS_LiveBloom.w < 0.5)
-                        {
-                            UNITY_UNROLL for (int j = 0; j < 8; j++)
-                            {
-                                int k = j * 2 + h;
-                                float a = k * 9.5998528;
-                                float2 dir = float2(cos(a), sin(a));
-                                float2 o = float2(dot(dir, rx), dot(dir, ry)) * sqrt((k * 4.0 + phase + 0.5) / 64.0);
-                                half3 s = FetchRaw(uv + o);
-                                half br = max(s.r, max(s.g, s.b));
-                                half soft = clamp(br - _QS_LiveBloom.x + knee, 0, 2 * knee);
-                                soft = soft * soft / (4 * knee + 1e-4);
-                                b += s * (max(soft, br - _QS_LiveBloom.x) / max(br, 1e-4)) * exp(-2.5 * (k * 4.0 + 0.5) / 64.0);
-                            }
-                        }
-                    }
-                    b *= 1 + 0.855 * _QS_LiveBloom.w;
-                    c += b * (2.72 / 16.0 * exp(-0.0390625 * phase)) * _QS_Live.x * _QS_LiveTint.rgb;
-                    UNITY_BRANCH if (_QS_LiveFlare.x > 0)
-                    {
-                        float2 g = (0.5 - uv) * _QS_LiveFlare.y;
-                        half thr = max(_QS_LiveBloom.x, 0.85);
-                        half3 f = 0;
-                        UNITY_UNROLL for (int k = 1; k <= 4; k++)
-                        {
-                            float2 p = uv + g * k;
-                            half edge = all(p == saturate(p)) ? 1 : 0;
-                            half3 s = FetchRaw(saturate(p));
-                            half br = max(s.r, max(s.g, s.b));
-                            half w = pow(saturate(1 - length(0.5 - p) * 1.414), 4) * edge;
-                            half3 tint = k == 1 ? half3(1.0, 0.75, 0.5) : k == 2 ? half3(0.55, 0.8, 1.0) : k == 3 ? half3(1.0, 0.6, 0.85) : half3(0.7, 1.0, 0.75);
-                            f += s * (saturate(br - thr) / max(br, 1e-4)) * w * tint;
-                        }
-                        float gl = length(g);
-                        float2 hp = uv + (gl > 1e-5 ? g / gl : float2(0, 0)) * _QS_LiveFlare.z;
-                        half hedge = all(hp == saturate(hp)) ? 1 : 0;
-                        half3 hs = FetchRaw(saturate(hp));
-                        half hb = max(hs.r, max(hs.g, hs.b));
-                        half hw = pow(saturate(1 - length(0.5 - hp) * 1.6), 6) * hedge;
-                        f += hs * (saturate(hb - thr) / max(hb, 1e-4)) * hw * half3(1.0, 0.9, 0.8);
-                        c += f * _QS_LiveFlare.x;
-                    }
-                }
+            #if QS_GLOW
+                // Glow and lens flare are worked out beforehand, in small pictures (HeadGlow.cs). All that's left here is one look per pixel.
+                UNITY_BRANCH if (_QS_Live.x > 0) c += saturate(1 - c) * SAMPLE_TEXTURE2D_X_LOD(_QS_GlowTex, sampler_QS_GlowTex, uv, 0).rgb * _QS_GlowOn;
             #endif
             #if QS_FULL
                 UNITY_BRANCH if (_QS_God.x > 0)

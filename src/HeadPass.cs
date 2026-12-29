@@ -65,10 +65,11 @@ namespace QuestShade
         public static bool Begin(UniversalRenderer r, Camera cam, Material mat, bool depth)
         {
             _now = _go = _bound = false;
-            if (_dead || r == null || cam == null || mat == null) return false;
+            if (r == null || cam == null || mat == null) return false;
+            _cam = cam; _head = cam.Pointer; _mat = mat; _matAt = mat.Pointer; _depth = depth; // before anything else: the glow needs these in the old way too
+            if (_dead) return false;
             try
             {
-                _cam = cam; _head = cam.Pointer; _mat = mat; _matAt = mat.Pointer; _depth = depth;
                 if (!_attached) { _attached = true; Layout(); Attach(); }
                 if (_renderer != r.Pointer) { _renderer = r.Pointer; _shoot = false; if (_at != Stage.On) Again(0f); Known(r); if (_dead) return false; }
                 _now = Next();
@@ -215,10 +216,12 @@ namespace QuestShade
             bool mine = false, head = false; byte* d = (byte*)data;
             try
             {
-                if (!_dead && *(IntPtr*)(d + _oCam + _oCamera) == _head)
+                if (*(IntPtr*)(d + _oCam + _oCamera) == _head)
                 {
-                    head = true;
-                    if (_bound && *(IntPtr*)(step + _oBlit) == _matAt) { mine = true; End(context, d); }
+                    if (HeadGlow.Want) Glow(context, d);
+                    head = !_dead;
+                    if (_dead) { }
+                    else if (_bound && *(IntPtr*)(step + _oBlit) == _matAt) { mine = true; End(context, d); }
                     else if (_now) { _missed++; if (_depth) Depth(context, d); } // set up for the new way, but something didn't fit this time
                     else if (Fits(d)) _fits++; else _fits = 0;
                 }
@@ -227,6 +230,34 @@ namespace QuestShade
             _bound = _now = false;
             if (!mine) _endGame(step, context, data, method);
             if (head && _shoot && !_dead) { try { Shoot(context, d, mine); } catch (Exception e) { Fail(e.Message); } }
+        }
+
+        // The level is finished and nothing is in the headset yet: time for the glow and the lens flare. Same place in both ways.
+        private static void Glow(IntPtr context, byte* data)
+        {
+            try
+            {
+                byte* cam = data + _oCam, r = *(byte**)(cam + _oRenderer); int* a = (int*)(cam + _oDesc);
+                if (r == null || *(byte**)(cam + _oXr) == null || a[3] != 2 || a[0] < 400) { HeadGlow.Skip("the eyes are drawn one by one"); return; }
+                var level = (RenderTargetIdentifier*)(r + _oColor);
+                if ((int)level->m_Type != ByName) { HeadGlow.Skip("no picture in between"); return; }
+                Say("glow"); HeadGlow.Draw(context, level, (RenderTextureDescriptor*)a); Say("glow: done");
+            }
+            catch (Exception e) { HeadGlow.Fail(e.Message); }
+        }
+        // True: the engine's last step couldn't be reached at all, so there is no place for a glow.
+        public static bool Missing => _attached && _endGame == null;
+
+        // A small two-eye picture like the ones the game draws into. hdr: brighter than white, and in finer steps.
+        public static RenderTexture Picture(RenderTextureDescriptor like, int w, int h, bool hdr, string name)
+        {
+            int* a = (int*)&like;
+            a[0] = w; a[1] = h; a[2] = 1; a[3] = 2; a[_oMips] = 1; a[_oStencil] = a[_oStencil2] = 0;
+            a[_oFormat] = (int)(hdr ? UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat : UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB);
+            a[_oFlags] = (a[_oFlags] & ~(1 | 2 | 4 | 1024)) | (hdr ? 0 : 4); // no smaller copies, never resized
+            var rt = new RenderTexture(like) { name = name, hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            if (!rt.Create()) throw new Exception("no picture for " + name);
+            return rt;
         }
 
         private static void End(IntPtr context, byte* data)
@@ -525,13 +556,13 @@ namespace QuestShade
         {
             if (!SystemInfo.graphicsUVStartsAtTop) _flip = new Vector4(1f, 1f, 0f, 0f);
             _one = Matrix4x4.identity; _depthCb = new CommandBuffer { name = "QuestShade depth" };
+            _endMine = OnEnd; Point(typeof(FinalBlitPass), Il2CppClassPointerStore<FinalBlitPass>.NativeClassPtr, _endMine, ref _endGame); // first, because the glow only needs this one
             _first = new RenderObjectsPass("QuestShade start", (RenderPassEvent)100, null, RenderQueueType.Transparent, 0, new RenderObjects.CustomCameraSettings());
             _first.ConfigureTarget(new RenderTargetIdentifier(0)); // no picture of its own: the engine leaves everything as it is
             _bind = new RenderObjectsPass("QuestShade edges", (RenderPassEvent)BindEvent, null, RenderQueueType.Transparent, 0, new RenderObjects.CustomCameraSettings());
             _firstAt = _first.Pointer; _bindAt = _bind.Pointer;
-            _objMine = OnObjects; _endMine = OnEnd;
+            _objMine = OnObjects;
             Point(typeof(RenderObjectsPass), Il2CppClassPointerStore<RenderObjectsPass>.NativeClassPtr, _objMine, ref _objGame);
-            Point(typeof(FinalBlitPass), Il2CppClassPointerStore<FinalBlitPass>.NativeClassPtr, _endMine, ref _endGame);
             Mod.Log.Msg("Headset picture: in place, checking it once there is something to see");
         }
 
