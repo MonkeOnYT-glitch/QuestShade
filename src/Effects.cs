@@ -54,12 +54,12 @@ namespace QuestShade
             _bundleTried = true;
             if (!ShaderPack.Load()) { Status = ShaderPack.Error; return false; }
             _mat = new Material(ShaderPack.FinalBlit) { name = "QuestShade_FinalBlit_XR", hideFlags = HideFlags.HideAndDontSave };
-            _matMono = new Material(ShaderPack.FinalBlit) { name = "QuestShade_FinalBlit", hideFlags = HideFlags.HideAndDontSave };
+            _matMono = new Material(ShaderPack.FinalBlitLens != null ? ShaderPack.FinalBlitLens : ShaderPack.FinalBlit) { name = "QuestShade_FinalBlit", hideFlags = HideFlags.HideAndDontSave };
             _mat.SetVector(ID.God, Vector4.zero); _matMono.SetVector(ID.God, Vector4.zero); // not in the shader's own list: reading it before it was ever set logs an error every frame
             ShaderPack.SetStereo(_matMono, false);
             if (ShaderPack.Post != null)
             {
-                _matPre = new Material(ShaderPack.FinalBlit) { name = "QuestShade_Prepass", hideFlags = HideFlags.HideAndDontSave };
+                _matPre = new Material(ShaderPack.FinalBlitLens != null ? ShaderPack.FinalBlitLens : ShaderPack.FinalBlit) { name = "QuestShade_Prepass", hideFlags = HideFlags.HideAndDontSave };
                 _matPre.SetVector(ID.God, Vector4.zero);
                 _post = new Material(ShaderPack.Post) { name = "QuestShade_Post", hideFlags = HideFlags.HideAndDontSave };
             }

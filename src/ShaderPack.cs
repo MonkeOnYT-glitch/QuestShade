@@ -7,7 +7,7 @@ namespace QuestShade
 {
     internal static class ShaderPack
     {
-        public static Shader FinalBlit, Screen, Yuv, Scene, Post, Body, Outline, Shadow, ShadowCaster, WallCaster, HeadGlow;
+        public static Shader FinalBlit, FinalBlitLens, Screen, Yuv, Scene, Post, Body, Outline, Shadow, ShadowCaster, WallCaster, HeadGlow;
         private static Il2CppAssetBundle _bundle; private static readonly System.Collections.Generic.Dictionary<string, Texture2D> _tex = new System.Collections.Generic.Dictionary<string, Texture2D>();
 
         // Overlay pictures are big: each one is only loaded when you pick it.
@@ -39,6 +39,7 @@ namespace QuestShade
                 if (bundle == null) { Error = "shader pack failed to load"; Mod.Log.Error(Error); return false; }
                 _bundle = bundle;
                 FinalBlit = Get(bundle, "Assets/QuestShade/QSFinalBlit.shader");
+                FinalBlitLens = Get(bundle, "Assets/QuestShade/QSFinalBlitLens.shader"); // the in-game camera draws every step a shader has: this one has only one
                 Screen = Get(bundle, "Assets/QuestShade/QSScreen.shader");
                 Yuv = Get(bundle, "Assets/QuestShade/QSYUV.shader");
                 Scene = Get(bundle, "Assets/QuestShade/QSScene.shader");
@@ -56,7 +57,7 @@ namespace QuestShade
                 }
                 catch (Exception e) { Mod.Log.Warning("Camera model failed to load: " + e.Message); Handheld = null; }
                 if (FinalBlit == null) { Error = "post shader not supported on this GPU"; Mod.Log.Error(Error); return false; }
-                Mod.Log.Msg($"Shader pack loaded ({bytes.Length / 1024} KB): blit={Ok(FinalBlit)} screen={Ok(Screen)} yuv={Ok(Yuv)} bloom/dof={Ok(Post)} headset glow={Ok(HeadGlow)} shadows={Ok(Shadow)} shadow map={Ok(ShadowCaster)} camera model={(Handheld != null ? "ok" : "missing")}");
+                Mod.Log.Msg($"Shader pack loaded ({bytes.Length / 1024} KB): blit={Ok(FinalBlit)} camera={Ok(FinalBlitLens)} screen={Ok(Screen)} yuv={Ok(Yuv)} bloom/dof={Ok(Post)} headset glow={Ok(HeadGlow)} shadows={Ok(Shadow)} shadow map={Ok(ShadowCaster)} camera model={(Handheld != null ? "ok" : "missing")}");
                 return true;
             }
             catch (Exception e) { Error = "shader pack error: " + e.Message; Mod.Log.Error("Shader pack: " + e); return false; }

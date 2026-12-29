@@ -282,7 +282,7 @@ If the game doesn't get going with it, the original runtime is used at the next 
 It is only swapped if the player has exactly the runtime it was made from, otherwise nothing is touched.
 
 FIXED IN (so updating helps)
-2.5.0: better fps with the same picture (shadows are only worked out where there can be one), and the fast runtime, see FAST RUNTIME.
+2.5.0: better fps with the same picture (shadows are only worked out where there can be one), and the fast runtime, see FAST RUNTIME. Halfway Park on a Quest 3S: empty map 53 to 88 fps, with objects 52-56 to 81. Recording is much faster too: 37 to 59 fps, with objects 33 to 54. This is phase 1 of FPS Overhaul 2, more is planned (no date).
 2.4.0: new glow without the dotted grain around lamps, and lens flare in the headset is back (off by default). Also fixed: thin see-through lines or stripes in blocky shapes around the edge of your view (in the headset and in headset recordings), and shadows, puddles or underwater light missing out there. That was a bug in 2.2.0 to 2.3.1 (shadows and sharpening drew them), not a setting (not TV lines, not TV static). On an older version: update. Until then, turning off QuestShade > Shadows > Shadows and QuestShade > Your view (headset) > Presets show in your headset hides them.
 2.0.31: two QuestShade crashes (when a level opens, and again and again after one crash).
 2.0.34: clouds made the game lag all the time in 2.0.33.
