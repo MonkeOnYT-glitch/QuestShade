@@ -126,5 +126,77 @@ Shader "Hidden/QuestShade/FinalBlit"
             #include "QSFinalBlit.hlsl"
             ENDHLSL
         }
+        // The same three again with the headset's motion blur, only while your view really moves (5: colours, 6: and the light of a lamp, 7: and shadows).
+        // It used to need the biggest program of all for the whole picture, four times the work.
+        Pass
+        {
+            Name "BlurLight"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma vertex QSVert
+            #pragma fragment Fragment
+            #pragma multi_compile_fragment _ _LINEAR_TO_SRGB_CONVERSION
+            #pragma multi_compile_fragment _ _RECONSTRUCT_VRS_TILES
+            #pragma multi_compile_fragment _ _VRS_MASK_MODE
+            #pragma target 4.5
+            #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
+            #define QS_PROCEDURAL 1
+            #define _USE_DRAW_PROCEDURAL 1
+            #define QS_MBLUR 1
+            #define QS_LIGHT 1
+            #include "QSFinalBlit.hlsl"
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "BlurLamp"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma vertex QSVert
+            #pragma fragment Fragment
+            #pragma multi_compile_fragment _ _LINEAR_TO_SRGB_CONVERSION
+            #pragma multi_compile_fragment _ _RECONSTRUCT_VRS_TILES
+            #pragma multi_compile_fragment _ _VRS_MASK_MODE
+            #pragma target 4.5
+            #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
+            #define QS_PROCEDURAL 1
+            #define _USE_DRAW_PROCEDURAL 1
+            #define QS_MBLUR 1
+            #define QS_LIGHT 1
+            #define QS_LAMP 1
+            #include "QSFinalBlit.hlsl"
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "BlurShadow"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma vertex QSVert
+            #pragma fragment Fragment
+            #pragma multi_compile_fragment _ _LINEAR_TO_SRGB_CONVERSION
+            #pragma multi_compile_fragment _ _RECONSTRUCT_VRS_TILES
+            #pragma multi_compile_fragment _ _VRS_MASK_MODE
+            #pragma target 4.5
+            #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
+            #pragma multi_compile_local_fragment QS_LITE_SHADOW QS_LITE_SOFT
+            #define QS_PROCEDURAL 1
+            #define _USE_DRAW_PROCEDURAL 1
+            #define QS_MBLUR 1
+            #include "QSFinalBlit.hlsl"
+            ENDHLSL
+        }
     }
 }

@@ -3,8 +3,10 @@
 // World effects for the final pass (2.0): headset motion blur, wet floors with reflections, drifting clouds.
 // Everything is worked out from scene depth, so nothing has to be added to the level. All off = one uniform branch.
 TEXTURE2D(_QS_NoiseTex); SAMPLER(sampler_QS_NoiseTex);
+#if !defined(QS_MBLUR)
 float4x4 _QS_VP0, _QS_VP1, _QS_PVP0, _QS_PVP1; // world -> clip per eye, this frame and the one before
 float4 _QS_MB;     // x: headset motion blur strength (0 = off)
+#endif
 float4 _QS_MBC;    // straight ahead in each eye: xy left, zw right
 float4 _QS_Wet;    // x: wetness 0..1, y: time, z: nothing above this height gets wet (hands, tables), w: 1 = headset
 float4 _QS_Cloud;  // x: amount 0..1, yz: wind offset
@@ -212,6 +214,30 @@ QSGeo QSGetGeo(float2 uv)
     UNITY_BRANCH if (_QS_Panels.x > 0) g.panel = QSPanels(g.wn, g.w);
     return g;
 }
+
+#if defined(QS_MBLUR)
+// The headset's motion blur and nothing else, looks the same as in QSWorldFx. Where a pixel was a frame ago is a straight line in 1 / distance, so the
+// corners work out both ends of it and this is one multiply-add instead of three matrices.
+half3 QSStreak(half3 c, float2 uv)
+{
+    float s = max(QSNear1(qsRaw), 1e-6); float4 was = qsV.was + qsV.eyeWas * s; // (both times s: it cancels out below)
+    float dist = length(qsV.ray) * max(1 / s - _ProjectionParams.y, 0);
+    float2 mid = unity_StereoEyeIndex == 0 ? _QS_MBC.xy : _QS_MBC.zw;
+    half rim = smoothstep(0.16, 0.5, length((uv - mid) * float2(0.95, 1)));
+    float2 vel = was.w > 0.01 * s ? (uv - (was.xy / was.w * 0.5 + 0.5)) * (_QS_MB.x * rim * saturate((dist - 0.7) * 2)) : 0;
+    float l = length(vel);
+    if (l > 0.025) vel *= 0.025 / l;
+    UNITY_BRANCH if (l > 0.0012)
+    {
+        half3 acc = c;
+        UNITY_LOOP for (int i = 1; i <= 6; i++) acc += FetchRaw(uv + vel * (i / 6.0 - 0.58));
+        acc /= 7;
+        UNITY_BRANCH if (_QS_Panels.x > 0) acc = lerp(acc, c, QSPanels(qsV.eye.xyz, qsV.eye.xyz + qsV.ray / s));
+        c = acc;
+    }
+    return c;
+}
+#endif
 
 // Clouds and nothing else: the only world effect most people have on, so it doesn't need the whole heavy pass.
 half3 QSSkyOnly(half3 c, float2 uv)

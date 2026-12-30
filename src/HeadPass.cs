@@ -360,12 +360,13 @@ namespace QuestShade
                     // Every square once, by the smallest program that can do it. (With clouds, the lamp squares are done by the big one.)
                     int light = (way & 2) != 0 ? 2 : 1; bool lamp = (way & 4) != 0;
                     int n = _sqX * _sqY * 6;
+                    bool blur = (way & 8) != 0; if (blur) light = 5;
                     cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, -1f, 0.06f)); cb.DrawProcedural(_one, _mat, light, MeshTopology.Triangles, n);
-                    if (lamp) { cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, 0.25f, 0.75f)); cb.DrawProcedural(_one, _mat, 4, MeshTopology.Triangles, n); }
-                    cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, lamp ? 0.75f : 0.25f, 2f)); cb.DrawProcedural(_one, _mat, 0, MeshTopology.Triangles, n);
+                    if (lamp) { cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, 0.25f, 0.75f)); cb.DrawProcedural(_one, _mat, blur ? 6 : 4, MeshTopology.Triangles, n); }
+                    cb.SetGlobalVector(SquaresId, new Vector4(_sqX, _sqY, lamp ? 0.75f : 0.25f, 2f)); cb.DrawProcedural(_one, _mat, blur ? 7 : 0, MeshTopology.Triangles, n);
                     cb.SetGlobalVector(SquaresId, Vector4.zero);
                 }
-                else cb.DrawProcedural(_one, _mat, 0, MeshTopology.Quads, 4);
+                else cb.DrawProcedural(_one, _mat, way < 0 ? (Shadows ? 7 : 5) : 0, MeshTopology.Quads, 4);
                 o.EndWay = way; o.EndMat = _matAt; o.EndDepth = _depth; o.EndGamma = gamma; o.EndRect = rect;
             }
             var ctx = *(ScriptableRenderContext*)&context;
@@ -375,11 +376,14 @@ namespace QuestShade
 
         // Most of what you see has no shadow anywhere near it, and still every pixel ran the whole shadow program, which costs more than the level itself.
         // So it only runs in the squares of the picture where one of the lights has something in its way. The rest looks exactly the same without it.
-        // 0 = not now, 1 = on, + 2 = there are clouds, + 4 = a lamp or the flashlight is on.
-        public static bool Shadows, Sky; public static int Test; // Test: 1 = off, 2 = the lamp gets no program of its own
+        // 0 = not now, 1 = on, + 2 = there are clouds, + 4 = a lamp or the flashlight is on, + 8 = motion blur. Below 0: motion blur, but no squares.
+        public static bool Shadows, Sky, Blur; // Blur: your view moves and the motion blur is on
+        // The motion blur has small programs of its own (passes 5 to 7). They need this way of drawing, the scene's depth, and no menu held back in the dark.
+        public static bool CanBlur => !_dead && _missed == 0 && _drawn > 30 && _depth && _mat != null && _mat.passCount > 7 && Panels.Gain <= 1f; public static int Test; // Test: 1 = off, 2 = the lamp gets no program of its own
         private static readonly int SquaresId = Shader.PropertyToID("_QS_Squares"), SquareTexId = Shader.PropertyToID("_QS_SquareTex");
         private static RenderTexture _squares; public static int SquareSide = 16; private static int _sqSide, _sqX, _sqY, _sqW, _sqH; private static bool _sqBad, _sqSaid;
-        private static int Way(RenderTextureDescriptor* like)
+        private static int Way(RenderTextureDescriptor* like) { int way = Squares(like); return !Blur || !_depth ? way : way > 0 ? way | 8 : Shadows ? -7 : -5; }
+        private static int Squares(RenderTextureDescriptor* like)
         {
             if (!Shadows || !_depth || _sqBad || Test == 1 || Panels.Gain > 1f) return 0;
             int w = ((int*)like)[0], h = ((int*)like)[1];

@@ -55,7 +55,7 @@ namespace QuestShade
             return true;
         }
 
-        private static float Hz()
+        internal static float Hz()
         {
             try { if (Unity.XR.Oculus.Performance.TryGetDisplayRefreshRate(out float r) && r > 30f) return r; } catch { }
             try { return UnityEngine.XR.XRDevice.refreshRate; } catch { return 0f; }

@@ -183,7 +183,7 @@ namespace QuestShade
             StudioLevel();
             _fx.ResetCalibration();
             if (_startNotice != null) _noticeAt = Time.unscaledTime + 6f;
-            Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); Diag.OnLevel(sceneName);
+            Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); PhysicsPace.OnLevel(); Diag.OnLevel(sceneName);
             _nextCamCheck = 0f;
             _fx.MarkDirty();
         }
@@ -362,6 +362,7 @@ namespace QuestShade
             if (!LoadingCard.Loading) Perf.Tick(Time.unscaledDeltaTime);
             if (StartGuard.On) { Prof.EndFrame(); _ownMs = 0; return; } // the headset's own numbers and the look around for broken materials can wait until the start is over
             if (!LoadingCard.Loading) Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
+            PhysicsPace.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), FusionLink.InLobby);
             Timing.Tick();
             if (!LoadingCard.Loading) { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
             Prof.EndFrame();

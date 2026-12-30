@@ -25,8 +25,11 @@ namespace QuestShade
 
         // Anything that needs scene depth and eye matrices.
         public static bool Active { get; private set; }
-        // Of those: needs the whole heavy final pass. Clouds have a small one of their own.
+        // Of those: needs the whole heavy final pass. Clouds and the headset's motion blur have small ones of their own.
         public static bool Heavy { get; private set; }
+        public static bool Sky { get; private set; }   // there are clouds
+        public static bool Moving { get; private set; } // your own view gets motion blur in this frame
+        public static float Spin; // tests: as if your head turned this many degrees every frame
 
         public static void OnLevel() { _havePrev = false; _sun = null; _sunAt = 0f; _ld = null; _probes = null; _probeAt = 0f; }
 
@@ -39,7 +42,7 @@ namespace QuestShade
             _blur = heavy ? cfg.HeadsetBlur : 0f;
             bool lensWater = on && cfg.OverlayCamera == Overlay.Underwater;
             Active = head != null && (wet > 0.01f || clouds > 0.01f || _blur > 0.01f || lensWater || (on && cfg.OverlayHeadset == Overlay.Underwater));
-            Heavy = Active && (wet > 0.01f || _blur > 0.01f || lensWater || cfg.OverlayHeadset == Overlay.Underwater);
+            Heavy = Active && (wet > 0.01f || lensWater || cfg.OverlayHeadset == Overlay.Underwater); Sky = Active && clouds > 0.01f;
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
             _wind += new Vector2(0.0035f, 0.0014f) * (cfg.CloudSpeed * dt);
             if (_wind.x > 100f) _wind -= new Vector2(100f, 0f);
@@ -47,7 +50,7 @@ namespace QuestShade
             Shader.SetGlobalVector(WetId, _wet);
             Shader.SetGlobalVector(CloudId, new Vector4(Active ? clouds : 0f, _wind.x, _wind.y, 0f));
             if (headMat != null) headMat.SetVector(ZoomId, on && cfg.HeadsetZoom > 1.01f ? new Vector4(1f / cfg.HeadsetZoom, 0f, 0f, 0f) : Vector4.zero);
-            if (!Active) { _havePrev = false; Shader.SetGlobalVector(MB, Vector4.zero); return; }
+            if (!Active) { _havePrev = Moving = false; Shader.SetGlobalVector(MB, Vector4.zero); return; }
             if (_noise == null) _noise = Noise();
             Shader.SetGlobalTexture(NoiseId, _noise);
             if (clouds > 0.01f) DrawClouds(clouds);
@@ -132,6 +135,7 @@ namespace QuestShade
                 var mid = new Vector4(l.x, l.y, r.x, r.y);
                 headMat.SetVector(ZoomCId, mid); headMat.SetVector(OvMidId, mid); headMat.SetVector(MBCId, mid); HeadGlow.Middle(mid);
             }
+            if (head) Moving = false;
             if (!Active) return;
             Shader.SetGlobalVector(WetId, new Vector4(_wet.x, _wet.y, _wet.z, head ? 1f : 0f));
             Matrix4x4 a, b;
@@ -150,10 +154,37 @@ namespace QuestShade
                     Shader.SetGlobalMatrix(PVP0, _p0); Shader.SetGlobalMatrix(PVP1, _p1);
                     // Same blur length whatever the frame rate (it would double at 36 fps otherwise).
                     s = _blur * 0.9f * Mathf.Clamp(1f / 72f / Mathf.Max(Time.unscaledDeltaTime, 0.004f), 0.3f, 1.5f);
+                    if (Spin != 0f) { var turn = Matrix4x4.Rotate(Quaternion.Euler(0f, Spin, 0f)); var at = cam.transform.position; turn = Matrix4x4.Translate(at) * turn * Matrix4x4.Translate(-at); Shader.SetGlobalMatrix(PVP0, a * turn); Shader.SetGlobalMatrix(PVP1, b * turn); Moving = true; }
+                    else Moving = Streaks(cam.transform, a, _p0, s) || (stereo && Streaks(cam.transform, b, _p1, s));
+                    if (!Moving) s = 0f; // not one pixel would change
                 }
                 if (Time.frameCount != _prevFrame) { _p0 = a; _p1 = b; _havePrev = true; _prevFrame = Time.frameCount; }
             }
             Shader.SetGlobalVector(MB, new Vector4(s, 0f, 0f, 0f));
+        }
+
+        // Is anything in view moved far enough for the blur to show? The same sum the shader does, at the rim of the view and halfway there, near and far.
+        // While you hold still that's a no, and the picture doesn't pay for an effect that changes nothing.
+        private static readonly float[] Dists = { 0.85f, 1.2f, 4f, 60f };
+        private static bool Streaks(Transform t, Matrix4x4 now, Matrix4x4 was, float s)
+        {
+            Vector3 o = t.position, f = t.forward, r = t.right, u = t.up;
+            for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++)
+            {
+                if (x > -2 && x < 2 && y > -2 && y < 2 && (x | y) == 0) continue; // the middle never blurs
+                Vector3 dir = f + r * (x * 0.6f) + u * (y * 0.6f);
+                for (int i = 0; i < Dists.Length; i++)
+                {
+                    float d = Dists[i]; Vector3 p = o + dir * d;
+                    float w0 = now.m30 * p.x + now.m31 * p.y + now.m32 * p.z + now.m33, w1 = was.m30 * p.x + was.m31 * p.y + was.m32 * p.z + was.m33;
+                    if (w0 < 0.01f || w1 < 0.01f) continue;
+                    float dx = (now.m00 * p.x + now.m01 * p.y + now.m02 * p.z + now.m03) / w0 - (was.m00 * p.x + was.m01 * p.y + was.m02 * p.z + was.m03) / w1;
+                    float dy = (now.m10 * p.x + now.m11 * p.y + now.m12 * p.z + now.m13) / w0 - (was.m10 * p.x + was.m11 * p.y + was.m12 * p.z + was.m13) / w1;
+                    float k = 0.5f * s * Mathf.Clamp01((d * dir.magnitude - 0.7f) * 2f);
+                    if ((dx * dx + dy * dy) * k * k > 0.00115f * 0.00115f) return true;
+                }
+            }
+            return false;
         }
 
         // The sky as one picture (QSPost pass 13), looked up by direction. Drawn again when the clouds moved (10 times a second at most) or changed.

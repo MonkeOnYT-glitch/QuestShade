@@ -207,6 +207,9 @@ float3 QSFacing(float2 uv, float3 wn, float s, float2 g)
 float QSNear1(float raw) { return _ZBufferParams.z * raw + _ZBufferParams.w; }
 float QSDepthAt(float2 uv) { return SAMPLE_TEXTURE2D_X_LOD(_CameraDepthTexture, sampler_CameraDepthTexture, UnityStereoTransformScreenSpaceTex(uv), 0).r; }
 
+#if defined(QS_MBLUR)
+float4x4 _QS_VP0, _QS_VP1, _QS_PVP0, _QS_PVP1; float4 _QS_MB; // see QSWorld.hlsl
+#endif
 // Where a pixel is in the world: eye + ray * distance. Computed once from the inverse VP columns (1 matrix select, 6 column adds instead of 9 4x4 multiplies).
 struct QSVary
 {
@@ -216,6 +219,10 @@ struct QSVary
     nointerpolation float4 eye : TEXCOORD2;  // w: which way round a surface faces you
     nointerpolation float3 rayX : TEXCOORD3; // how the ray changes across the whole picture
     nointerpolation float3 rayY : TEXCOORD4;
+#if defined(QS_MBLUR)
+    nointerpolation float4 eyeWas : TEXCOORD5; // the eye and the ray on the picture of a frame ago
+    float4 was : TEXCOORD6;
+#endif
     UNITY_VERTEX_OUTPUT_STEREO
 };
 void QSRayBasis(float2 uv, out float3 ray, out float4 eye, out float3 rayX, out float3 rayY)
@@ -283,6 +290,13 @@ QSVary QSVert(Attributes input)
     UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
     o.positionCS = v.positionCS; o.uv = v.uv;
     QSRayBasis(v.uv, o.ray, o.eye, o.rayX, o.rayY);
+#if defined(QS_MBLUR)
+    float4x4 now = unity_StereoEyeIndex == 0 ? _QS_VP0 : _QS_VP1, old = unity_StereoEyeIndex == 0 ? _QS_PVP0 : _QS_PVP1;
+    o.eyeWas = mul(old, float4(o.eye.xyz, 1)); o.was = mul(old, float4(o.ray, 0));
+    // Which way up this pass is depends on the camera: send a known point there, and turn it over if it comes out mirrored.
+    float4 known = mul(now, float4(QSWorldFromDepth(float2(0.5, 0.95), 0.2), 1)); float up = known.y / known.w < 0 ? -1 : 1;
+    o.eyeWas.y *= up; o.was.y *= up;
+#endif
     return o;
 }
 // This pixel, for whatever needs it. Filled in once, at the top of the pass.
@@ -691,6 +705,9 @@ half3 FetchMainFrom(half3 c, float2 uv)
 #if QS_SKY
     c = QSSkyOnly(c, uv);
 #endif
+#if defined(QS_MBLUR)
+    c = QSStreak(c, uv);
+#endif
 #if QS_FULL
     bool dof = _QS_Live.y > 0 && _QS_Dof.x > 0;
     QSGeo g = (QSGeo)0;
@@ -807,7 +824,7 @@ half4 Fragment(QSVary input) : SV_Target
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 #if !defined(QS_NO_RAY)
     qsV = input; qsRaw = 0;
-#if QS_SHADOWS || QS_SKY || defined(QS_LAMP)
+#if QS_SHADOWS || QS_SKY || defined(QS_LAMP) || defined(QS_MBLUR)
     qsRaw = SampleSceneDepth(input.uv);
 #endif
 #endif

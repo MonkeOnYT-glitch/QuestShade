@@ -594,8 +594,10 @@ namespace QuestShade
             bool shadow = ShadowMap.Drawing;
             var live = m.GetVector(ID.Live);
             bool full = WorldFx.Heavy || live.y > 0f || m.GetVector(ID.Overlay).x > 0f || m.GetVector(ID.LiveDirt).x > 0f || m.GetVector(ID.God).x > 0f;
-            int v = full ? 0 : shadow && ShadowMap.SoftOn ? (WorldFx.Active ? 4 : 5) : WorldFx.Active ? 3 : shadow ? 2 : 1;
-            if (head) { HeadPass.Shadows = v >= 2; HeadPass.Sky = v == 3 || v == 4; SetPlain(v > 0 && m == _mat && ShaderPack.HeadsetActive); }
+            bool blur = head && WorldFx.Moving;
+            if (blur && (WorldFx.Sky || !HeadPass.CanBlur || _cfg.HeadsetZoom > 1.01f)) full = true; // (no small program for these together)
+            int v = full ? 0 : shadow && ShadowMap.SoftOn ? (WorldFx.Sky ? 4 : 5) : WorldFx.Sky ? 3 : shadow ? 2 : 1;
+            if (head) { HeadPass.Blur = blur && !full; HeadPass.Shadows = v >= 2; HeadPass.Sky = v == 3 || v == 4; SetPlain(v > 0 && m == _mat && ShaderPack.HeadsetActive); }
             if (SetVariant(m, v) && head && v != _headVariant) { _headVariant = v; Mod.Log.Msg("Headset pass: " + (v == 0 ? "everything (an extra effect is on)" : v == 1 ? "colours only" : v == 2 ? "colours + shadows" : v == 3 ? "colours + shadows + clouds" : v == 4 ? "colours + soft shadows + clouds" : "colours + soft shadows")); }
         }
 
