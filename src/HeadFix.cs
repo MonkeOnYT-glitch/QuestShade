@@ -92,9 +92,9 @@ namespace QuestShade
             _avatar = av.Pointer; _skins.Clear(); _hidden.Clear(); _seenBody.Clear(); _seen = -10; _ready = _away = false;
             var an = av.animator; _head = an != null ? an.GetBoneTransform(HumanBodyBones.Head) : null;
             if (_head == null) return;
-            foreach (var s in av.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var s in av.GetComponentsInChildren<SkinnedMeshRenderer>(false))
             {
-                if (s == null) continue;
+                if (s == null || !s.enabled || Shadows.LowDetail(s.transform)) continue;
                 foreach (var b in s.bones) if (b != null && b.IsChildOf(_head)) { _skins.Add(s); break; }
             }
             foreach (var list in new[] { av.headMeshes, av.hairMeshes }) if (list != null) foreach (var r in list) if (r != null) _hidden.Add(r);
@@ -108,7 +108,8 @@ namespace QuestShade
         {
             var parent = _head.parent; float scale = parent != null ? Mathf.Abs(parent.lossyScale.y) : 1f;
             float off = (_head.localPosition - _neckPos).magnitude * scale;
-            _far = off > (_far ? 0.04f : 0.05f);
+            // Normal VR posture puts headset eyes 5-12 cm off the neck; only re-skin the full body mesh when leaning well away (>18 cm) or when an external camera sees you.
+            _far = off > (_far ? 0.14f : 0.18f);
             return off > 0.01f || Quaternion.Angle(_head.localRotation, _neckRot) > 4f;
         }
 

@@ -30,8 +30,8 @@ Shader "Hidden/QuestShade/FinalBlit"
             // none = everything, QS_LITE = colours only, QS_LITE_SHADOW = + crisp shadows, QS_LITE_CLOUD = + clouds, QS_LITE_SOFTC = + clouds, with soft
             // shadow edges, QS_LITE_SOFT = the same without clouds. All of them can show the glow: since 2.4.0 that is one look at a small picture per pixel, no longer worth versions of its own.
             #pragma multi_compile_local_fragment _ QS_LITE QS_LITE_SHADOW QS_LITE_CLOUD QS_LITE_SOFTC QS_LITE_SOFT
-            // The headset's picture while nothing bends it or breaks it up (QSStack). Only made for two eyes and the small versions, see StripShaders.
-            #pragma multi_compile_local_fragment _ QS_PLAIN
+            // The headset's picture while nothing bends it or breaks it up (QSStack). QS_PLAIN is the ultra-slim everyday path (no lift/vivid/hurt/grain/SV_Position); QS_PLAIN_FX adds those 4 when active.
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
             #include "QSFinalBlit.hlsl"
             ENDHLSL
         }
@@ -53,10 +53,11 @@ Shader "Hidden/QuestShade/FinalBlit"
             #pragma multi_compile_fragment _ _VRS_MASK_MODE
             #pragma target 4.5
             #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
-            #pragma multi_compile_local_fragment _ QS_PLAIN
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
             #define QS_PROCEDURAL 1
             #define _USE_DRAW_PROCEDURAL 1
             #define QS_LIGHT 1
+            #define QS_NO_RAY 1
             #include "QSFinalBlit.hlsl"
             ENDHLSL
         }
@@ -75,7 +76,7 @@ Shader "Hidden/QuestShade/FinalBlit"
             #pragma multi_compile_fragment _ _VRS_MASK_MODE
             #pragma target 4.5
             #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
-            #pragma multi_compile_local_fragment _ QS_PLAIN
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
             #define QS_PROCEDURAL 1
             #define _USE_DRAW_PROCEDURAL 1
             #define QS_LIGHT 1
@@ -117,7 +118,7 @@ Shader "Hidden/QuestShade/FinalBlit"
             #pragma multi_compile_fragment _ _VRS_MASK_MODE
             #pragma target 4.5
             #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
-            #pragma multi_compile_local_fragment _ QS_PLAIN
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
             #define QS_PROCEDURAL 1
             #define _USE_DRAW_PROCEDURAL 1
             #define QS_LIGHT 1

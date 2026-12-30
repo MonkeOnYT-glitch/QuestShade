@@ -14,7 +14,8 @@ namespace QuestShade
     internal static class LoadingCard
     {
         private const float W = 900f, H = 420f;
-        private sealed class Card { public GameObject Go; public TextMeshProUGUI Map, Dots; public CanvasGroup Fade; public string Shown; }
+        private sealed class Card { public GameObject Go; public TextMeshProUGUI Map, Dots; public CanvasGroup Fade; public string Shown; public int DotsIdx = -1, Layer = -1; }
+        private static readonly string[] DotStr = { "Loading.", "Loading..", "Loading..." };
         private static Card _eye, _lens;
         private static Texture2D _icon;
         private static bool _failed, _loading, _moving; private static float _since, _nextLook, _alpha, _failCount;
@@ -58,9 +59,19 @@ namespace QuestShade
             float now = Time.unscaledTime;
             Look(now);
             bool show = cfg.LoadingScreen && _loading && now - _since < 180f;
-            if (!show && _eye == null && _lens == null) return;
+            if (!show && _alpha <= 0f)
+            {
+                if (_eye != null && _eye.Go != null && _eye.Go.activeSelf) _eye.Go.SetActive(false);
+                if (_lens != null && _lens.Go != null && _lens.Go.activeSelf) _lens.Go.SetActive(false);
+                return;
+            }
             _alpha = Mathf.MoveTowards(_alpha, show ? 1f : 0f, Mathf.Min(Time.unscaledDeltaTime, 0.05f) * 4f);
-            if (!show && _alpha <= 0f) { Drop(ref _eye); Drop(ref _lens); return; }
+            if (!show && _alpha <= 0f)
+            {
+                if (_eye != null && _eye.Go != null) _eye.Go.SetActive(false);
+                if (_lens != null && _lens.Go != null) _lens.Go.SetActive(false);
+                return;
+            }
             try
             {
                 if (head != null)
@@ -68,17 +79,26 @@ namespace QuestShade
                     if (_eye == null && show) { _eye = Build(false); _at = default; }
                     if (_eye != null)
                     {
-                        // Hidden from the stream's lens where possible; the loading room's camera may not draw that layer, then the normal menu one.
-                        int mask = head.cullingMask, l = hiddenLayer >= 0 && (mask & 1 << hiddenLayer) != 0 ? hiddenLayer : (mask & 1 << 5) != 0 ? 5 : 0;
-                        Layer(_eye, l); Place(_eye, head.transform); Fill(_eye, now);
+                        if (_eye.Go == null) { _eye = show ? Build(false) : null; _at = default; }
+                        if (_eye != null)
+                        {
+                            if (!_eye.Go.activeSelf) { _eye.Go.SetActive(true); _at = default; }
+                            // Hidden from the stream's lens where possible; the loading room's camera may not draw that layer, then the normal menu one.
+                            int mask = head.cullingMask, l = hiddenLayer >= 0 && (mask & 1 << hiddenLayer) != 0 ? hiddenLayer : (mask & 1 << 5) != 0 ? 5 : 0;
+                            Layer(_eye, l); Place(_eye, head.transform); Fill(_eye, now);
+                        }
                     }
                 }
                 if (live && lens != null && lensLayer >= 0)
                 {
                     if (_lens == null && show) _lens = Build(true);
-                    if (_lens != null) { Layer(_lens, lensLayer); PlaceLens(_lens, lens); Fill(_lens, now); }
+                    if (_lens != null)
+                    {
+                        if (_lens.Go == null) _lens = show ? Build(true) : null;
+                        if (_lens != null) { if (!_lens.Go.activeSelf) _lens.Go.SetActive(true); Layer(_lens, lensLayer); PlaceLens(_lens, lens); Fill(_lens, now); }
+                    }
                 }
-                else Drop(ref _lens);
+                else if (_lens != null && _lens.Go != null && _lens.Go.activeSelf) _lens.Go.SetActive(false);
             }
             catch (Exception e) { _failed = true; Mod.Log.Warning("Loading screen unavailable: " + e); Drop(ref _eye); Drop(ref _lens); }
         }
@@ -87,8 +107,8 @@ namespace QuestShade
         {
             c.Fade.alpha = c == _lens ? 1f : _alpha;
             if (c.Shown != _map) { c.Shown = _map; c.Map.text = _map.Length > 0 ? _map : "the next level"; }
-            string d = "Loading" + new string('.', 1 + (int)(now * 2f) % 3);
-            if (c.Dots.text != d) c.Dots.text = d;
+            int di = (int)(now * 2f) % 3;
+            if (c.DotsIdx != di) { c.DotsIdx = di; c.Dots.text = DotStr[di]; }
         }
 
         private static void Place(Card c, Transform head)
@@ -117,7 +137,7 @@ namespace QuestShade
             c.Go.transform.localScale = Vector3.one * Mathf.Min(wide * 0.85f / W, high * 0.8f / H);
         }
 
-        private static void Layer(Card c, int l) { if (c.Go.layer != l) foreach (var t in c.Go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = l; }
+        private static void Layer(Card c, int l) { if (c.Layer != l) { c.Layer = l; foreach (var t in c.Go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = l; } }
         private static void Drop(ref Card c) { if (c != null && c.Go != null) UnityEngine.Object.Destroy(c.Go); c = null; }
 
         private static Texture2D Icon()

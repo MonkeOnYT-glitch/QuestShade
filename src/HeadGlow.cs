@@ -38,7 +38,7 @@ namespace QuestShade
     {
         private static Material _mat; private static CommandBuffer _cb; private static Matrix4x4 _one;
         private static RenderTexture[] _down, _up; private static RenderTexture _out, _lamps, _disc;
-        private static int _w, _h, _sizes; private static float _spread; private static bool _square, _dead, _new, _shown, _rec, _recFlare, _recGlow; private static float _off; private static int _skipped;
+        private static int _w, _h, _sizes, _pendW, _pendH; private static float _spread, _pendAt; private static bool _square, _dead, _new, _shown, _rec, _recFlare, _recGlow; private static float _off; private static int _skipped;
         private static RenderTextureDescriptor _like; private static RenderTargetIdentifier _recLevel;
         private static float _amount, _power = 2f, _weight = 1f, _flare; private static Color _tint = Color.white;
 
@@ -102,7 +102,15 @@ namespace QuestShade
         public static void Draw(IntPtr context, RenderTargetIdentifier* level, RenderTextureDescriptor* like)
         {
             int* size = (int*)like; // width, height, smoothing, eyes
-            if (_out == null || size[0] != _w || size[1] != _h) { _like = *like; _w = size[0]; _h = size[1]; _new = true; if (_out == null) return; }
+            if (_out == null) { _like = *like; _w = size[0]; _h = size[1]; _pendW = _w; _pendH = _h; _new = true; return; }
+            if (size[0] != _w || size[1] != _h)
+            {
+                // Dynamic resolution jitters rapidly during loading screens: wait until a new size settles before rebuilding 11 stereo RTs.
+                float now = Time.unscaledTime;
+                if (size[0] != _pendW || size[1] != _pendH) { _pendW = size[0]; _pendH = size[1]; _pendAt = now + (LoadingCard.Loading ? 0.5f : 0.25f); }
+                else if (now >= _pendAt) { _like = *like; _w = size[0]; _h = size[1]; _new = true; }
+            }
+            else { _pendW = _w; _pendH = _h; }
             bool flare = _flare > 0f, glow = _amount > 0f;
             if (!_rec || flare != _recFlare || glow != _recGlow || !Same(level)) { Record(*level, glow, flare); _recLevel = *level; _recFlare = flare; _recGlow = glow; _rec = true; }
             var ctx = *(ScriptableRenderContext*)&context;
@@ -158,7 +166,7 @@ namespace QuestShade
                 w = Math.Max(1, (w + 1) / 2); h = Math.Max(1, (h + 1) / 2);
             }
             Send();
-            Mod.Log.Msg($"Headset glow: {_w}x{_h} per eye, {_sizes} small pictures, the largest {_out.width}x{_out.height}");
+            Mod.Log.Msg($"Headset glow: {_w}x{_h} per eye, {_sizes} small pictures, the largest {_out.width}x{_out.height} ({(HeadPass.HdrIs32 ? "32-bit HDR" : "64-bit HDR")})");
         }
 
         // All the steps in a row. The list is only written again when a picture changes, or when the lens flare is switched on or off.
@@ -179,7 +187,8 @@ namespace QuestShade
             if (glow)
                 for (int i = last - 1; i >= 1; i--) { cb.SetGlobalTexture(InId, Id(_down[i])); cb.SetGlobalTexture(LowId, Id(low)); Step(cb, _up[i], 2, Soft(low, _spread)); low = _up[i]; }
             else { low = _up[1]; Target(cb, low); cb.ClearRenderTarget(false, true, Color.clear); }
-            if (flare) { cb.SetGlobalTexture(LowId, Id(_lamps)); cb.DrawProcedural(_one, _mat, 7, MeshTopology.Quads, 4); } // added to the one that was just drawn
+            // Pass 7 blends in-shader (QSG_A + flare) into _down[1], so no hardware Blend One One is needed on 32-bit HDR targets.
+            if (flare) { cb.SetGlobalTexture(InId, Id(low)); cb.SetGlobalTexture(LowId, Id(_lamps)); Step(cb, _down[1], 7, Vector4.zero); low = _down[1]; }
             cb.SetGlobalTexture(InId, Id(_down[0])); cb.SetGlobalTexture(LowId, Id(low)); Step(cb, _out, 3, Soft(low, _spread));
             cb.SetGlobalTexture(TexId, Id(_out)); cb.SetGlobalFloat(OnId, 1f);
         }

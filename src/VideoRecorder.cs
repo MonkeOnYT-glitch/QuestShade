@@ -92,7 +92,9 @@ namespace QuestShade
 
         private RenderTexture _yuv;
         private Material _yuvMat;
-        private readonly Queue<(AsyncGPUReadbackRequest req, long pts, SceneData.Fly scene)> _pending = new Queue<(AsyncGPUReadbackRequest, long, SceneData.Fly)>();
+        private int _yuvPass;
+        private bool _directReadback = true;
+        private readonly Queue<(AsyncGPUReadbackRequest req, long pts, SceneData.Fly scene, IntPtr buf, int size)> _pending = new Queue<(AsyncGPUReadbackRequest, long, SceneData.Fly, IntPtr, int)>();
 
         private AudioCapture _cap;
         private short[] _pcm = new short[48000];
@@ -168,12 +170,15 @@ namespace QuestShade
                 }
                 _stride = stride; _slice = slice;
 
-                _yuv = new RenderTexture(stride, slice * 3 / 2, 0, RenderTextureFormat.R8, RenderTextureReadWrite.Linear)
+                _yuvMat = new Material(ShaderPack.Yuv) { hideFlags = HideFlags.HideAndDontSave };
+                bool pack4 = (stride & 3) == 0 && _yuvMat.passCount > 1;
+                _yuvPass = pack4 ? 1 : 0;
+                _yuv = new RenderTexture(pack4 ? stride / 4 : stride, slice * 3 / 2, 0, pack4 ? RenderTextureFormat.ARGB32 : RenderTextureFormat.R8, RenderTextureReadWrite.Linear)
                 { name = "QuestShade_NV12", useMipMap = false, filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
                 _yuv.Create();
-                _yuvMat = new Material(ShaderPack.Yuv) { hideFlags = HideFlags.HideAndDontSave };
                 _yuvMat.SetVector("_QS_YUVSize", new Vector4(Width, Height, slice * 1.5f, 1));
                 _yuvMat.SetVector("_QS_YUVLayout", new Vector4(slice, stride, stream && PortraitStream ? 1 : 0, 0));
+                _directReadback = true;
 
                 _vTrack = _aTrack = -1; _muxStarted = _vEos = _aEos = _aEosQueued = false; _step = 0; _frames = 0; _dropped = 0;
                 _pcmLen = 0; _aFrames = 0; _early.Clear(); _trim = new StartTrim();
@@ -269,13 +274,35 @@ namespace QuestShade
         // shotAt: when the frame's picture was taken (Time.unscaledTime). Every frame keeps its own time: rounded to thirtieths of a second,
         // like it was, half of them came too early or too late, and everything that moved stuttered.
         private double _clock = double.NaN;
-        public void SubmitFrame(RenderTexture src, float shotAt, SceneData.Fly scene = null)
+        public unsafe void SubmitFrame(RenderTexture src, float shotAt, SceneData.Fly scene = null)
         {
             if (!Recording || src == null) { SceneData.Drop(scene); return; }
             if (_pending.Count >= (Stream == null && _fps > 30 ? 6 : 4)) { Interlocked.Increment(ref _dropped); SceneData.Drop(scene); return; }
-            Step(1, "first frame -> NV12");
-            Graphics.Blit(src, _yuv, _yuvMat);
-            var req = AsyncGPUReadback.Request(_yuv, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
+            int frameBytes = _stride * _slice * 3 / 2;
+            IntPtr buf = IntPtr.Zero;
+            if (_worker != null && _directReadback)
+            {
+                buf = TakeBuffer(frameBytes, false);
+                if (buf == IntPtr.Zero) { Interlocked.Increment(ref _dropped); SceneData.Drop(scene); return; }
+            }
+            Step(1, _yuvPass == 1 ? "first frame -> NV12 (4x packed)" : "first frame -> NV12");
+            Graphics.Blit(src, _yuv, _yuvMat, _yuvPass);
+            AsyncGPUReadbackRequest req;
+            if (buf != IntPtr.Zero)
+            {
+                try
+                {
+                    var native = new AsyncRequestNativeArrayData { nativeArrayBuffer = buf, lengthInBytes = frameBytes };
+                    req = AsyncGPUReadback.Request_Internal_Texture_1(_yuv, 0, &native);
+                }
+                catch (Exception e)
+                {
+                    ReturnBuffer(buf); buf = IntPtr.Zero; _directReadback = false;
+                    Mod.Log.Warning("Recording: direct readback unavailable, using copy path: " + e.Message);
+                    req = AsyncGPUReadback.Request(_yuv, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
+                }
+            }
+            else req = AsyncGPUReadback.Request(_yuv, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
             long frameUs = 1_000_000L / Math.Max(1, _fps);
             long pts;
             if (Stream != null) { pts = (long)Math.Round((Time.realtimeSinceStartup - _t0) * 1_000_000.0 / frameUs) * frameUs; if (pts <= _lastPts) pts = _lastPts + frameUs; }
@@ -287,21 +314,34 @@ namespace QuestShade
                 if (pts < _lastPts + 5000) pts = _lastPts + 5000;
             }
             _lastPts = pts;
-            _pending.Enqueue((req, pts, scene));
+            _pending.Enqueue((req, pts, scene, buf, buf != IntPtr.Zero ? frameBytes : 0));
         }
 
         // A stream runs already when it starts, only a video file has a first picture.
-        private unsafe void Give(AsyncGPUReadbackRequest req, long pts, bool wait, SceneData.Fly scene)
+        private unsafe void Give(AsyncGPUReadbackRequest req, long pts, bool wait, SceneData.Fly scene, IntPtr buf, int bufBytes)
         {
-            IntPtr data = req.GetDataRaw(0); int size = req.layerDataSize;
+            if (buf != IntPtr.Zero)
+            {
+                int size = req.layerDataSize > 0 ? Math.Min(req.layerDataSize, bufBytes) : bufBytes;
+                if (Stream == null)
+                {
+                    bool began = _trim.Began;
+                    if (!_trim.Take((byte*)buf, size, _stride, Width, Height, ref pts)) { ReturnBuffer(buf); SceneData.Drop(scene); return; }
+                    if (!began) Mod.Log.Msg($"Recording: starts at the first good picture ({_trim.Skipped} left out, {_trim.ShiftUs / 1000} ms)");
+                }
+                SceneData.Time_(scene, pts);
+                HandDirect(buf, size, pts);
+                return;
+            }
+            IntPtr data = req.GetDataRaw(0); int rsize = req.layerDataSize;
             if (Stream == null)
             {
                 bool began = _trim.Began;
-                if (!_trim.Take((byte*)data, size, _stride, Width, Height, ref pts)) { SceneData.Drop(scene); return; }
+                if (!_trim.Take((byte*)data, rsize, _stride, Width, Height, ref pts)) { SceneData.Drop(scene); return; }
                 if (!began) Mod.Log.Msg($"Recording: starts at the first good picture ({_trim.Skipped} left out, {_trim.ShiftUs / 1000} ms)");
             }
             SceneData.Time_(scene, pts);
-            Hand(data, size, pts, wait);
+            Hand(data, rsize, pts, wait);
         }
 
         public void Tick()
@@ -314,12 +354,17 @@ namespace QuestShade
                 if (_workerError != null) throw _workerError;
                 while (_pending.Count > 0)
                 {
-                    var (req, pts, scene) = _pending.Peek();
+                    var (req, pts, scene, buf, bufBytes) = _pending.Peek();
                     if (!req.done) break;
                     _pending.Dequeue();
-                    if (req.hasError) { Interlocked.Increment(ref _dropped); SceneData.Drop(scene); continue; }
-                    Step(2, $"first readback ({req.layerDataSize} bytes) -> encoder");
-                    Give(req, pts, false, scene);
+                    if (req.hasError)
+                    {
+                        ReturnBuffer(buf);
+                        if (buf != IntPtr.Zero && _frames == 0 && _directReadback) { _directReadback = false; Mod.Log.Warning("Recording: direct readback errored, falling back to copy path"); }
+                        Interlocked.Increment(ref _dropped); SceneData.Drop(scene); continue;
+                    }
+                    Step(2, $"first readback ({(buf != IntPtr.Zero ? bufBytes : req.layerDataSize)} bytes{(buf != IntPtr.Zero ? ", zero-copy" : "")}) -> encoder");
+                    Give(req, pts, false, scene, buf, bufBytes);
                 }
                 if (_worker != null)
                 {
@@ -485,6 +530,7 @@ namespace QuestShade
         public RtmpClient DetachStream()
         {
             if (!Recording || Stream == null) return null;
+            if (_pending.Count > 0) { try { AsyncGPUReadback.WaitAllRequests(); } catch { } _pending.Clear(); }
             StopWorker();
             var s = Stream;
             Stream = null; // so Release() doesn't hang up
@@ -515,8 +561,8 @@ namespace QuestShade
                 AsyncGPUReadback.WaitAllRequests();
                 while (_pending.Count > 0)
                 {
-                    var (req, pts, scene) = _pending.Dequeue();
-                    if (req.done && !req.hasError) Give(req, pts, true, scene); else SceneData.Drop(scene);
+                    var (req, pts, scene, buf, bufBytes) = _pending.Dequeue();
+                    if (req.done && !req.hasError) Give(req, pts, true, scene, buf, bufBytes); else { ReturnBuffer(buf); SceneData.Drop(scene); }
                 }
                 if (!StopWorker()) throw new Exception("the encoder stopped answering");
                 long end = Math.Max(0L, (long)((Time.realtimeSinceStartup - _t0) * 1_000_000.0) - _trim.ShiftUs);
@@ -546,8 +592,9 @@ namespace QuestShade
         private void Release()
         {
             Recording = false;
-            StopWorker();
+            if (_pending.Count > 0) { try { AsyncGPUReadback.WaitAllRequests(); } catch { } }
             _pending.Clear();
+            StopWorker();
             _early.Clear();
             try { Stream?.Dispose(); } catch { }
             Stream = null;

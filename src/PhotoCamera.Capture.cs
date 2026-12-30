@@ -78,7 +78,7 @@ namespace QuestShade
             _recSS = !_recHQ && ss > 1.01f;
             if (_recHQ || _recSS)
             {
-                _rawRecRT = _recHQ ? MakeRaw(rw, rh, "QuestShade_RecordRaw")
+                _rawRecRT = _recHQ ? MakeRaw(rw, rh, "QuestShade_RecordRaw", _recExtras && Fx.WantsDepth)
                                    : new RenderTexture(rw, rh, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "QuestShade_RecordBig", hideFlags = HideFlags.HideAndDontSave };
                 _rawRecRT.Create();
                 if (_recHQ) BeginHQ(_recExtras && Fx.WantsDepth);
@@ -116,6 +116,7 @@ namespace QuestShade
             ApplyHidden();
             if (_recRT != null) { _recRT.Release(); UnityEngine.Object.Destroy(_recRT); _recRT = null; }
             if (_recHQ) { EndHQ(); _recHQ = false; }
+            Fx?.EndRecording();
             _recSS = _recExtras = false;
             Free(ref _rawRecRT);
             Free(ref _gradeRT);
@@ -129,7 +130,7 @@ namespace QuestShade
             _photoHQ = Fx != null && Fx.WantsHQ;
             if (_photoHQ)
             {
-                _rawPhotoRT ??= MakeRaw(_photoRT.width, _photoRT.height, "QuestShade_PhotoRaw");
+                _rawPhotoRT ??= MakeRaw(_photoRT.width, _photoRT.height, "QuestShade_PhotoRaw", Fx.WantsDepth);
                 BeginHQ(Fx.WantsDepth);
                 _cam.targetTexture = _rawPhotoRT;
             }
@@ -154,10 +155,11 @@ namespace QuestShade
             try
             {
                 int w = _photoRT.width, h = _photoRT.height;
-                if (_photoHQ) { Fx.ProcessHQ(_rawPhotoRT, _photoRT); Mod.Log.Msg("Photo: bloom / depth of field applied"); }
+                bool fusePhoto = _photoHQ && cfg.MatchPreview && Fx != null;
+                if (_photoHQ) { Fx.ProcessHQ(_rawPhotoRT, _photoRT, grade2: fusePhoto); Mod.Log.Msg("Photo: bloom / depth of field applied"); }
                 Mod.Log.Msg($"Photo: reading back {w}x{h}");
                 var shot = _photoRT;
-                if (cfg.MatchPreview && Fx != null)
+                if (cfg.MatchPreview && Fx != null && !fusePhoto)
                 {
                     _photoGraded = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                     if (Fx.GradeAgain(_photoRT, _photoGraded)) shot = _photoGraded; else { RenderTexture.ReleaseTemporary(_photoGraded); _photoGraded = null; }

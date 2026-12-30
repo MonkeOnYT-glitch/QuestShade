@@ -26,20 +26,25 @@ Shader "Hidden/QuestShade/ShadowCaster"
             float _QS_SMMode;       // 0: distance along the light direction (sun), 1: distance from the light (flashlight)
             struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float dist : TEXCOORD1; };
-            Varyings Vert(Attributes i)
+            Varyings VertWorld(float3 w, float2 uv)
             {
                 Varyings o;
-                float3 w = TransformObjectToWorld(i.positionOS.xyz);
                 o.positionCS = mul(_QS_SWVP, float4(w, 1));
                 if (_QS_SMZoom > 0.5) o.positionCS.xy = (o.positionCS.xy - _QS_SMZoomAt.xy) * _QS_SMZoomAt.z;
                 o.positionCS.xy = o.positionCS.xy * (1 + _QS_SMPlace.xy) + _QS_SMPlace.zw * o.positionCS.w;
-                o.uv = i.uv * _MainTex_ST.xy + _MainTex_ST.zw;
+                o.uv = uv * _MainTex_ST.xy + _MainTex_ST.zw;
                 o.dist = _QS_SMMode > 0.5 ? length(w - _QS_SMOrigin.xyz) : dot(w - _QS_SMOrigin.xyz, _QS_SMDir.xyz);
                 return o;
             }
+            Varyings Vert(Attributes i)
+            {
+                return VertWorld(TransformObjectToWorld(i.positionOS.xyz), i.uv);
+            }
             float4 Frag(Varyings i) : SV_Target
             {
-                UNITY_BRANCH if (_QS_Clip > 0) clip(SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv).a - _QS_Clip);
+            #if defined(QS_CLIP)
+                clip(SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv).a - _QS_Clip);
+            #endif
                 return float4(i.dist, 0, 0, 1);
             }
             // 8 mm bigger all around: at the very edge of an arm or leg the map would otherwise only hold the part in front of it, a hair-thin dark line.
@@ -47,8 +52,8 @@ Shader "Hidden/QuestShade/ShadowCaster"
             Varyings VertFar(FarAttributes i)
             {
                 float3 n = TransformObjectToWorldDir(i.normalOS, false);
-                Attributes a; a.uv = i.uv; a.positionOS = float4(TransformWorldToObject(TransformObjectToWorld(i.positionOS.xyz) + n * (0.008 / max(length(n), 1e-4))), 1);
-                return Vert(a);
+                float3 w = TransformObjectToWorld(i.positionOS.xyz) + n * (0.008 / max(length(n), 1e-4));
+                return VertWorld(w, i.uv);
             }
             float4 FragFar(Varyings i) : SV_Target { return Frag(i) + float4(0.02, 0, 0, 0); }
         ENDHLSL
@@ -63,6 +68,7 @@ Shader "Hidden/QuestShade/ShadowCaster"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_local_fragment _ QS_CLIP
             ENDHLSL
         }
         // NPCs: their far side instead of the near one. Everything behind them gets their shadow, and nothing of themselves does.
@@ -75,6 +81,7 @@ Shader "Hidden/QuestShade/ShadowCaster"
             HLSLPROGRAM
             #pragma vertex VertFar
             #pragma fragment FragFar
+            #pragma multi_compile_local_fragment _ QS_CLIP
             ENDHLSL
         }
     }

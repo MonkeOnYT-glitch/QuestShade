@@ -27,6 +27,7 @@ Shader "Hidden/QuestShade/Post"
         TEXTURE2D(_QS_PrevTex);    SAMPLER(sampler_QS_PrevTex);
         float _QS_MotionBlur;
 
+        float4 _QS_Rect; // optional sub-rect (u0, v0, u1, v1) for corner HUD/stamp passes; z <= x draws full screen
         struct A { float4 pos : POSITION; float2 uv : TEXCOORD0; };
         struct V { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
         V Vert(A a)
@@ -34,6 +35,15 @@ Shader "Hidden/QuestShade/Post"
             V o;
             o.pos = mul(unity_MatrixVP, mul(unity_ObjectToWorld, float4(a.pos.xyz, 1)));
             o.uv = a.uv;
+            return o;
+        }
+        V VertRect(A a)
+        {
+            V o;
+            bool sub = _QS_Rect.z > _QS_Rect.x;
+            float2 xy = sub ? lerp(_QS_Rect.xy, _QS_Rect.zw, a.pos.xy) : a.pos.xy;
+            o.pos = mul(unity_MatrixVP, mul(unity_ObjectToWorld, float4(xy, a.pos.z, 1)));
+            o.uv = sub ? lerp(_QS_Rect.xy, _QS_Rect.zw, a.uv) : a.uv;
             return o;
         }
 
@@ -140,78 +150,105 @@ Shader "Hidden/QuestShade/Post"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_local_fragment _ QS_PLAIN QS_PLAIN_FX
             float4 _QS_SS;
+            float4 _QS_Grade2; // x: 1 = fuse MatchPreview second grade, y: exposure, z: lift, w: vivid
             TEXTURE2D(_QS_DofTex); SAMPLER(sampler_QS_DofTex); // videos: the blurred picture (pass 16), half as big
             float _QS_DofMix; // how many pixels wide the blur gets at most, 0 = not used
             // Photos and videos: smooths stair-steps along edges and brings fine detail back out. _QS_SS.w = on, _QS_SS.yz = one pixel.
-            half Lum(half3 c) { half l = dot(Safe(c), half3(0.3, 0.6, 0.1)); return sqrt(l / (1 + l)); }
-            half3 Tap(float2 uv) { return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb; }
-            half3 Crisp(float2 uv)
+            // Prepass already clamps _MainTex to finite [0, 32], so per-tap NaN/Inf checks are skipped; FastClamp guards bilinear overshoot.
+            half3 FastClamp(half3 c) { return min(max(c, 0.0h), 32.0h); }
+            half Lum(half3 c) { half l = dot(c, half3(0.3h, 0.6h, 0.1h)); return l > 0.0h ? l * rsqrt(l * (1.0h + l)) : 0.0h; }
+            half3 Tap(float2 uv) { return FastClamp(SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb); }
+            half3 Crisp(float2 uv, half3 m)
             {
                 float2 px = _QS_SS.yz;
-                half3 m = Safe(Tap(uv)), a = Safe(Tap(uv + px * float2(-1, -1))), b = Safe(Tap(uv + px * float2(1, -1))),
-                      d = Safe(Tap(uv + px * float2(-1, 1))), e = Safe(Tap(uv + px * float2(1, 1)));
+                half3 a = Tap(uv + px * float2(-1, -1)), b = Tap(uv + px * float2(1, -1)),
+                      d = Tap(uv + px * float2(-1, 1)), e = Tap(uv + px * float2(1, 1));
                 half lm = Lum(m), la = Lum(a), lb = Lum(b), ld = Lum(d), le = Lum(e);
                 half lo = min(lm, min(min(la, lb), min(ld, le))), hi = max(lm, max(max(la, lb), max(ld, le)));
-                if (hi - lo < max(0.04, hi * 0.11))
+                if (hi - lo < max(0.04h, hi * 0.11h))
                 {
                     // No edge here: a little sharper, never past what is around it.
-                    half3 s = m + (m - (a + b + d + e) * 0.25) * 0.6;
+                    half3 s = m + (m - (a + b + d + e) * 0.25h) * 0.6h;
                     return clamp(s, min(m, min(min(a, b), min(d, e))), max(m, max(max(a, b), max(d, e))));
                 }
                 float2 dir = float2(-((la + lb) - (ld + le)), (la + ld) - (lb + le));
-                float small = 1 / (min(abs(dir.x), abs(dir.y)) + max((la + lb + ld + le) * 0.03125, 0.0078));
-                dir = clamp(dir * small, -6, 6) * px;
-                half3 r1 = (Safe(Tap(uv - dir * 0.16667)) + Safe(Tap(uv + dir * 0.16667))) * 0.5;
-                half3 r2 = r1 * 0.5 + (Safe(Tap(uv - dir * 0.5)) + Safe(Tap(uv + dir * 0.5))) * 0.25;
+                float small = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((la + lb + ld + le) * 0.03125, 0.0078));
+                dir = clamp(dir * small, -6.0, 6.0) * px;
+                half3 r1 = (Tap(uv - dir * 0.16667) + Tap(uv + dir * 0.16667)) * 0.5h;
+                half3 r2 = r1 * 0.5h + (Tap(uv - dir * 0.5) + Tap(uv + dir * 0.5)) * 0.25h;
                 half l2 = Lum(r2);
                 return l2 < lo || l2 > hi ? r1 : r2;
             }
 
             half3 Blurred(half3 c, half coc, float2 uv)
             {
-                half far = smoothstep(0.6, 2.4, saturate(coc) * _QS_DofMix);
-                UNITY_BRANCH if (far > 0) c = lerp(c, SAMPLE_TEXTURE2D_LOD(_QS_DofTex, sampler_QS_DofTex, uv, 0).rgb, far);
+                half far = smoothstep(0.6h, 2.4h, saturate(coc) * (half)_QS_DofMix);
+                UNITY_BRANCH if (far > 0.0h) c = lerp(c, SAMPLE_TEXTURE2D_LOD(_QS_DofTex, sampler_QS_DofTex, uv, 0).rgb, far);
                 return c;
             }
             // The pixels around it, for sharpening: without edge smoothing and glow, or a video did all of that five times for every pixel.
             half3 FetchNear(float2 uv)
             {
-                half4 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0); c.rgb = Safe(c.rgb);
+                half4 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0); c.rgb = FastClamp(c.rgb);
                 UNITY_BRANCH if (_QS_DofMix > 0) c.rgb = Blurred(c.rgb, c.a, uv);
                 return c.rgb;
             }
-            half3 FetchPost(float2 uv)
+            static half qsPostFar;
+            // Reads the center pixel (and half-res DoF once, when blurred) for both baseC and mainC, skipping Crisp when fully blurred (far == 1).
+            void FetchPair(float2 uv, out half3 baseC, out half3 mainC)
             {
-                half3 c;
-                UNITY_BRANCH if (_QS_SS.w > 0) c = Crisp(uv);
-                else
-                UNITY_BRANCH if (_QS_SS.x > 0)
+                half4 m4 = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0);
+                half3 m = Safe(m4.rgb);
+                half far = 0.0h;
+                half3 dofC = 0.0h;
+                baseC = m;
+                UNITY_BRANCH if (_QS_DofMix > 0)
                 {
-                    c = (SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2(-_QS_SS.y, -_QS_SS.z), 0).rgb +
-                         SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2( _QS_SS.y, -_QS_SS.z), 0).rgb +
-                         SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2(-_QS_SS.y,  _QS_SS.z), 0).rgb +
-                         SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2( _QS_SS.y,  _QS_SS.z), 0).rgb) * 0.25;
+                    far = smoothstep(0.6h, 2.4h, saturate(m4.a) * (half)_QS_DofMix);
+                    UNITY_BRANCH if (far > 0.0h)
+                    {
+                        dofC = SAMPLE_TEXTURE2D_LOD(_QS_DofTex, sampler_QS_DofTex, uv, 0).rgb;
+                        baseC = lerp(m, dofC, far);
+                    }
                 }
-                else c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).rgb;
-                c = Safe(c);
-                UNITY_BRANCH if (_QS_DofMix > 0) c = Blurred(c, SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).a, uv);
+                qsPostFar = far;
+                half3 c;
+                UNITY_BRANCH if (far >= 1.0h) c = dofC;
+                else
+                {
+                    UNITY_BRANCH if (_QS_SS.w > 0) c = Crisp(uv, m);
+                    else
+                    UNITY_BRANCH if (_QS_SS.x > 0)
+                    {
+                        c = Safe((SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2(-_QS_SS.y, -_QS_SS.z), 0).rgb +
+                                  SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2( _QS_SS.y, -_QS_SS.z), 0).rgb +
+                                  SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2(-_QS_SS.y,  _QS_SS.z), 0).rgb +
+                                  SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv + float2( _QS_SS.y,  _QS_SS.z), 0).rgb) * 0.25h);
+                    }
+                    else c = m;
+                    UNITY_BRANCH if (far > 0.0h) c = lerp(c, dofC, far);
+                }
                 UNITY_BRANCH if (_QS_God.x > 0)
-                    c += SAMPLE_TEXTURE2D_LOD(_QS_GodTex, sampler_QS_GodTex, uv, 0).rgb * _QS_God.x;
-                UNITY_BRANCH if (_QS_Bloom.x > 0) c += saturate(1 - c) * SAMPLE_TEXTURE2D_LOD(_QS_BloomTex, sampler_QS_BloomTex, uv, 0).rgb;
+                    c += SAMPLE_TEXTURE2D_LOD(_QS_GodTex, sampler_QS_GodTex, uv, 0).rgb * (half)_QS_God.x;
+                UNITY_BRANCH if (_QS_Bloom.x > 0) c += saturate(1.0h - c) * SAMPLE_TEXTURE2D_LOD(_QS_BloomTex, sampler_QS_BloomTex, uv, 0).rgb;
                 UNITY_BRANCH if (_QS_Flare.x > 0)
                 {
-                    half3 flare = SAMPLE_TEXTURE2D_LOD(_QS_FlareTex, sampler_QS_FlareTex, uv, 0).rgb * _QS_Flare.x;
+                    half3 flare = SAMPLE_TEXTURE2D_LOD(_QS_FlareTex, sampler_QS_FlareTex, uv, 0).rgb * (half)_QS_Flare.x;
                     c += flare;
                     UNITY_BRANCH if (_QS_Dirt.x > 0)
                         // Dirt only lights up when something really bright is in the shot.
-                        c += flare * SAMPLE_TEXTURE2D_LOD(_QS_DirtTex, sampler_QS_DirtTex, uv, 0).r * _QS_Dirt.x * 6 * smoothstep(0.03, 0.18, max(flare.r, max(flare.g, flare.b)) );
+                        c += flare * SAMPLE_TEXTURE2D_LOD(_QS_DirtTex, sampler_QS_DirtTex, uv, 0).r * (half)_QS_Dirt.x * 6.0h * smoothstep(0.03h, 0.18h, max(flare.r, max(flare.g, flare.b)));
                 }
-                return c;
+                mainC = c;
             }
+            half3 FetchPost(float2 uv) { half3 b, m; FetchPair(uv, b, m); return m; }
             #define QS_FETCH(uv) FetchNear(uv)
             #define QS_FETCH_WHOLE(uv) FetchPost(uv)
-            #define QS_FETCH_MAIN_FROM(c, uv) FetchPost(uv)
+            #define QS_FETCH_PAIR(uv, baseC, mainC) half3 baseC, mainC; FetchPair(uv, baseC, mainC)
+            #define QS_SHARPEN_SKIP (qsPostFar >= 1.0h)
+            #define QS_GRADE2 1
             #include "QSEffects.hlsl"
             half4 Frag(V i) : SV_Target { return half4(QSStack(i.uv, i.pos.xy), 1); }
             ENDHLSL
@@ -313,7 +350,7 @@ Shader "Hidden/QuestShade/Post"
             Blend SrcAlpha OneMinusSrcAlpha
             ColorMask RGB
             HLSLPROGRAM
-            #pragma vertex Vert
+            #pragma vertex VertRect
             #pragma fragment Frag
             float4 _QS_StSize;   // xy: picture size in pixels, z: 1 = the picture lies on its side (vertical video), w: letter height in pixels
             float4x4 _QS_StA, _QS_StB, _QS_StC; // 2 lines of 24 letters (numbers into the letter sheet, 0 = empty)
@@ -380,7 +417,7 @@ Shader "Hidden/QuestShade/Post"
             Blend One OneMinusSrcAlpha
             ColorMask RGB
             HLSLPROGRAM
-            #pragma vertex Vert
+            #pragma vertex VertRect
             #pragma fragment Frag
             float4 _QS_StSize;   // as above
             float4 _QS_HdPlace;  // xy: size of the overlay, z: picture pixels per unit, w: 1 = top right, 0 = top left
@@ -486,29 +523,36 @@ Shader "Hidden/QuestShade/Post"
             half4 Frag(V i) : SV_Target
             {
                 // The four pixels under this one. Next to an edge the blurred ones count, so nothing sharp leaks into the blur.
+                // Prepass already guarantees finite [0, 32] in _MainTex, avoiding 26 per-tap isnan/isinf checks; Safe() runs once on output.
                 float2 t = _MainTex_TexelSize.xy; half3 acc = 0; half wsum = 0, coc = 0;
                 UNITY_UNROLL for (int q = 0; q < 4; q++)
                 {
                     half4 s = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv + (float2(q & 1, q >> 1) - 0.5) * t, 0);
-                    half a = saturate(s.a), w = a + 0.004; acc += Safe(s.rgb) * w; wsum += w; coc = max(coc, a);
+                    half a = saturate(s.a), w = a + 0.004h; acc += min(max(s.rgb, 0.0h), 32.0h) * w; wsum += w; coc = max(coc, a);
                 }
                 acc /= wsum;
-                float R = coc * _QS_DofPx.x;
-                UNITY_BRANCH if (R < 0.5) return half4(acc, coc);
-                wsum = 1; int N = (int)_QS_DofPx.z;
+                half dofPx = (half)_QS_DofPx.x;
+                half R = coc * dofPx;
+                UNITY_BRANCH if (R < 0.5h) return half4(Safe(acc), coc);
+                wsum = 1.0h; int nMax = (int)_QS_DofPx.z;
+                // Adaptive tap count by blur disc radius: tiny discs (<2.5 px) are covered cleanly in 8 taps, medium (<6 px) in 14, wide keep full N.
+                int N = R < 2.5h ? min(nMax, 8) : R < 6.0h ? min(nMax, 14) : nMax;
+                float invN = 1.0 / max((float)N, 1.0);
+                float2 rStep = t * (float)R;
+                half bokeh2 = (half)(_QS_DofPx.y * 2.0);
                 float rot = frac(52.9829189 * frac(dot(floor(i.pos.xy), float2(0.06711056, 0.00583715)))) * 6.2831853;
                 float2 dir; sincos(rot, dir.y, dir.x);
                 UNITY_LOOP for (int k = 0; k < N; k++)
                 {
-                    float r = sqrt((k + 0.5) / N) * R;
-                    half4 s = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv + dir * r * t, 0);
+                    float rn = sqrt(((float)k + 0.5) * invN);
+                    half4 s = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv + dir * (rn * rStep), 0);
                     dir = float2(dir.x * -0.73736888 - dir.y * 0.67549029, dir.x * 0.67549029 + dir.y * -0.73736888); // on by the golden angle
-                    s.rgb = Safe(s.rgb); s.a = saturate(s.a);
-                    half w = saturate(s.a * _QS_DofPx.x - r + 1.0), hl = max(s.r, max(s.g, s.b));
-                    w *= 1.0 + min(_QS_DofPx.y * 2.0 * hl * hl * hl, 3.0) * s.a;
+                    s.rgb = min(max(s.rgb, 0.0h), 32.0h); s.a = saturate(s.a);
+                    half w = saturate(s.a * dofPx - (half)rn * R + 1.0h), hl = max(s.r, max(s.g, s.b));
+                    w *= 1.0h + min(bokeh2 * hl * hl * hl, 3.0h) * s.a;
                     acc += s.rgb * w; wsum += w;
                 }
-                return half4(acc / wsum, coc);
+                return half4(Safe(acc / wsum), coc);
             }
             ENDHLSL
         }
@@ -704,6 +748,43 @@ Shader "Hidden/QuestShade/Post"
                         lo = min(lo, d); hi = max(hi, d);
                     }
                 return float4(lo, hi, 0, 1);
+            }
+            ENDHLSL
+        }
+        // 27: like 19, for the usual glow power of 2 (4 bilinear corner reads, no pow, no SDR clipping guess).
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            half4 Frag(V i) : SV_Target { return half4(QSGlowFirstCam2(i.uv), 1); }
+            ENDHLSL
+        }
+        // 28: fast MatchPreview second-grade pass using the 48^3 3D LUT (replaces full-material GradeAgain when preview screen is in view).
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 _QS_Grade2; // x: on, y: exposure, z: lift, w: vivid
+            float4 _QS_LutParams;
+            TEXTURE3D(_QS_Lut3); SAMPLER(sampler_QS_Lut3);
+            half4 Frag(V i) : SV_Target
+            {
+                half3 col = saturate(SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, i.uv, 0).rgb) * (half)_QS_Grade2.y;
+                UNITY_BRANCH if (_QS_Grade2.z > 0.001)
+                {
+                    half3 c = saturate(col); half k = 1.0h - (half)_QS_Grade2.z;
+                    col = col + c / (c + k * (1.0h - c) + 1e-5h) - c;
+                }
+                UNITY_BRANCH if (_QS_LutParams.w > 0)
+                    col = SAMPLE_TEXTURE3D_LOD(_QS_Lut3, sampler_QS_Lut3, float3(sqrt(saturate(col))) * (47.0 / 48.0) + 0.5 / 48.0, 0).rgb;
+                UNITY_BRANCH if (abs(_QS_Grade2.w) > 0.001)
+                {
+                    half sl = dot(col, half3(0.299h, 0.587h, 0.114h));
+                    col = max(lerp(sl.xxx, col, 1.0h + (half)_QS_Grade2.w), 0.0h);
+                }
+                return half4(col, 1);
             }
             ENDHLSL
         }

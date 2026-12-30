@@ -49,11 +49,12 @@ namespace QuestShade
             _wait = Time.unscaledTime + 4f;
         }
 
+        private static bool _stepWritten;
         private static void S(string s)
         {
             if (_logged || _stepsOk) return;
             Mod.Log.Msg("Shadows step: " + s);
-            try { System.IO.File.WriteAllText(StepFile, s); } catch { }
+            if (!_stepWritten) { _stepWritten = true; try { System.IO.File.WriteAllText(StepFile, s); } catch { } }
         }
 
         private static bool DiedLastTime()
@@ -224,6 +225,7 @@ namespace QuestShade
             m = new Material(baseMat) { name = baseMat.name + "_Cut", hideFlags = HideFlags.HideAndDontSave };
             m.SetTexture(MainTexId, tex);
             m.SetFloat(ClipId, at);
+            m.EnableKeyword("QS_CLIP");
             _cutMats[key] = m;
             return m;
         }
@@ -418,16 +420,110 @@ namespace QuestShade
         private static bool _hideBody;
         public static bool HideBody { get => _hideBody; set { if (_hideBody == value) return; _hideBody = value; CastVersion++; } }
 
+        // Conservative shadow-volume frustum check for offscreen NPCs/props: if neither the caster nor its 14m sun shadow
+        // can enter any active camera's padded frustum (and no lamp/flashlight is active), skip drawing it into the sun map
+        // and let offscreen skinned NPC meshes sleep (cutting Adreno compute skinning + shadow binning with zero visual change).
+        private static readonly Vector4[] _frustum = new Vector4[12];
+        private static int _frustumCams;
+        private static Vector3 _sunExt;
+        private static bool _frustumReady, _lampNow;
+
+        public static void SetFrustum(Camera head, Camera lens, Vector3 sunDir, bool lampOn)
+        {
+            _lampNow = lampOn;
+            _frustumCams = 0;
+            _frustumReady = false;
+            if (head == null || lampOn) return;
+            _sunExt = sunDir * 14f;
+            try
+            {
+                AddFrustum(head, 0);
+                _frustumCams = 1;
+                if (CameraOpen && lens != null && lens.enabled) { AddFrustum(lens, 6); _frustumCams = 2; }
+                _frustumReady = true;
+            }
+            catch { _frustumReady = false; }
+        }
+        private static void AddFrustum(Camera cam, int dst)
+        {
+            var m = cam.projectionMatrix * cam.worldToCameraMatrix;
+            // 6 Gribb-Hartmann planes (normal pointing inward), normalized so .w is signed distance in metres.
+            SetPlane(dst + 0, m.m30 + m.m00, m.m31 + m.m01, m.m32 + m.m02, m.m33 + m.m03); // Left
+            SetPlane(dst + 1, m.m30 - m.m00, m.m31 - m.m01, m.m32 - m.m02, m.m33 - m.m03); // Right
+            SetPlane(dst + 2, m.m30 + m.m10, m.m31 + m.m11, m.m32 + m.m12, m.m33 + m.m13); // Bottom
+            SetPlane(dst + 3, m.m30 - m.m10, m.m31 - m.m11, m.m32 - m.m12, m.m33 - m.m13); // Top
+            SetPlane(dst + 4, m.m30 + m.m20, m.m31 + m.m21, m.m32 + m.m22, m.m33 + m.m23); // Near
+            SetPlane(dst + 5, m.m30 - m.m20, m.m31 - m.m21, m.m32 - m.m22, m.m33 - m.m23); // Far
+        }
+        private static void SetPlane(int i, float a, float b, float c, float d)
+        {
+            float len = (float)Math.Sqrt(a * a + b * b + c * c);
+            if (len > 1e-6f) { float inv = 1f / len; _frustum[i] = new Vector4(a * inv, b * inv, c * inv, d * inv); }
+            else _frustum[i] = new Vector4(0f, 1f, 0f, 1e6f);
+        }
+        private static bool ShadowVisible(in Fast.Box b, float pad)
+        {
+            if (!_frustumReady) return true;
+            if (!(b.EX < 1e4f && b.EY < 1e4f && b.EZ < 1e4f)) return true; // broken bounds: never cull
+            // Swept AABB covering both the caster box and its 14 m sun-extruded shadow, padded generously for stereo IPD + wide VR FOV.
+            float sx = _sunExt.x, sy = _sunExt.y, sz = _sunExt.z;
+            float cx = b.X + sx * 0.5f, cy = b.Y + sy * 0.5f, cz = b.Z + sz * 0.5f;
+            float ex = b.EX + Math.Abs(sx) * 0.5f + pad, ey = b.EY + Math.Abs(sy) * 0.5f + pad, ez = b.EZ + Math.Abs(sz) * 0.5f + pad;
+            for (int c = 0; c < _frustumCams; c++)
+            {
+                int off = c * 6;
+                bool inside = true;
+                for (int p = 0; p < 6; p++)
+                {
+                    var pl = _frustum[off + p];
+                    float dist = pl.x * cx + pl.y * cy + pl.z * cz + pl.w;
+                    float r = Math.Abs(pl.x) * ex + Math.Abs(pl.y) * ey + Math.Abs(pl.z) * ez;
+                    if (dist + r < 0f) { inside = false; break; }
+                }
+                if (inside) return true;
+            }
+            return false;
+        }
+
         // Everything that is there right now, for the map that is drawn every frame.
         public static void PickCasts(Vector3 head)
         {
+            float now = Time.unscaledTime;
             foreach (var g in _groups) foreach (var c in g.Casts) if (c.Levels != null) Follow(c, head);
-            if (!_hideBody) { Pick(_bodyCasts, true); Pick(_heldCasts, false); }
-            foreach (var g in _groups) Pick(g.Casts, false);
+            if (!_hideBody) { Pick(_bodyCasts, true, false, now); Pick(_heldCasts, false, false, now); }
+            foreach (var g in _groups) Pick(g.Casts, false, true, now);
         }
-        private static void Pick(List<Caster> list, bool hiddenToo)
+        private static void Pick(List<Caster> list, bool hiddenToo, bool canSleep, float now)
         {
-            foreach (var c in list) if (hiddenToo ? Fast.Here(c.R, c.P) : Fast.Shown(c.R, c.P)) ShadowAtlas.Add(c);
+            foreach (var c in list)
+            {
+                if (!(hiddenToo ? Fast.Here(c.R, c.P) : Fast.Shown(c.R, c.P))) continue;
+                if (canSleep && _frustumReady && !Fast.Seen(c.R, c.P))
+                {
+                    var b = Fast.Bounds(c.R, c.P);
+                    bool vis = ShadowVisible(b, c.Room + 2.0f);
+                    if (vis)
+                    {
+                        c.SleepAt = now + 0.3f;
+                        if (c.Woken != null && c.Asleep) { c.Asleep = false; try { c.Woken.updateWhenOffscreen = true; } catch { } }
+                        ShadowAtlas.Add(c, b);
+                        continue;
+                    }
+                    else if (now >= c.SleepAt)
+                    {
+                        if (c.Woken != null && !c.Asleep) { c.Asleep = true; try { c.Woken.updateWhenOffscreen = false; } catch { } }
+                        continue; // shadow cannot enter any active camera frustum
+                    }
+                    ShadowAtlas.Add(c, b);
+                    continue;
+                }
+                else if (c.Woken != null && c.Asleep)
+                {
+                    c.Asleep = false; c.SleepAt = now + 0.3f;
+                    try { c.Woken.updateWhenOffscreen = true; } catch { }
+                }
+                ShadowAtlas.Add(c);
+            }
         }
         public static bool NpcsCast() => _groups.Exists(g => g.Npc);
         public static void DrawCasts(CommandBuffer cb, Transform skip, bool npcs)

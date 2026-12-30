@@ -11,7 +11,7 @@ namespace QuestShade
     internal sealed partial class VideoRecorder
     {
         public static bool OwnThread = true; // ini only
-        private const int MaxBuffers = 4;
+        private int MaxBuffers => Stream == null && _fps > 30 ? 10 : 8; // covers in-flight zero-copy GPU readbacks + queued worker frames
         private static bool _stuck; // the encoder never came back: its handles can't be touched again until the game restarts
         private readonly object _jobLock = new object(), _pcmLock = new object();
         private readonly Queue<(IntPtr buf, int size, long pts)> _jobs = new Queue<(IntPtr, int, long)>();
@@ -36,11 +36,10 @@ namespace QuestShade
             catch (Exception e) { _worker = null; Mod.Log.Warning("Recording: no thread for the encoder, using the game's: " + e.Message); }
         }
 
-        // A finished picture, from the game's thread. It is only valid during this frame, so it is copied.
-        private unsafe void Hand(IntPtr data, int size, long pts, bool wait)
+        private IntPtr TakeBuffer(int size, bool wait)
         {
-            if (_worker == null) { Feed(data, size, pts, 0); return; }
-            if (data == IntPtr.Zero || size <= 0) return;
+            if (size <= 0) return IntPtr.Zero;
+            int cap = MaxBuffers;
             IntPtr b = IntPtr.Zero;
             for (int tries = wait ? 100 : 1; tries > 0 && _workerError == null; tries--)
             {
@@ -49,11 +48,34 @@ namespace QuestShade
                     if (_buffers.Count == 0) _bufSize = size;
                     if (size > _bufSize) break;
                     if (_free.Count > 0) b = _free.Pop();
-                    else if (_buffers.Count < MaxBuffers) { b = Marshal.AllocHGlobal(_bufSize); _buffers.Add(b); }
+                    else if (_buffers.Count < cap) { b = Marshal.AllocHGlobal(_bufSize); _buffers.Add(b); }
                 }
                 if (b != IntPtr.Zero || tries == 1) break;
                 Thread.Sleep(2);
             }
+            return b;
+        }
+
+        private void ReturnBuffer(IntPtr b)
+        {
+            if (b == IntPtr.Zero) return;
+            lock (_jobLock) _free.Push(b);
+        }
+
+        // Zero-copy handoff: AsyncGPUReadback already filled this unmanaged buffer directly.
+        private void HandDirect(IntPtr b, int size, long pts)
+        {
+            if (_worker == null) { try { Feed(b, size, pts, 0); } finally { ReturnBuffer(b); } return; }
+            lock (_jobLock) _jobs.Enqueue((b, size, pts));
+            _wake.Set();
+        }
+
+        // Fallback when direct readback isn't used: the readback data is only valid during this frame, so copy it.
+        private unsafe void Hand(IntPtr data, int size, long pts, bool wait)
+        {
+            if (_worker == null) { Feed(data, size, pts, 0); return; }
+            if (data == IntPtr.Zero || size <= 0) return;
+            IntPtr b = TakeBuffer(size, wait);
             if (b == IntPtr.Zero) { Interlocked.Increment(ref _dropped); return; }
             Buffer.MemoryCopy((void*)data, (void*)b, _bufSize, size);
             lock (_jobLock) _jobs.Enqueue((b, size, pts));

@@ -43,11 +43,20 @@ half3 QSGlowPart(half3 c)
 // The same with the usual x = 2, without the slow part (13 powers of three colours for every pixel).
 half3 QSGlowPart2(half3 c)
 {
-    half top = max(c.r, max(c.g, c.b)), k = QSCut(min(c.g, max(c.r, c.b)).xxx).x;
-    c.g = lerp(c.g, min(c.g, (c.r + c.b) * 0.5), k);
-    half pure = 1 - min(c.r, min(c.g, c.b)) / max(top, 0.001);
-    c *= 1 + (0.4 + pure) * QSCut(c);
-    c = min(c, _QS_GlowA.z) * 0.885;
+    half top = max(c.r, max(c.g, c.b));
+    if (top <= 0.86h) return c * c * 0.783225h;
+    half k = QSCut(min(c.g, max(c.r, c.b)).xxx).x;
+    c.g = lerp(c.g, min(c.g, (c.r + c.b) * 0.5h), k);
+    half pure = 1.0h - min(c.r, min(c.g, c.b)) / max(top, 0.001h);
+    c *= 1.0h + (0.4h + pure) * QSCut(c);
+    c = min(c, (half)_QS_GlowA.z) * 0.885h;
+    return min(c, c * c);
+}
+
+// Camera HDR version (_QS_GlowA.y == 0) with the usual x = 2: no clipping guess and no pow().
+half3 QSGlowPartCam2(half3 c)
+{
+    c = min(c, (half)_QS_GlowA.z) * 0.885h;
     return min(c, c * c);
 }
 
@@ -55,13 +64,18 @@ half3 QSGlowRead(float2 uv) { return QSG_A(uv); }
 half3 QSGlowLight(float2 uv) { return QSGlowPart(QSG_A(uv)); }
 
 half3 QSGlowLight2(float2 uv) { return QSGlowPart2(QSG_A(uv)); }
+half3 QSGlowLightCam2(float2 uv) { return QSGlowPartCam2(QSG_A(uv)); }
 
-// 8 looks for the first step, the one with the most pixels by far: 0.05 of 255 apart from the 13 on average, on pictures of real levels.
+// 4 bilinear corner taps for the first 4x4 downsample step: each tap at +-1 texel lands on a 2x2 texel center, covering all 16 source pixels with 100% coverage and half the bandwidth.
 half3 QSGlowFirst2(float2 uv)
 {
     float2 t = _QS_GlowT.xy;
-    return (QSGlowLight2(uv - t) + QSGlowLight2(uv + t) + QSGlowLight2(uv + float2(t.x, -t.y)) + QSGlowLight2(uv + float2(-t.x, t.y))) * 0.1875
-         + (QSGlowLight2(uv + float2(0, -2 * t.y)) + QSGlowLight2(uv + float2(0, 2 * t.y)) + QSGlowLight2(uv + float2(-2 * t.x, 0)) + QSGlowLight2(uv + float2(2 * t.x, 0))) * 0.0625;
+    return (QSGlowLight2(uv - t) + QSGlowLight2(uv + t) + QSGlowLight2(uv + float2(t.x, -t.y)) + QSGlowLight2(uv + float2(-t.x, t.y))) * 0.25h;
+}
+half3 QSGlowFirstCam2(float2 uv)
+{
+    float2 t = _QS_GlowT.xy;
+    return (QSGlowLightCam2(uv - t) + QSGlowLightCam2(uv + t) + QSGlowLightCam2(uv + float2(t.x, -t.y)) + QSGlowLightCam2(uv + float2(-t.x, t.y))) * 0.25h;
 }
 half3 QSGlowFirst(float2 uv) { return QSG_13(QSGlowLight, uv, _QS_GlowT.xy); }      // the whole picture, straight to a quarter of its size
 half3 QSGlowDown(float2 uv) { return QSG_13(QSGlowRead, uv, _QS_GlowT.xy * 0.5); }  // half the size again

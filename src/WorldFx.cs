@@ -60,7 +60,7 @@ namespace QuestShade
                 Shader.SetGlobalVector(TintId, new Vector4(t.r, t.g, t.b, 1f));
             }
             HeadDepth.Want();
-            if (lens != null && (wet > 0.01f || clouds > 0.01f || lensWater)) NeedDepth(lens, ref _ld);
+            if (lens != null && (wet > 0.01f || clouds > 0.01f || lensWater)) HeadDepth.WantLens();
         }
 
         // The level's own reflection pictures: what wet floors show where the screen has nothing to mirror.

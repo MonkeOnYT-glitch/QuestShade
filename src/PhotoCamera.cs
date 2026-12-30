@@ -37,9 +37,10 @@ namespace QuestShade
             Free(ref _rawPreviewRT);
         }
 
-        private RenderTexture MakeRaw(int w, int h, string name)
+        private RenderTexture MakeRaw(int w, int h, string name, bool needAlpha = true)
         {
-            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
+            var fmt = needAlpha ? RenderTextureFormat.ARGBHalf : HeadPass.HdrFormat;
+            var rt = new RenderTexture(w, h, 24, fmt, RenderTextureReadWrite.Linear)
             { name = name, antiAliasing = 1, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
             rt.Create();
             return rt;
@@ -54,13 +55,13 @@ namespace QuestShade
         private void BeginHQ(bool depth)
         {
             if (Fx != null) Fx.PhotoHQ = true;
-            _camData.requiresDepthTexture = depth || KeepDepth;
+            if (Fx == null || !Fx.Active) _camData.requiresDepthTexture = depth || KeepDepth;
         }
 
         private void EndHQ()
         {
             if (Fx != null) Fx.PhotoHQ = false;
-            if (_camData != null) _camData.requiresDepthTexture = KeepDepth;
+            if (_camData != null && (Fx == null || !Fx.Active)) _camData.requiresDepthTexture = KeepDepth;
         }
         // Shadows, clouds and wet floors need the camera's depth too. Switching it off and on again here left them reading the
         // headset's depth for a frame: one of the ways the camera's screen glitched.
@@ -374,6 +375,14 @@ namespace QuestShade
         private bool HidesHead => BodyMode && Mode != CamMode.HelmetView && ExternalLens == null; // the studio's camera is somewhere else
         // Views from outside, where a head beside its neck shows. The ones worn on the body hide your head.
         public bool ShowsYou => Open && (!BodyMode || ExternalLens != null);
+        // True only when your head is not strictly behind the lens plane: avoids forcing full-body re-skinning while filming forward.
+        public bool ShowsHead(Camera head)
+        {
+            if (!ShowsYou) return false;
+            if (head == null || _lensGo == null) return true;
+            var lt = _lensGo.transform;
+            return Vector3.Dot(head.transform.position - lt.position, lt.forward) > -0.55f;
+        }
 
         public Func<Transform> ChestProvider;
         private bool _chestLogged;
@@ -632,7 +641,7 @@ namespace QuestShade
                 _cam.allowMSAA = false;
                 _cam.targetTexture = _previewRT;
                 _camData.renderShadows = cfg.PreviewShadows;
-                _camData.requiresDepthTexture = KeepDepth;
+                if (Fx == null || !Fx.Active) _camData.requiresDepthTexture = KeepDepth;
             }
             _camData.renderPostProcessing = false;
             _camData.antialiasing = AntialiasingMode.None;
@@ -770,12 +779,14 @@ namespace QuestShade
             {
                 if (_recRendered)
                 {
+                    bool showScreen = cfg.PreviewEnabled && !Hidden && ScreenInView(head);
+                    bool fuseGrade = cfg.MatchPreview && _recHQ && Fx != null && !Fx.MotionBlurActive && !showScreen;
                     long tq = Prof.Now;
-                    if (_recHQ) Fx.ProcessHQ(_rawRecRT, _recRT, _recExtras && Perf.RecordingExtras, motionBlur: true, quick: true);
+                    if (_recHQ) Fx.ProcessHQ(_rawRecRT, _recRT, _recExtras && Perf.RecordingExtras, motionBlur: true, quick: true, grade2: fuseGrade);
                     else if (_recSS) Graphics.Blit(_rawRecRT, _recRT);
                     Prof.Add("cam: video effects", tq);
                     var frame = _recRT;
-                    if (cfg.MatchPreview && Fx != null)
+                    if (cfg.MatchPreview && Fx != null && !fuseGrade)
                     {
                         _gradeRT ??= new RenderTexture(_recRT.width, _recRT.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "QuestShade_RecordGraded", hideFlags = HideFlags.HideAndDontSave };
                         if (Fx.GradeAgain(_recRT, _gradeRT)) frame = _gradeRT;
@@ -805,7 +816,7 @@ namespace QuestShade
                 _previewHQ = pHQ;
                 if (pHQ)
                 {
-                    _rawPreviewRT ??= MakeRaw(_previewRT.width, _previewRT.height, "QuestShade_PreviewRaw");
+                    _rawPreviewRT ??= MakeRaw(_previewRT.width, _previewRT.height, "QuestShade_PreviewRaw", Fx.WantsDepth);
                     BeginHQ(Fx.WantsDepth);
                     _cam.targetTexture = _rawPreviewRT;
                 }

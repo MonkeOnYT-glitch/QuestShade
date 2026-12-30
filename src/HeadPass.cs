@@ -280,14 +280,30 @@ namespace QuestShade
         public static bool Missing => _attached && _endGame == null;
 
         // Brighter than white in 4 bytes a pixel instead of 8: half as much to write and read back, and never more than 1 of 255 apart.
+        // Pass 7 (Flare) now blends in-shader, so FormatUsage.Blend is no longer required (Unity 2021.3 Vulkan reports false for Blend on B10G11R11).
         private static UnityEngine.Experimental.Rendering.GraphicsFormat _light;
         private static UnityEngine.Experimental.Rendering.GraphicsFormat Light()
         {
             if (_light != UnityEngine.Experimental.Rendering.GraphicsFormat.None) return _light;
             const UnityEngine.Experimental.Rendering.GraphicsFormat small = UnityEngine.Experimental.Rendering.GraphicsFormat.B10G11R11_UFloatPack32;
-            bool ok = SystemInfo.IsFormatSupported(small, UnityEngine.Experimental.Rendering.FormatUsage.Blend) && SystemInfo.IsFormatSupported(small, UnityEngine.Experimental.Rendering.FormatUsage.Linear);
+            bool ok = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGB111110Float)
+                || SystemInfo.IsFormatSupported(small, UnityEngine.Experimental.Rendering.FormatUsage.Render);
+            if (ok)
+            {
+                // Unity 2021.3 Android Vulkan mis-reports FormatUsage.Linear on B10G11R11; probe actual RT creation once.
+                RenderTexture probe = null;
+                try
+                {
+                    probe = new RenderTexture(4, 4, 0, RenderTextureFormat.RGB111110Float, RenderTextureReadWrite.Linear) { filterMode = FilterMode.Bilinear };
+                    ok = probe.Create();
+                }
+                catch { ok = false; }
+                finally { if (probe != null) { probe.Release(); UnityEngine.Object.Destroy(probe); } }
+            }
             return _light = ok ? small : UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat;
         }
+        public static RenderTextureFormat HdrFormat => Light() == UnityEngine.Experimental.Rendering.GraphicsFormat.B10G11R11_UFloatPack32 ? RenderTextureFormat.RGB111110Float : RenderTextureFormat.ARGBHalf;
+        public static bool HdrIs32 => Light() == UnityEngine.Experimental.Rendering.GraphicsFormat.B10G11R11_UFloatPack32;
 
         // A small two-eye picture like the ones the game draws into. hdr: brighter than white, and in finer steps.
         public static RenderTexture Picture(RenderTextureDescriptor like, int w, int h, bool hdr, string name)
@@ -297,7 +313,18 @@ namespace QuestShade
             a[_oFormat] = (int)(hdr ? Light() : UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB);
             a[_oFlags] = (a[_oFlags] & ~(1 | 2 | 4 | 1024)) | (hdr ? 0 : 4); // no smaller copies, never resized
             var rt = new RenderTexture(like) { name = name, hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            if (!rt.Create()) throw new Exception("no picture for " + name);
+            if (!rt.Create())
+            {
+                if (hdr && _light == UnityEngine.Experimental.Rendering.GraphicsFormat.B10G11R11_UFloatPack32)
+                {
+                    UnityEngine.Object.Destroy(rt);
+                    _light = UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat;
+                    a[_oFormat] = (int)_light;
+                    rt = new RenderTexture(like) { name = name, hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                    if (rt.Create()) return rt;
+                }
+                throw new Exception("no picture for " + name);
+            }
             return rt;
         }
 

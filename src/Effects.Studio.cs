@@ -41,13 +41,14 @@ namespace QuestShade
                 v.x = b > 0f ? Mathf.Min(v.x + b * 0.6f, Mathf.Max(1.2f, v.x)) : Mathf.Max(v.x + b * 0.35f, Mathf.Min(-0.4f, v.x));
                 v.y = Mathf.Clamp(v.y - b * (b > 0f ? 0.18f : 0.1f), 0.6f, 1.4f);
             }
-            SendCam(ID.Distort, v);
+            SendCam(ID.Distort, v); _postPlainAsk = true;
         }
-        private void SendHurt() { var v = _hurtNow; v.x = Mathf.Max(v.x, St(Fx.RedPulse)); SendCam(ID.Hurt, v); }
+        private void SendHurt() { var v = _hurtNow; v.x = Mathf.Max(v.x, St(Fx.RedPulse)); SendCam(ID.Hurt, v); _postPlainAsk = true; }
         private void SendTone()
         {
             var v = _toneCam;
             if (_stOn) { v.x *= MathF.Pow(2f, 2f * St(Fx.Brightness)); v.w = Mathf.Clamp(v.w + St(Fx.Saturation), -1f, 2f); }
+            _postTone = v;
             SendCam(ID.Tone, v);
         }
 
@@ -93,6 +94,7 @@ namespace QuestShade
                 if (f > 0f) { float steps = 64f * MathF.Pow(3f / 64f, f); x.x = x.x > 1f ? Mathf.Min(x.x, steps) : steps; }
                 m.SetVector(ID.Posterize, x);
             }
+            _postPlainAsk = true;
         }
 
         // Fade to black and white flash: one flat colour over the finished picture. It goes through the pass that draws the overlays.
@@ -119,6 +121,7 @@ namespace QuestShade
                 }
                 _post.SetVector(StSize, new Vector4(dst.width, dst.height, 0f, 0f)); _post.SetVector(HdPlace, new Vector4(dst.width, dst.height, 1f, 0f));
                 _post.SetVector(HdDot, Vector4.zero); _post.SetVector(HdEdge, new Vector4(0f, 0f, 1f, 0f));
+                _post.SetVector(RectId, Vector4.zero);
                 Graphics.Blit(t, dst, _post, 12);
             }
         }

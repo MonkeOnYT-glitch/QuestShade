@@ -75,6 +75,7 @@ namespace QuestShade
         // Pass 8 is the motion blur blend. If the shader pack predates it, blitting with it draws nothing and the
         // preview/photos come out black, so only use it when the shader really has it.
         private bool MotionBlurOn => _cfg != null && _cfg.MotionBlur && _cfg.MotionBlurStrength > 0.01f && _post != null && _post.passCount > 8;
+        public bool MotionBlurActive => MotionBlurOn;
         private bool HQReady => Active && _post != null && _cfg != null && (_bloomIntensity > 0f || _dofStrength > 0f || LensFx || MotionBlurOn);
         public bool WantsHQ => HQReady && _cfg.BloomDofCapture;
         public bool WantsPreviewHQ => HQReady && _cfg.BloomDofPreview;
@@ -100,6 +101,49 @@ namespace QuestShade
             if (_liveGlow || _liveDof) Mod.Log.Msg($"In the headset: glow {(glow > 0f ? glow.ToString("0.###") : "off")}, lens flare {(flare > 0f ? flare.ToString("0.##") : "off")}, blurred far things {(_liveDof ? "on" : "off")}");
         }
         private readonly RenderTexture[] _down = new RenderTexture[8], _up = new RenderTexture[8];
+        private RenderTexture _recDof, _recDof2;
+        private readonly RenderTexture[] _recDown = new RenderTexture[8], _recUp = new RenderTexture[8];
+        private int _recW, _recH;
+
+        private static RenderTexture MakeRecRT(int w, int h, RenderTextureFormat fmt, string name)
+        {
+            var rt = new RenderTexture(w, h, 0, fmt, RenderTextureReadWrite.Linear) { name = name, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
+            rt.Create();
+            return rt;
+        }
+        private static void DropRT(ref RenderTexture rt) { if (rt == null) return; rt.Release(); UnityEngine.Object.Destroy(rt); rt = null; }
+        public void EndRecording()
+        {
+            DropRT(ref _recDof); DropRT(ref _recDof2);
+            for (int i = 0; i < _recDown.Length; i++) { DropRT(ref _recDown[i]); DropRT(ref _recUp[i]); }
+            _recW = _recH = 0;
+        }
+
+        private int _postPlainMode; private bool _postPlainAsk = true, _postPlainFits, _postGrain; private Vector4 _postTone;
+        private void SetPostPlain(bool grade2, Vector4 tone2)
+        {
+            if (_post == null) return;
+            if (_postPlainAsk)
+            {
+                _postPlainAsk = false;
+                bool No(int id) => _post.GetVector(id).x <= 0f;
+                var gr = _post.GetVector(ID.Grain);
+                _postPlainFits = No(ID.CA) && No(ID.Noise) && No(ID.Scan) && No(ID.Glitch) && No(ID.Curve) && _post.GetVector(ID.Distort).x == 0f
+                    && _post.GetVector(ID.Posterize).x <= 1f && _post.GetVector(ID.Overlay).x <= 0.5f && _post.GetVector(ID.Hurt).x <= 0.001f
+                    && _post.GetVector(ID.Vignette).w <= 0.5f && gr.w <= 0.001f;
+                _postGrain = gr.x > 0f;
+            }
+            bool on = _postPlainFits && !NoPlain && _tonemap <= 0.5f && (_gradeKey == null || BlockReady());
+            if (on && _block != null) _post.SetTexture(BlockId, _block);
+            bool fx = _postTone.z > 0.001f || Mathf.Abs(_postTone.w) > 0.001f || _hurtNow.y > 0.001f || _postGrain
+                || (grade2 && (tone2.z > 0.001f || Mathf.Abs(tone2.w) > 0.001f));
+            int mode = !on ? 0 : fx ? 2 : 1;
+            if (mode == _postPlainMode) return;
+            _postPlainMode = mode;
+            if (mode == 1) { _post.DisableKeyword(PlainFxKey); _post.EnableKeyword(PlainKey); }
+            else if (mode == 2) { _post.DisableKeyword(PlainKey); _post.EnableKeyword(PlainFxKey); }
+            else { _post.DisableKeyword(PlainKey); _post.DisableKeyword(PlainFxKey); }
+        }
 
         private static readonly int SourceTexId = Shader.PropertyToID("_SourceTex");
         private Material _matGrade;
@@ -116,9 +160,19 @@ namespace QuestShade
 
         public bool GradeAgain(RenderTexture src, RenderTexture dst)
         {
-            if (!Active || _matMono == null || src == null || dst == null) return false;
+            if (!Active || src == null || dst == null) return false;
             try
             {
+                // Fast 3D-LUT path via QSPost Pass 28: avoids CopyPropertiesFromMaterial + 15 SetVectors + 2D strip LUT every video frame.
+                if (_post != null && _post.passCount > 28 && !NoPlain && _tonemap <= 0.5f && (_gradeKey == null || BlockReady()))
+                {
+                    if (_block != null) _post.SetTexture(BlockId, _block);
+                    var t = _toneCam;
+                    _post.SetVector(ID.Grade2, new Vector4(1f, t.x, t.z, t.w));
+                    Graphics.Blit(src, dst, _post, 28);
+                    return true;
+                }
+                if (_matMono == null) return false;
                 _matGrade ??= new Material(_matMono) { name = "QuestShade_GradeAgain", hideFlags = HideFlags.HideAndDontSave };
                 _matGrade.CopyPropertiesFromMaterial(_matMono);
                 foreach (var id in GradeZeroIds)
@@ -136,11 +190,14 @@ namespace QuestShade
         }
 
         // quick: videos. Blurred parts are worked out at half the size, which costs a fraction and looks the same. Photos take their time.
-        public void ProcessHQ(RenderTexture raw, RenderTexture dst, bool extras = true, bool light = false, bool motionBlur = false, bool quick = false)
+        // grade2: fuse MatchPreview's second grade directly into Pass 4 (eliminating GradeAgain + duplicate DrawStamp when the VR screen is out of view).
+        public void ProcessHQ(RenderTexture raw, RenderTexture dst, bool extras = true, bool light = false, bool motionBlur = false, bool quick = false, bool grade2 = false)
         {
             if (raw == null || dst == null || _post == null) return;
             int w = raw.width, h = raw.height;
+            if (quick && (w != _recW || h != _recH)) { EndRecording(); _recW = w; _recH = h; }
             RenderTexture src = raw, soft = null, dof = null, dof2 = null, flare = null, flare2 = null;
+            var hdrFmt = HeadPass.HdrFormat;
             try
             {
                 var tex = new Vector4(1f / dst.width, 1f / dst.height, dst.width, dst.height);
@@ -162,13 +219,24 @@ namespace QuestShade
                 {
                     float wide = _dofMaxBlur * h / 1080f * MotionScale; int hw = Math.Max(1, w / 2), hh = Math.Max(1, h / 2);
                     _post.SetVector(ID.DofPx, new Vector4(wide, _dofBokeh, light ? 12 : 22, 0));
-                    dof = RenderTexture.GetTemporary(hw, hh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); dof.DiscardContents();
-                    Graphics.Blit(raw, dof, _post, 16);
+                    RenderTexture d1, d2;
+                    if (quick)
+                    {
+                        d1 = _recDof ??= MakeRecRT(hw, hh, RenderTextureFormat.ARGBHalf, "QuestShade_RecDof");
+                        d2 = _recDof2 ??= MakeRecRT(hw, hh, hdrFmt, "QuestShade_RecDof2");
+                    }
+                    else
+                    {
+                        d1 = dof = RenderTexture.GetTemporary(hw, hh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                        d2 = dof2 = RenderTexture.GetTemporary(hw, hh, 0, hdrFmt, RenderTextureReadWrite.Linear);
+                    }
+                    d1.DiscardContents();
+                    Graphics.Blit(raw, d1, _post, 16);
                     _post.SetVector(ID.DofPx, new Vector4(wide * 0.5f, _dofBokeh, 0, 0));
-                    dof2 = RenderTexture.GetTemporary(hw, hh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); dof2.DiscardContents();
-                    Graphics.Blit(dof, dof2, _post, 5);
-                    _post.SetTexture(DofTexId, dof2); _post.SetFloat(DofMixId, wide);
-                    soft = dof2;
+                    d2.DiscardContents();
+                    Graphics.Blit(d1, d2, _post, 5);
+                    _post.SetTexture(DofTexId, d2); _post.SetFloat(DofMixId, wide);
+                    soft = d2;
                 }
                 else if (extras && _dofStrength > 0f)
                 {
@@ -182,25 +250,28 @@ namespace QuestShade
                         src = dof2;
                     }
                 }
-                if (glow > 0f) CameraGlow(soft != null ? soft : src, w, h, glow);
+                if (glow > 0f) CameraGlow(soft != null ? soft : src, w, h, glow, quick, hdrFmt);
                 if (flares)
                 {
                     // The preset's own lens flare: what is bright, smaller and smaller, then thrown across the picture.
                     int fw = Math.Max(1, w / 2), fh = Math.Max(1, h / 2); var one = soft != null ? soft : src;
                     for (int i = 0; i < 3; i++, fw = Math.Max(1, fw / 2), fh = Math.Max(1, fh / 2))
                     {
-                        var next = RenderTexture.GetTemporary(fw, fh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                        var next = RenderTexture.GetTemporary(fw, fh, 0, hdrFmt, RenderTextureReadWrite.Linear);
                         Graphics.Blit(one, next, _post, i == 0 ? 1 : 2);
                         if (i > 0) RenderTexture.ReleaseTemporary(one);
                         one = next;
                     }
-                    flare = RenderTexture.GetTemporary(one.width, one.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                    flare = RenderTexture.GetTemporary(one.width, one.height, 0, hdrFmt, RenderTextureReadWrite.Linear);
                     Graphics.Blit(one, flare, _post, 6);
                     RenderTexture.ReleaseTemporary(one);
-                    flare2 = RenderTexture.GetTemporary(Math.Max(1, flare.width / 2), Math.Max(1, flare.height / 2), 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
+                    flare2 = RenderTexture.GetTemporary(Math.Max(1, flare.width / 2), Math.Max(1, flare.height / 2), 0, hdrFmt, RenderTextureReadWrite.Linear);
                     Graphics.Blit(flare, flare2, _post, 2);
                     _post.SetTexture(ID.FlareTex, flare2);
                 }
+                var tone2 = _toneCam;
+                _post.SetVector(ID.Grade2, grade2 ? new Vector4(1f, tone2.x, tone2.z, tone2.w) : Vector4.zero);
+                SetPostPlain(grade2, tone2);
                 Graphics.Blit(src, dst, _post, 4);
                 // Motion blur blends with the previous frame, so it only makes sense on video. The preview and photos never use it
                 // (feeding it the preview frame by frame could leave the preview black).
@@ -246,36 +317,56 @@ namespace QuestShade
         }
 
         // The camera's glow: the same steps as in the headset, from the camera's own picture, which knows how bright a lamp really is.
-        // from: the picture (the blurred one with half the size, if there is one). The result stays in _up[0].
-        private void CameraGlow(RenderTexture from, int w, int h, float amount)
+        // from: the picture (the blurred one with half the size, if there is one). The result stays in up[0].
+        private void CameraGlow(RenderTexture from, int w, int h, float amount, bool quick, RenderTextureFormat fmt)
         {
             int n = Glow.Sizes(w, h, out float spread), bw = Math.Max(1, (w + 2) / 4), bh = Math.Max(1, (h + 2) / 4);
             float much = amount * Glow.Even(n, _glowA.w);
             _post.SetVector(Glow.A, _glowA); _post.SetVector(Glow.B, new Vector4(_glowTint.r * much, _glowTint.g * much, _glowTint.b * much, 2f));
+            var dn = quick ? _recDown : _down; var up = quick ? _recUp : _up;
+            int firstPass = Mathf.Abs(_glowA.x - 2f) < 0.02f && _post.passCount > 27 ? 27 : 19;
             for (int i = 0; i < n; i++, bw = Math.Max(1, (bw + 1) / 2), bh = Math.Max(1, (bh + 1) / 2))
             {
-                _down[i] = RenderTexture.GetTemporary(bw, bh, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); _down[i].DiscardContents();
-                _post.SetVector(Glow.T, i == 0 ? new Vector4(1f / w, 1f / h, 0f, 0f) : new Vector4(1f / _down[i - 1].width, 1f / _down[i - 1].height, 0f, 0f));
-                Graphics.Blit(i == 0 ? from : _down[i - 1], _down[i], _post, i == 0 ? 19 : 20);
+                if (quick) dn[i] ??= MakeRecRT(bw, bh, fmt, "QuestShade_RecGlowD" + i);
+                else dn[i] = RenderTexture.GetTemporary(bw, bh, 0, fmt, RenderTextureReadWrite.Linear);
+                dn[i].DiscardContents();
+                _post.SetVector(Glow.T, i == 0 ? new Vector4(1f / w, 1f / h, 0f, 0f) : new Vector4(1f / dn[i - 1].width, 1f / dn[i - 1].height, 0f, 0f));
+                Graphics.Blit(i == 0 ? from : dn[i - 1], dn[i], _post, i == 0 ? firstPass : 20);
             }
-            var low = _down[n - 1];
+            var low = dn[n - 1];
             for (int i = n - 2; i >= 0; i--)
             {
-                _up[i] = RenderTexture.GetTemporary(_down[i].width, _down[i].height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear); _up[i].DiscardContents();
+                if (quick) up[i] ??= MakeRecRT(dn[i].width, dn[i].height, fmt, "QuestShade_RecGlowU" + i);
+                else up[i] = RenderTexture.GetTemporary(dn[i].width, dn[i].height, 0, fmt, RenderTextureReadWrite.Linear);
+                up[i].DiscardContents();
                 _post.SetTexture(ID.BloomLow, low); _post.SetVector(Glow.T, new Vector4(0f, 0f, spread / low.width, spread / low.height));
-                Graphics.Blit(_down[i], _up[i], _post, i == 0 ? 21 : 3);
-                low = _up[i];
+                Graphics.Blit(dn[i], up[i], _post, i == 0 ? 21 : 3);
+                low = up[i];
             }
             _post.SetTexture(ID.BloomTex, low);
         }
 
-        // The timestamp, on top of the finished picture (see the last pass of QSPost).
+        // Convert a pixel box [x0..x1, y0..y1] in upright `size` space (snapped to integer pixels + 4 px pad) to UV rect for VertRect.
+        private static Vector4 BoxToUv(int dstW, int dstH, bool sideways, float x0, float y0, float x1, float y1)
+        {
+            float sw = sideways ? dstH : dstW, sh = sideways ? dstW : dstH;
+            x0 = Mathf.Clamp(Mathf.Floor(x0 - 4f), 0f, sw); y0 = Mathf.Clamp(Mathf.Floor(y0 - 4f), 0f, sh);
+            x1 = Mathf.Clamp(Mathf.Ceil(x1 + 4f), 0f, sw); y1 = Mathf.Clamp(Mathf.Ceil(y1 + 4f), 0f, sh);
+            return sideways
+                ? new Vector4(y0 / dstW, 1f - x1 / dstH, y1 / dstW, 1f - x0 / dstH)
+                : new Vector4(x0 / dstW, y0 / dstH, x1 / dstW, y1 / dstH);
+        }
+
+        // The timestamp, on top of the finished picture (see pass 9 of QSPost).
         public bool CanStamp => _post != null && _post.passCount > 9;
         public void DrawStamp(RenderTexture dst, Texture2D letters, Matrix4x4 a, Matrix4x4 b, Matrix4x4 c, bool sideways)
         {
             if (!CanStamp || dst == null || letters == null) return;
+            float h = Mathf.Min(dst.width, dst.height) * (sideways ? 0.05f : 0.046f), w = h * 0.58f;
+            float sw = sideways ? dst.height : dst.width, sh = sideways ? dst.width : dst.height;
             _post.SetMatrix(StA, a); _post.SetMatrix(StB, b); _post.SetMatrix(StC, c);
-            _post.SetVector(StSize, new Vector4(dst.width, dst.height, sideways ? 1f : 0f, Mathf.Min(dst.width, dst.height) * (sideways ? 0.05f : 0.046f)));
+            _post.SetVector(StSize, new Vector4(dst.width, dst.height, sideways ? 1f : 0f, h));
+            _post.SetVector(RectId, BoxToUv(dst.width, dst.height, sideways, sw - h * 0.9f - 24f * w, sh - h * 0.9f - 2f * h, sw - h * 0.9f, sh - h * 0.9f));
             Graphics.Blit(letters, dst, _post, 9);
         }
         public bool CanHud => _post != null && _post.passCount > 12;
@@ -288,11 +379,16 @@ namespace QuestShade
         public void HudDraw(RenderTexture hud, RenderTexture dst, bool sideways, Vector4 place, Vector4 dot, Vector4 edge)
         {
             if (!CanHud) return;
+            float sw = sideways ? dst.height : dst.width, sh = sideways ? dst.width : dst.height;
+            float bw = place.x * place.z, bh = place.y * place.z;
+            float x0 = place.w > 0.5f ? sw - edge.x - bw : edge.x;
+            float y0 = sh - edge.y - bh;
             _post.SetVector(StSize, new Vector4(dst.width, dst.height, sideways ? 1f : 0f, 0f)); _post.SetVector(HdPlace, place); _post.SetVector(HdDot, dot); _post.SetVector(HdEdge, edge);
+            _post.SetVector(RectId, BoxToUv(dst.width, dst.height, sideways, x0, y0, x0 + bw, y0 + bh));
             Graphics.Blit(hud, dst, _post, 12);
         }
         private static readonly int HdA = Shader.PropertyToID("_QS_HdA"), HdB = Shader.PropertyToID("_QS_HdB"), HdC = Shader.PropertyToID("_QS_HdC"), HdLine = Shader.PropertyToID("_QS_HdLine"), HdFont = Shader.PropertyToID("_QS_HdFont"),
-            HdCol = Shader.PropertyToID("_QS_HdCol"), HdPlace = Shader.PropertyToID("_QS_HdPlace"), HdDot = Shader.PropertyToID("_QS_HdDot"), HdEdge = Shader.PropertyToID("_QS_HdEdge");
+            HdCol = Shader.PropertyToID("_QS_HdCol"), HdPlace = Shader.PropertyToID("_QS_HdPlace"), HdDot = Shader.PropertyToID("_QS_HdDot"), HdEdge = Shader.PropertyToID("_QS_HdEdge"), RectId = Shader.PropertyToID("_QS_Rect");
         private static readonly int StA = Shader.PropertyToID("_QS_StA"), StB = Shader.PropertyToID("_QS_StB"), StC = Shader.PropertyToID("_QS_StC"), StSize = Shader.PropertyToID("_QS_StSize");
 
         private Vector4 _dofV; private bool _autoFocus; private float _headFocus = -1f, _headFocusTo, _headFocusIn;
@@ -413,8 +509,11 @@ namespace QuestShade
             _mat.SetVector(ID.Dof, dofV); _mat.SetVector(ID.DofAF, afV);
 
             foreach (var id in ID.Stack) _post.SetVector(id, _mat.GetVector(id));
+            _postTone = _mat.GetVector(ID.Tone);
+            _postPlainAsk = true;
             _hurtApplied = -1f; _deathApplied = -1f; _headHurtApplied = -1f; _headDeathApplied = -1f; _fisheyeApplied = -1f;
             if (_lut != null) _post.SetTexture(ID.Lut, _lut);
+            if (_block != null && _blockKey == _gradeKey) _post.SetTexture(BlockId, _block);
             if (_bloomIntensity > 0f || _dofStrength > 0f || LensFx || MotionBlurOn)
                 Mod.Log.Msg($"Photo/video extras: bloom {_bloomIntensity:0.##}, depth of field {_dofStrength:0.##} (focus {(focus > 0 ? focus.ToString("0.0") + " m" : "auto")}), lens flare {_flareVec.x:0.##}, lens dirt {_dirtAmt:0.##}, motion blur {(MotionBlurOn ? _cfg.MotionBlurStrength.ToString("0.##") : "off")}");
         }
@@ -501,21 +600,30 @@ namespace QuestShade
         }
 
         // Your own view while nothing bends it, splits its colours or breaks it up, which is most of the time: a short version of all the colours
-        // (QSStack in QSEffects.hlsl, looks the same). It keeps its colour table as a block, which is worked out next to the game.
-        private const string PlainKey = "QS_PLAIN"; public static bool NoPlain; // NoPlain: for tests
-        private bool _plainOn, _plainSaid, _plainFits, _plainAsk = true, _blockBad; private Texture3D _block; private string _blockKey, _blockMaking; private System.Threading.Tasks.Task<byte[]> _blockTask;
+        // (QSStack in QSEffects.hlsl, looks the same). Mode 1 (QS_PLAIN) omits lift/vivid/hurt/grain and gl_FragCoord when all four are off;
+        // Mode 2 (QS_PLAIN_FX) enables them whenever any of those four is active.
+        private const string PlainKey = "QS_PLAIN", PlainFxKey = "QS_PLAIN_FX"; public static bool NoPlain; // NoPlain: for tests
+        private int _plainMode; private bool _plainSaid, _plainFits, _plainGrain, _plainAsk = true, _blockBad; private Texture3D _block; private string _blockKey, _blockMaking; private System.Threading.Tasks.Task<byte[]> _blockTask;
         private void SetPlain(bool may)
         {
             if (_plainAsk)
             {
                 _plainAsk = false;
                 bool No(int id) => _mat.GetVector(id).x <= 0f;
-                _plainFits = No(ID.CA) && No(ID.Noise) && No(ID.Scan) && No(ID.Glitch) && No(ID.Curve) && _mat.GetVector(ID.Distort).x == 0f && _mat.GetVector(ID.Posterize).x <= 1f;
+                var gr = _mat.GetVector(ID.Grain);
+                _plainFits = No(ID.CA) && No(ID.Noise) && No(ID.Scan) && No(ID.Glitch) && No(ID.Curve) && _mat.GetVector(ID.Distort).x == 0f
+                    && _mat.GetVector(ID.Posterize).x <= 1f && _mat.GetVector(ID.Vignette).w <= 0.5f && gr.w <= 0.001f;
+                _plainGrain = gr.x > 0f;
             }
             bool on = may && _plainFits && !NoPlain && (_plainHeadset || _tonemap <= 0.5f) && !(_cfg != null && _cfg.HeadsetZoom > 1.01f) && (_plainHeadset || _gradeKey == null || BlockReady());
-            if (on == _plainOn) return;
-            if (!_plainSaid && on) { _plainSaid = true; Mod.Log.Msg("Headset colours: the short version"); }
-            _plainOn = on; if (on) _mat.EnableKeyword(PlainKey); else _mat.DisableKeyword(PlainKey);
+            bool fx = (!_plainHeadset && _appliedLift > 0.001f) || Mathf.Abs(_slowSat) > 0.001f || _headHurtApplied > 0.001f || _headDeathApplied > 0.001f || _plainGrain;
+            int mode = !on ? 0 : fx ? 2 : 1;
+            if (mode == _plainMode) return;
+            if (!_plainSaid && mode > 0) { _plainSaid = true; Mod.Log.Msg("Headset colours: the short version"); }
+            _plainMode = mode;
+            if (mode == 1) { _mat.DisableKeyword(PlainFxKey); _mat.EnableKeyword(PlainKey); }
+            else if (mode == 2) { _mat.DisableKeyword(PlainKey); _mat.EnableKeyword(PlainFxKey); }
+            else { _mat.DisableKeyword(PlainKey); _mat.DisableKeyword(PlainFxKey); }
         }
         private bool BlockReady()
         {
@@ -530,7 +638,7 @@ namespace QuestShade
                 }
                 if (!_blockTask.IsCompleted) return false;
                 var bytes = _blockTask.Result; _blockTask = null; if (_blockMaking != _gradeKey) return false; // (the colours were changed in the meantime)
-                _block = Grade.Fill(bytes, _block); _mat.SetTexture(BlockId, _block); _blockKey = _gradeKey;
+                _block = Grade.Fill(bytes, _block); _mat.SetTexture(BlockId, _block); if (_post != null) _post.SetTexture(BlockId, _block); _blockKey = _gradeKey;
                 return true;
             }
             catch (Exception e) { _blockBad = true; _blockTask = null; Mod.Log.Warning("Colours: staying with the table as a strip (" + (e.InnerException ?? e).Message + ")"); return false; }
@@ -553,6 +661,14 @@ namespace QuestShade
             char was = StartGuard.In('C'); // can happen in the middle of our own update
             try { Frames.CameraStart(cam != null && _cam != null && cam.Pointer == _cam.Pointer, cam != null && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer); } catch { }
             try { BeginCamera(cam); } finally { StartGuard.In(was); }
+        }
+
+        private Camera _photoDataCam; private UniversalAdditionalCameraData _photoData;
+        private UniversalAdditionalCameraData PhotoData(Camera cam)
+        {
+            if (cam == null) return null;
+            if (_photoData == null || _photoDataCam != cam) { _photoDataCam = cam; _photoData = cam.GetComponent<UniversalAdditionalCameraData>(); }
+            return _photoData;
         }
 
         private void BeginCamera(Camera cam)
@@ -590,6 +706,7 @@ namespace QuestShade
                 PickVariant(pass, head);
                 if (head) HeadGlow.Frame(stereo && _liveGlow);
                 if (head) { if (stereo && HeadPass.Begin(_renderer, cam, pass, HeadDepth.Wanted)) HeadDepth.NotNeeded(); else HeadDepth.Begin(_cfg, _renderer, _data); }
+                else if (photo) HeadDepth.BeginLens(_cfg, _renderer, PhotoData(cam), (PhotoHQ && WantsDepth) || HeadDepth.LensWanted);
                 fbp.m_BlitMaterial = pass != null ? pass : _origBlit;
                 if (photo && cam.targetTexture != null)
                 {
@@ -649,7 +766,7 @@ namespace QuestShade
                 Mod.Log.Msg("Final blit restored to the game's original");
             }
             if (_postChanged && _data != null) { try { _data.renderPostProcessing = _origPost; } catch { } }
-            HeadDepth.Unhooked(); HeadGlow.Off();
+            HeadDepth.Unhooked(); HeadGlow.Off(); EndRecording();
             _postChanged = false;
             _hooked = false; _renderer = null; _origBlit = null;
             Active = false;
@@ -928,7 +1045,7 @@ BokehIntensity = 0.3
             }
             else m.SetVector(ID.Vignette, Vector4.zero);
 
-            n += Set(m, ID.Sharpen, p, "Sharpen", s => new Vector4(Mathf.Clamp01(p.Float(s, "Amount", 0.5f)), 0, 0, 0), v => v.x > 0);
+            n += Set(m, ID.Sharpen, p, "Sharpen", s => { float a = Mathf.Clamp01(p.Float(s, "Amount", 0.5f)); return new Vector4(a, a > 0f ? -1f / Mathf.Lerp(8f, 5f, a) : 0f, 0, 0); }, v => v.x > 0);
             n += Set(m, ID.CA, p, "ChromaticAberration", s => new Vector4(p.Float(s, "Intensity", 0f), 0, 0, 0), v => v.x > 0);
             n += Set(m, ID.Distort, p, "LensDistortion", s => new Vector4(Mathf.Clamp(p.Float(s, "Intensity", 0f), -1f, 1f), p.Float(s, "Scale", 1f), 0, 0), v => v.x != 0);
             n += Set(m, ID.Grain, p, "FilmGrain", s => new Vector4(p.Float(s, "Intensity", 0f), p.Float(s, "Response", 0.8f), p.Float(s, "Size", 1.5f), p.Bool(s, "Colored", false) ? 1 : 0), v => v.x > 0);
@@ -938,7 +1055,7 @@ BokehIntensity = 0.3
             n += Set(m, ID.Posterize, p, "Posterize", s => new Vector4(p.Float(s, "Levels", 0f), 0, 0, 0), v => v.x > 1);
             n += Set(m, ID.Curve, p, "CRT", s => new Vector4(Mathf.Clamp01(p.Float(s, "Curvature", 0.3f)), 0, 0, 0), v => v.x > 0);
 
-            _matMono.CopyPropertiesFromMaterial(_mat); _matMono.DisableKeyword(PlainKey);
+            _matMono.CopyPropertiesFromMaterial(_mat); _matMono.DisableKeyword(PlainKey); _matMono.DisableKeyword(PlainFxKey);
             _matMono.SetVector(ID.God, Vector4.zero);
             _hurtApplied = -1f; _deathApplied = -1f; _headHurtApplied = -1f; _headDeathApplied = -1f; _fisheyeApplied = -1f; _presetDistort = _lensDistort = _mat.GetVector(ID.Distort); _toneCam = _mat.GetVector(ID.Tone);
             ShaderPack.SetStereo(_matMono, false);
@@ -968,7 +1085,7 @@ BokehIntensity = 0.3
         }
         private int ApplyV2(Config cfg)
         {
-            _variant.Clear(); _plainAsk = true; // the materials were just copied from each other, sizes included
+            _variant.Clear(); _plainAsk = true; _postPlainAsk = true; // the materials were just copied from each other, sizes included
             bool beta = Mod.BetaOn;
             var head = beta && cfg.OverlayHeadset != Overlay.Off ? new Vector4((int)cfg.OverlayHeadset, cfg.OverlayStrength, 1, 0) : Vector4.zero;
             var lens = beta && cfg.OverlayCamera != Overlay.Off && cfg.OverlayCamera < Overlay.Bodycam ? new Vector4((int)cfg.OverlayCamera, cfg.OverlayStrength, 0, 0) : Vector4.zero;
@@ -1030,7 +1147,7 @@ BokehIntensity = 0.3
                 SunL = Shader.PropertyToID("_QS_SunL"), SunR = Shader.PropertyToID("_QS_SunR"),
                 Dirt = Shader.PropertyToID("_QS_Dirt"), DirtTex = Shader.PropertyToID("_QS_DirtTex"),
                 SS = Shader.PropertyToID("_QS_SS"), Overlay = Shader.PropertyToID("_QS_Overlay"), NoWorld = Shader.PropertyToID("_QS_NoWorld"), Hurt = Shader.PropertyToID("_QS_Hurt"),
-                Live = Shader.PropertyToID("_QS_Live"), LiveDirt = Shader.PropertyToID("_QS_LiveDirt");
+                Live = Shader.PropertyToID("_QS_Live"), LiveDirt = Shader.PropertyToID("_QS_LiveDirt"), Grade2 = Shader.PropertyToID("_QS_Grade2");
             public static readonly int[] Stack = { LutParams, Tone, Vignette, VignetteColor, VignetteCenter, Sharpen, CA, Distort,
                 Grain, Scan, Glitch, Noise, Posterize, Time, Curve, Hurt };
         }

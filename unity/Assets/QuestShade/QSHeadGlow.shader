@@ -123,10 +123,9 @@ Shader "Hidden/QuestShade/HeadGlow"
             half4 Frag(QSOut i) : SV_Target { QSG_EYE(i); return half4(QSGlowSoft(i.uv), 1); }
             ENDHLSL
         }
-        Pass // 7: the discs land around the middle of each eye's view, on top of the glow of that size, so everything after it softens them further
+        Pass // 7: the discs land around the middle of each eye's view, on top of the glow of that size (QSG_A), so everything after it softens them further (no hardware blend needed, letting 32-bit HDR work on Quest)
         {
             Name "Flare"
-            Blend One One
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
@@ -150,7 +149,7 @@ Shader "Hidden/QuestShade/HeadGlow"
                 float2 asp = float2(_QS_GlowF.y, 1), w = v * asp; float len = max(length(w), 0.0001); float2 n = w / len;
                 float3 at = len - float3(0.30, 0.32, 0.34); half3 near = saturate(1 - abs(at) / 0.35);
                 s += half3(QSG_B(mid + n * at.x / asp).r, QSG_B(mid + n * at.y / asp).g, QSG_B(mid + n * at.z / asp).b) * near * 0.16;
-                return half4(s * _QS_GlowF.x, 0);
+                return half4(QSG_A(i.uv) + s * _QS_GlowF.x, 1);
             }
             ENDHLSL
         }

@@ -12,9 +12,9 @@ namespace QuestShade
     // is drawn instead: an empty pass, queued late in the frame, that says "I need depth".
     internal static class HeadDepth
     {
-        private static int _want = -10;
+        private static int _want = -10, _wantLens = -10;
         private static RenderObjectsPass _pass;
-        private static bool _failed, _forced, _checked, _early, _logged, _moved;
+        private static bool _failed, _forced, _lensForced, _checked, _early, _logged, _lensLogged, _moved;
         private static RenderPassEvent _origCallback;
         private static UniversalAdditionalCameraData _forcedOn;
         private static UniversalRenderer _movedOn;
@@ -22,6 +22,33 @@ namespace QuestShade
         // Anything that reads the headset's depth calls this every frame.
         public static void Want() => _want = Time.frameCount;
         public static bool Wanted => Time.frameCount - _want <= 1;
+        public static void WantLens() => _wantLens = Time.frameCount;
+        public static bool LensWanted => Time.frameCount - _wantLens <= 1;
+
+        // Same late depth copy for the in-game camera: keeps opaque + transparent in one Vulkan render pass (no LoadColor/LoadDepth).
+        public static void BeginLens(Config cfg, UniversalRenderer r, UniversalAdditionalCameraData d, bool want)
+        {
+            if (r == null || d == null) return;
+            if (!want)
+            {
+                if (_lensForced || d.requiresDepthTexture) { _lensForced = false; d.requiresDepthTexture = false; }
+                return;
+            }
+            if (!_failed && cfg != null && cfg.LateDepth && !Early(r))
+            {
+                try
+                {
+                    if (d.requiresDepthTexture) d.requiresDepthTexture = false;
+                    _lensForced = false;
+                    Late(r);
+                    if (!_lensLogged) { _lensLogged = true; Mod.Log.Msg("Camera depth: copied once, after everything is drawn"); }
+                    return;
+                }
+                catch (Exception e) { Mod.Log.Warning("Camera depth: late copy failed, using the normal one: " + e.Message); }
+            }
+            if (!d.requiresDepthTexture) d.requiresDepthTexture = true;
+            _lensForced = true;
+        }
 
         public static void Begin(Config cfg, UniversalRenderer r, UniversalAdditionalCameraData d)
         {
@@ -125,7 +152,7 @@ namespace QuestShade
             PutBack();
         }
 
-        public static void Unhooked() { Release(); _checked = false; _logged = false; }
+        public static void Unhooked() { Release(); _checked = false; _logged = false; _lensLogged = false; _lensForced = false; }
 
         // The headset picture is drawn the light way this frame (HeadPass): that needs no copy at all.
         public static void NotNeeded() { if (_forced) Release(); }

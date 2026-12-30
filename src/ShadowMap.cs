@@ -73,16 +73,8 @@ namespace QuestShade
 
             // The headset needs scene depth to place each pixel in the world.
             HeadDepth.Want();
-            // So does the in-game camera, for shadows in its photos and videos.
-            if (lens != null && cfg.ShadowMapCamera)
-            {
-                try
-                {
-                    if (_lensData == null || _lensData.gameObject != lens.gameObject) _lensData = lens.GetComponent<UniversalAdditionalCameraData>();
-                    if (_lensData != null && !_lensData.requiresDepthTexture) _lensData.requiresDepthTexture = true;
-                }
-                catch { }
-            }
+            // So does the in-game camera, for shadows in its photos and videos (scheduled late by HeadDepth.BeginLens).
+            if (lens != null && cfg.ShadowMapCamera) HeadDepth.WantLens();
 
             // Around the player, snapped to whole shadow-map texels, so edges don't shimmer as you walk.
             // (Plain numbers: every Vector3 sum in a mod is a slow call into the game.)
@@ -167,6 +159,7 @@ namespace QuestShade
         {
             _cb ??= new CommandBuffer { name = "QuestShade shadow map" };
             ShadowAtlas.Begin(_res, _projFor, NearRange, _originXYZ, _nearAt, _right, _up, _few > 0);
+            Shadows.SetFrustum(_head, _lens, _dir, LampOn);
             Shadows.PickCasts(_nearAt);
             if (_few > 0) { ShadowAtlas.RecordFew(_cb, _fewTile, _few); return; }
             ShadowAtlas.NoFew();

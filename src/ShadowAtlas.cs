@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 
 namespace QuestShade
 {
-    internal sealed class Caster { public Renderer R; public IntPtr P; public Material[] M; public IntPtr[] MP; public SkinnedMeshRenderer Woken; public bool Npc; public float Room = 0.03f; public Caster[] Levels; public int Level; } // Levels: the same body part in less and less detail; Room: how far it may reach outside its bounds (m)
+    internal sealed class Caster { public Renderer R; public IntPtr P; public Material[] M; public IntPtr[] MP; public SkinnedMeshRenderer Woken; public bool Npc, Asleep; public float Room = 0.03f, SleepAt; public Caster[] Levels; public int Level; } // Levels: the same body part in less and less detail; Room: how far it may reach outside its bounds (m)
 
     // The map that is drawn every frame, packed. It covers 16 m plus a close-up around you, and nearly all of that was empty: 8 million dots cleared,
     // written out and read back in every frame, for a body, a gun and a few NPCs. Now only the squares around those things exist, side by side in a small
@@ -29,9 +29,9 @@ namespace QuestShade
         public static void Begin(int res, float range, float near, Vector3 center, Vector3 nearAt, Vector3 right, Vector3 up, bool soft)
         { _few = soft; _res = res; _range = range; _near = near; _c = center; _nc = nearAt; _r = right; _u = up; _guardN = 3; _n = 0; _things.Clear(); }
 
-        public static void Add(Caster c)
+        public static void Add(Caster c) => Add(c, Fast.Bounds(c.R, c.P));
+        public static void Add(Caster c, in Fast.Box b)
         {
-            var b = Fast.Bounds(c.R, c.P);
             if (_few)
             {
                 float x = (b.X - _c.x) * _r.x + (b.Y - _c.y) * _r.y + (b.Z - _c.z) * _r.z, y = (b.X - _c.x) * _u.x + (b.Y - _c.y) * _u.y + (b.Z - _c.z) * _u.z, far = _range + c.Room;

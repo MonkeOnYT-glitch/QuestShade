@@ -331,19 +331,19 @@ namespace QuestShade
                 StartGuard.In('c');
                 { long t0 = Prof.Now; StudioFrame(); Prof.Add("studio", t0); }
                 { long t0 = Prof.Now; _cam.LateTick(_cfg, head, Time.unscaledDeltaTime, _ctl.GripL, _ctl.GripR); Prof.Add("camera", t0); }
-                if (_boneLib) HeadFix.Tick(_cam.ShowsYou && _cam.LensCamera != null && _cam.LensCamera.enabled, Perf.Level < 1 && ShadowMap.Drawing);
+                if (_boneLib) HeadFix.Tick(_cam.ShowsHead(head) && _cam.LensCamera != null && _cam.LensCamera.enabled, Perf.Level < 1 && ShadowMap.Drawing);
                 { long t0 = Prof.Now; StreamTick(); ResumeRecordingTick(head); Prof.Add("stream", t0); }
                 StartGuard.In('t');
                 { long t0 = Prof.Now; TimelineTick(); Prof.Add("timeline+menus", t0); }
                 StartGuard.In('l');
                 { long t0 = Prof.Now; LoadingCard.Tick(_cfg, _fx.BoundCamera, _cam.Open ? _cam.LensCamera : null, _cam.Streaming, _cam.LensHiddenLayer, _cam.LensOnlyLayer); Prof.Add("loading screen", t0); }
                 StartGuard.In('p');
-                if (!_cam.Open) _cam.PrewarmTick(_cfg, head);
+                if (!_cam.Open && !LoadingCard.Loading) _cam.PrewarmTick(_cfg, head);
                 StartGuard.In('s');
                 Shadows.CameraOpen = _cam.Open;
                 Shadows.Lens = _cam.Open ? _cam.LensCamera : null;
                 Shadows.CameraProp = _cam.PropRoot;
-                { long t0 = Prof.Now; Shadows.Tick(_cfg, head); Prof.Add("shadows", t0); }
+                if (!LoadingCard.Loading) { long t0 = Prof.Now; Shadows.Tick(_cfg, head); Prof.Add("shadows", t0); }
                 if (ControlsDebug.CameraState == null) { ControlsDebug.Start(); ControlsDebug.CameraState = () => $"open={_cam.Open} mode={_cam.Mode} recording={_cam.Recording}"; }
                 ControlsDebug.Tick(_ctl, head);
                 _toast.LateTick(head);
@@ -358,11 +358,12 @@ namespace QuestShade
             if (_ownMs > _ownMax) _ownMax = _ownMs;
             StartGuard.In('d');
             SpikeWatch();
-            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality; Perf.Tick(Time.unscaledDeltaTime);
+            Perf.Dynamic = _cfg.DynamicPerf; WallShadows.Quality = _cfg.ShadowQuality;
+            if (!LoadingCard.Loading) Perf.Tick(Time.unscaledDeltaTime);
             if (StartGuard.On) { Prof.EndFrame(); _ownMs = 0; return; } // the headset's own numbers and the look around for broken materials can wait until the start is over
-            Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
+            if (!LoadingCard.Loading) Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
             Timing.Tick();
-            { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
+            if (!LoadingCard.Loading) { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
             Prof.EndFrame();
             _ownMs = 0;
         }
