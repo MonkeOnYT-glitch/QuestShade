@@ -33,7 +33,8 @@ namespace QuestShade
     internal static class FogPace
     {
         private static Il2Cpp.VolumetricRendering _fog; private static float _look; private static bool _held, _skip, _dead, _said; private static Vector3 _p, _f; private static Transform _t;
-        public static bool Off; // tests
+        // Off since 2.7.1: the fog only covers what was in view when it was worked out, so on a turn the edges had none in every second picture and flickered.
+        public static bool Off = true;
 
         // Before the picture
         public static void Late()

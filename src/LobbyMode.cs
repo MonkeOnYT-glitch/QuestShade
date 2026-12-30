@@ -46,7 +46,7 @@ namespace QuestShade
                 if (_set > 0f && Mathf.Abs(_rp.renderScale - _set) > 0.002f) { _own = _rp.renderScale; _set = -1f; _now = 1f; } // the game or another mod picked its own
                 _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.04f); if (Timing.Graphics > 0f) _gpu = Mathf.Lerp(_gpu, Timing.Graphics, 0.04f);
                 if (Test > 0f) want = Test;
-                else if (!auto && !Always && !LobbyMode.On) want = 1f;
+                else if (!Always) want = 1f; // since 2.7.1 the picture always keeps its size: changing it while playing could be seen
                 else
                 {
                     float low = LobbyMode.On ? LobbySize : Floor; if (_now < low - 0.01f) want = low; // switched off just now
