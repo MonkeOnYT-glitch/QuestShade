@@ -90,6 +90,7 @@ QuestShade
     Walls cast shadows too = on/off
     Guess the sun if a map has none = on/off
     Lamps cast shadows and light = on/off
+  Fusion Optimizations = page with one switch, only there if Fusion is installed. On by itself in lobbies. Outside a lobby the same page is called Optional Performance Settings and is off until switched on (since 2.7.0)
   Performance
     Max FPS = button, turns off the heavy things (shadows, wet floors, clouds, lamp light)
     Balanced = button
@@ -238,7 +239,7 @@ NPCs cast shadows on the ground and walls but not on their own body (since 2.0.3
 
 LAG
 For more fps: QuestShade > Performance > Max FPS. It can't remove lag that comes from BONELAB itself or other mods.
-Lag in Fusion lobbies: every other player is a complete physics body, that is the game itself and it lands on the processor, not the graphics chip. Since 2.6.0 QuestShade gives a game that falls behind fewer physics rounds a second (72, in lobbies down to 60), by itself, no setting. In a test with 6 fake players that was 28 to 36 fps. Full 90 with a full lobby is not possible.
+Lag in Fusion lobbies: every other player is a complete physics body, that is the game itself and it lands on the processor, not the graphics chip. Since 2.6.0 QuestShade gives a game that falls behind fewer physics rounds a second (72, in lobbies down to 60), by itself, no setting. Since 2.7.0 players further away get simpler models too, and Fusion Optimizations (on by itself in lobbies) does that sooner. In a test with 6 standing test dummies: 54 to 73 fps. A real lobby varies, never promise a number. It works together with the Fusion Boost mod. The Finger Physics mod adds 30 moving parts to every player in a lobby.
 Shadows, soft shadow edges, wet floors, clouds and the night vision overlay cost the most fps. Close the camera when you're not filming.
 Lag only while recording: update to the newest version, then set QuestShade > Camera > Camera settings > Video fps to 30 or 24.
 If it still lags: send MelonLoader/Latest.log from a session with about 30 seconds of recording.
@@ -283,6 +284,7 @@ If the game doesn't get going with it, the original runtime is used at the next 
 It is only swapped if the player has exactly the runtime it was made from, otherwise nothing is touched.
 
 FIXED IN (so updating helps)
+2.7.0: players and heavy objects further away get simpler models (up close nothing changes), small gear on far players isn't drawn, Fusion Optimizations page, and the headset picture gets 10 % smaller only while the graphics chip can't keep up (part of Dynamic performance). Also fixed: shadows floating next to things in maps with a very far view. Halfway Park on a Quest 3S on battery: turning 75 to 88 fps, with objects 86 to 89, recording 60 to 67. Recording isn't at 90. This is phase 3 of FPS Overhaul 2.
 2.6.0: headset motion blur (Motion blur above 0) no longer makes the whole game slow, and it is really visible now: before, it cost a lot and showed nothing. Halfway Park on a Quest 3S on battery with it on: empty 44 to 89 fps, with objects 42 to 85, recording 34 to 60. Heavy maps and Fusion lobbies: fewer physics rounds while the game falls behind. The QuestShade.zip of 2.5.1 didn't unzip right on Quest, 2.6.0 does. This is phase 2 of FPS Overhaul 2.
 2.5.0: better fps with the same picture (shadows are only worked out where there can be one), and the fast runtime, see FAST RUNTIME. Halfway Park on a Quest 3S: empty map 53 to 88 fps, with objects 52-56 to 81. Recording is much faster too: 37 to 59 fps, with objects 33 to 54. This was phase 1 of FPS Overhaul 2.
 2.4.0: new glow without the dotted grain around lamps, and lens flare in the headset is back (off by default). Also fixed: thin see-through lines or stripes in blocky shapes around the edge of your view (in the headset and in headset recordings), and shadows, puddles or underwater light missing out there. That was a bug in 2.2.0 to 2.3.1 (shadows and sharpening drew them), not a setting (not TV lines, not TV static). On an older version: update. Until then, turning off QuestShade > Shadows > Shadows and QuestShade > Your view (headset) > Presets show in your headset hides them.
