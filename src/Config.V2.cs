@@ -32,7 +32,7 @@ namespace QuestShade
         public bool LateDepth = true; // ini only: false = the old, slower way of getting the headset's depth
         public bool PlayerShadows = true, WallShadows = true, GuessSun = true;
         // Menu
-        public bool MenuSkin = true, DynamicPerf = true, SmoothTurning = true; public ShadowRes ShadowQuality = ShadowRes.High; public PerfMode Perf = PerfMode.Custom;
+        public bool MenuSkin = true, DynamicPerf = true, SmoothTurning = true, FusionLight = true, SoloLight; public ShadowRes ShadowQuality = ShadowRes.High; public PerfMode Perf = PerfMode.Custom;
 
         // "#RRGGBB". Unity's ColorUtility.ToHtmlStringRGB was stripped from the Quest game and throws.
         public static string Hex(Color c)
@@ -78,7 +78,7 @@ namespace QuestShade
             PlayerShadows = ini.Bool("Lighting", "PlayerShadows", true); WallShadows = ini.Bool("Lighting", "WallShadows", true); GuessSun = ini.Bool("Lighting", "GuessSun", true);
             MenuSkin = ini.Bool("General", "NewMenuLook", true);
             DynamicPerf = ini.Bool("General", "DynamicPerformance", true);
-            SmoothTurning = ini.Bool("General", "SmoothTurning", true);
+            SmoothTurning = ini.Bool("General", "SmoothTurning", true); FusionLight = ini.Bool("General", "FusionOptimizations", true); SoloLight = ini.Bool("General", "OptionalPerformance", false);
             ShadowQuality = Enum.TryParse<ShadowRes>(ini.Str("Lighting", "ShadowQuality", "High"), true, out var sq) && Enum.IsDefined(typeof(ShadowRes), sq) ? sq : ShadowRes.High;
             Perf = Enum.TryParse<PerfMode>(ini.Str("General", "PerformanceMode", "Custom"), true, out var pm) ? pm : PerfMode.Custom;
         }
@@ -100,7 +100,7 @@ namespace QuestShade
             SetKey("Lighting", "Reflections", F(Reflections));
             SetKey("Lighting", "PlayerShadows", B(PlayerShadows)); SetKey("Lighting", "WallShadows", B(WallShadows)); SetKey("Lighting", "GuessSun", B(GuessSun));
             SetKey("General", "NewMenuLook", B(MenuSkin)); SetKey("General", "PerformanceMode", Perf.ToString());
-            SetKey("General", "DynamicPerformance", B(DynamicPerf)); SetKey("General", "SmoothTurning", B(SmoothTurning)); SetKey("Lighting", "ShadowQuality", ShadowQuality.ToString());
+            SetKey("General", "DynamicPerformance", B(DynamicPerf)); SetKey("General", "SmoothTurning", B(SmoothTurning)); SetKey("General", "FusionOptimizations", B(FusionLight)); SetKey("General", "OptionalPerformance", B(SoloLight)); SetKey("Lighting", "ShadowQuality", ShadowQuality.ToString());
         }
 
         // One press instead of twenty switches.

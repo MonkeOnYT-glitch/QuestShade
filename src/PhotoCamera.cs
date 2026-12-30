@@ -636,6 +636,7 @@ namespace QuestShade
             _cam.backgroundColor = head.backgroundColor;
             _cam.allowHDR = false;
             _cam.useOcclusionCulling = true;
+            _cam.eventMask = 0; // no mouse in VR: saves the game a search through the level per camera and picture
             if (!busy)
             {
                 _cam.allowMSAA = false;

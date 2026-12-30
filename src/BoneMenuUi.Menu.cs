@@ -42,6 +42,7 @@ namespace QuestShade
             Try("Your view", () => HeadsetPage(root, mod, cfg));
             Try("Shadows", () => ShadowPage(root, cfg));
             Try("Performance", () => MenuV2.Performance(root, mod, cfg));
+            Try("Fusion optimization", () => MenuV2.Fusion(root, cfg));
             Try("More", () => MorePage(root, mod, cfg));
             Try("Preset list", () => RefreshPresets(cfg));
 #if !THUNDERSTORE

@@ -86,7 +86,7 @@ namespace QuestShade
             {
                 Panels.Screens = l => _cam.AddScreens(l); Panels.Menu = BoneMenuUi.MenuPanel;
                 try { BoneMenuUi.Build(this, _cfg); _cam.ChestProvider = BoneMenuUi.Chest; Focus.PlayerRoot = BoneMenuUi.PlayerRoot; _cam.HideHead = BoneMenuUi.HideHead; _cam.RestoreHead = BoneMenuUi.RestoreHead; _cam.UiLayerMask = BoneMenuUi.UiLayerMask; _cam.ActorPose = BoneMenuUi.ActorPose; _cam.HideHeadOf = BoneMenuUi.HideHeadOf; _cam.HeadToLayer = BoneMenuUi.HeadToLayer; Effects.LensHide = BoneMenuUi.LensHide; _cam.HeadRestore = BoneMenuUi.RestoreHeadLayer; _cam.OwnBodyToLayer = BoneMenuUi.OwnBodyToLayer; _cam.StudioHide = BoneMenuUi.StudioHide;
-                    Shadows.OtherPlayer = BoneMenuUi.RigOf; WallShadows.InRig = BoneMenuUi.InRig; _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; _cam.GunMuzzle = BoneMenuUi.GunMuzzle; _cam.OwnRoot = BoneMenuUi.PlayerRoot; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.BodyLimp = BoneMenuUi.BodyLimp; _cam.PlayerDying = () => _dyingNow; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
+                    Shadows.OtherPlayer = BoneMenuUi.RigOf; FarModels.Mine = t => { var r = BoneMenuUi.PlayerRoot(); return r != null && t.IsChildOf(r); }; WallShadows.InRig = BoneMenuUi.InRig; _cam.SpawnCrate = BoneMenuUi.SpawnCrate; _cam.IsHeldBy = BoneMenuUi.IsHeld; _cam.AttachToHand = BoneMenuUi.Attach; _cam.PlayerColliders = BoneMenuUi.PlayerColliders; _cam.HandTransform = BoneMenuUi.HandTransform; _cam.HandBusy = BoneMenuUi.HandBusy; Flashlights.Held = BoneMenuUi.HeldObject; _cam.GunMuzzle = BoneMenuUi.GunMuzzle; _cam.OwnRoot = BoneMenuUi.PlayerRoot; Director.LiveHead = BoneMenuUi.LiveAvatarHead; _cam.BodyBone = BoneMenuUi.BodyBone; _cam.BodyLimp = BoneMenuUi.BodyLimp; _cam.PlayerDying = () => _dyingNow; Flashlights.ItemRoot = BoneMenuUi.ItemRoot; Shadows.Avatar = BoneMenuUi.AvatarRoot; Shadows.PlayerRoot = BoneMenuUi.PlayerRoot; ControlsDebug.HandState = BoneMenuUi.HandState; ControlsDebug.GameStick = BoneMenuUi.GameStick; ControlsDebug.GameTouch = BoneMenuUi.GameStickTouch; Shadows.Held = BoneMenuUi.HeldObject; Shadows.ItemRoot = BoneMenuUi.ItemRoot; Shadows.PlayerLayers = BoneMenuUi.PlayerLayerMask; Log.Msg("BoneMenu page added"); }
                 catch (Exception e) { _boneLib = false; Log.Warning("BoneLib found but menu failed (gestures still work): " + e.Message); }
                 if (_boneLib) HeadFix.Install(HarmonyInstance, _cfg.HeadOnNeck);
                 try { if (_boneLib) BoneMenuUi.OnGunshot(_cam.Gunshot); } catch (Exception e) { Log.Warning("Camera shake isn't possible here: " + e.Message); }
@@ -183,16 +183,17 @@ namespace QuestShade
             StudioLevel();
             _fx.ResetCalibration();
             if (_startNotice != null) _noticeAt = Time.unscaledTime + 6f;
-            Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); PhysicsPace.OnLevel(); Diag.OnLevel(sceneName);
+            Perf.OnSceneLoaded(); Refresh.OnSceneLoaded(); PhysicsPace.OnLevel(); GameLoad.OnLevel(); FarModels.OnLevel(); EyeSize.OnLevel(); Diag.OnLevel(sceneName);
             _nextCamCheck = 0f;
             _fx.MarkDirty();
         }
 
-        public override void OnFixedUpdate() => Frames.Fixed();
+        public override void OnFixedUpdate() { Frames.Fixed(); DryBodies.Fixed(); }
 
         public override void OnUpdate()
         {
             Frames.Update();
+            FogPace.Back();
 #if !THUNDERSTORE
             FastRuntime.Tick(_ready && InLevel(_fx.BoundCamera) ? _fx.BoundCamera : null, LoadingCard.Loading, _ready && (_cam.Recording || Streaming));
 #endif
@@ -298,7 +299,7 @@ namespace QuestShade
 
         public override void OnApplicationQuit()
         {
-            StartGuard.Finish();
+            StartGuard.Finish(); EyeSize.Back();
             try { if (_ready && _cam.Recording) { var f = _cam.StopRecording(); Log.Msg("Recording saved on quit: " + (f ?? "nothing to save")); } } catch { }
             try { _parked?.Dispose(); _parked = null; } catch { }
         }
@@ -312,6 +313,7 @@ namespace QuestShade
         {
             Frames.LateUpdate();
             if (!_ready) return;
+            FogPace.Late();
             StartGuard.In('L');
             try { LateFrame(); } finally { StartGuard.In('-'); }
         }
@@ -362,7 +364,9 @@ namespace QuestShade
             if (!LoadingCard.Loading) Perf.Tick(Time.unscaledDeltaTime);
             if (StartGuard.On) { Prof.EndFrame(); _ownMs = 0; return; } // the headset's own numbers and the look around for broken materials can wait until the start is over
             if (!LoadingCard.Loading) Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
-            PhysicsPace.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), FusionLink.InLobby);
+            if (!LoadingCard.Loading) FarModels.Tick(_fx.BoundCamera, _cam.Open && _cam.LensCamera != null ? _cam.LensCamera : null);
+            LobbyMode.Tick(FusionLink.InLobby ? _cfg.FusionLight : _cfg.SoloLight && FusionLink.Present); EyeSize.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), _cfg.DynamicPerf);
+            GameLoad.Tick(_fx.BoundCamera); PhysicsPace.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), FusionLink.InLobby);
             Timing.Tick();
             if (!LoadingCard.Loading) { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
             Prof.EndFrame();
@@ -1043,7 +1047,7 @@ namespace QuestShade
 
         private void FusionTick()
         {
-            FusionLink.Tick();
+            FusionLink.Tick(); MenuV2.FusionTick(_cfg);
             if (_cam.Blocked) _cam.Blocked = false;
         }
 

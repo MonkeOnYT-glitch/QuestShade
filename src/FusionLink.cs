@@ -7,10 +7,11 @@ namespace QuestShade
     internal static class FusionLink
     {
         private static PropertyInfo _hasServer;
-        private static bool _searched, _present;
+        private static bool _searched, _present; public static bool Present => _present;
         private static float _nextSearch, _nextPoll;
 
         public static bool InLobby { get; private set; }
+        public static bool Installed { get { foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) if (a.GetName().Name == "LabFusion") return true; return false; } }
 
         public static void Tick()
         {

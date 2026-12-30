@@ -33,9 +33,9 @@ namespace QuestShade
                 if (Test > -2) { if (Test != _at) Set(Test, "test"); return; }
                 if (!playing || now < _quiet) return;
                 _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.04f);
-                float rate = _at < 0 ? 1f / _normal : Rates[_at]; int low = _at + 1, last = lobby ? Rates.Length - 1 : 0;
+                float rate = _at < 0 ? 1f / _normal : Rates[_at]; int low = _at + 1, last = lobby || _ema > (_at == 1 ? 1f / 52f : 1f / 44f) ? Rates.Length - 1 : 0; // alone only when it is really far behind (a big map while recording)
                 while (low <= last && Rates[low] >= rate * 0.97f) low++;
-                _slow = low <= last && _ema * rate > 1.35f ? _slow + dt : 0f;
+                _slow = low <= last && _ema * rate > (_at < 0 ? 1.2f : 1.35f) ? _slow + dt : 0f;
                 float up = _at <= 0 ? 1f / _normal : Rates[_at - 1];
                 _fast = _at >= 0 && (_ema * up < 1.12f || _at > last) ? _fast + dt : 0f;
                 if (_slow > 2.5f) Set(low, $"{1f / _ema:0} fps");

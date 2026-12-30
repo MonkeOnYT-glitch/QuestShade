@@ -386,16 +386,17 @@ namespace QuestShade
                 if (_micPrimed && extra > 0) { int drop = _micCount - target; _micR = (_micR + drop) % _micRing.Length; _micCount -= drop; }
             }
 
-            int rlen = _ring.Length;
+            // (Runs on the game's own thread: plain local numbers, no long division and no calls for every sample.)
+            var ring = _ring; int rlen = ring.Length, at = (int)(_rd % rlen); float vol = _gameVol; bool mic = MicOn;
             for (long f = 0; f < frames; f++)
             {
                 float l = 0, r = 0;
                 if (f < avail)
                 {
-                    long i = _rd + f * 2;
-                    l = _ring[(int)(i % rlen)] * _gameVol; r = _ring[(int)((i + 1) % rlen)] * _gameVol;
+                    l = ring[at] * vol; if (++at == rlen) at = 0;
+                    r = ring[at] * vol; if (++at == rlen) at = 0;
                 }
-                if (MicOn && _micPrimed)
+                if (mic && _micPrimed)
                 {
                     if (_micCount > 1)
                     {
@@ -422,8 +423,10 @@ namespace QuestShade
                     }
                     else _micPrimed = false;
                 }
-                pcm[len++] = (short)(Soft(l) * 32767f);
-                pcm[len++] = (short)(Soft(r) * 32767f);
+                if (l > 0.75f || l < -0.75f) l = Soft(l);
+                if (r > 0.75f || r < -0.75f) r = Soft(r);
+                pcm[len++] = (short)(l * 32767f);
+                pcm[len++] = (short)(r * 32767f);
             }
             _rd += Math.Min(frames, avail) * 2;
             _framesOut += frames;

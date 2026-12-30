@@ -8,7 +8,7 @@ namespace QuestShade
     // slower of the two says what to cut when the game is laggy: effects and sharpness cost graphics, shadows and scripts cost processor.
     internal static class Timing
     {
-        private static bool _off, _started, _told; private static float _startAt = -1f;
+        private static bool _off, _started, _told; private static float _startAt = -1f; private static int _tries;
         private static double _gpu, _cpu; private static int _n, _gpuN, _cpuN;
         private static string _levels = "";
         public static float Graphics { get; private set; } // the last reading, in ms (0 = the headset doesn't say)
@@ -24,7 +24,7 @@ namespace QuestShade
                 if (!_started) { _started = true; Start(); }
                 Read();
             }
-            catch (Exception e) { _off = true; Mod.Log.Msg("Perf: this headset doesn't tell its processor / graphics times (" + e.GetType().Name + ")"); }
+            catch (Exception e) { if (_tries++ < 12) { _started = false; _startAt = now + 10f; return; } _off = true; Mod.Log.Msg("Perf: this headset doesn't tell its processor / graphics times (" + e.GetType().Name + ")"); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

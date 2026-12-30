@@ -227,13 +227,6 @@ struct QSVary
 };
 void QSRayBasis(float2 uv, out float3 ray, out float4 eye, out float3 rayX, out float3 rayY)
 {
-#if UNITY_REVERSED_Z
-    const float near = 1.0, far = 0.0;
-    const float nearD = 1.0, farD = 0.0;
-#else
-    const float near = 0.0, far = 1.0;
-    const float nearD = UNITY_NEAR_CLIP_VALUE, farD = 1.0;
-#endif
     float4x4 inv = _QS_SMOpts.x > 0.5 ? (unity_StereoEyeIndex == 0 ? _QS_InvVP0 : _QS_InvVP1) : UNITY_MATRIX_I_VP;
     float4 c0 = float4(inv[0][0], inv[1][0], inv[2][0], inv[3][0]);
     float4 c1 = float4(inv[0][1], inv[1][1], inv[2][1], inv[3][1]);
@@ -244,16 +237,13 @@ void QSRayBasis(float2 uv, out float3 ray, out float4 eye, out float3 rayX, out 
 #else
     float sy = _QS_SMOpts.y > 0.5 ? -1.0 : 1.0;
 #endif
-    float en = 1.0 / QSNear1(near), k = 1.0 / (1.0 / QSNear1(far) - en);
-    float4 hn = c2 * nearD + c3, hf = c2 * farD + c3;
-    float3 pNear0 = hn.xyz / hn.w, pFar0 = hf.xyz / hf.w;
-    float3 mid = (pFar0 - pNear0) * k;
-    float4 hnX = hn + c0, hfX = hf + c0;
-    rayX = ((hfX.xyz / hfX.w - hnX.xyz / hnX.w) * k - mid) * 2.0;
-    float4 hnY = hn + c1 * sy, hfY = hf + c1 * sy;
-    rayY = ((hfY.xyz / hfY.w - hnY.xyz / hnY.w) * k - mid) * 2.0;
+    // Never through the far end of the view: 1 / its distance (c3.w) is rounded so badly that with a view of many km every floor seemed a few
+    // percent further away, and shadows came loose from what casts them. The eye and the directions from it are exact.
+    eye.xyz = c2.xyz / c2.w;
+    float3 mid = c3.xyz - eye.xyz * c3.w;
+    rayX = (c0.xyz - eye.xyz * c0.w) * 2.0;
+    rayY = (c1.xyz - eye.xyz * c1.w) * (2.0 * sy);
     ray = mid + rayX * (uv.x - 0.5) + rayY * (uv.y - 0.5);
-    eye.xyz = pNear0 - mid * en;
     eye.w = dot(cross(rayX, rayY), mid) > 0.0 ? -1.0 : 1.0;
 }
 QSVary QSVert(Attributes input)
