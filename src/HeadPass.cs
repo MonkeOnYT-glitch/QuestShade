@@ -379,7 +379,7 @@ namespace QuestShade
         // 0 = not now, 1 = on, + 2 = there are clouds, + 4 = a lamp or the flashlight is on, + 8 = motion blur. Below 0: motion blur, but no squares.
         public static bool Shadows, Sky, Blur; // Blur: your view moves and the motion blur is on
         // The motion blur has small programs of its own (passes 5 to 7). They need this way of drawing, the scene's depth, and no menu held back in the dark.
-        public static bool CanBlur => !_dead && _missed == 0 && _drawn > 30 && _depth && _mat != null && _mat.passCount > 7 && Panels.Gain <= 1f; public static int Test; // Test: 1 = off, 2 = the lamp gets no program of its own
+        public static bool CanBlur => Test != 4 && !_dead && _missed == 0 && _drawn > 30 && _depth && _mat != null && _mat.passCount > 7 && Panels.Gain <= 1f; public static int Test; // Test: 1 = off, 2 = the lamp gets no program of its own
         private static readonly int SquaresId = Shader.PropertyToID("_QS_Squares"), SquareTexId = Shader.PropertyToID("_QS_SquareTex");
         private static RenderTexture _squares; public static int SquareSide = 16; private static int _sqSide, _sqX, _sqY, _sqW, _sqH; private static bool _sqBad, _sqSaid;
         private static int Way(RenderTextureDescriptor* like) { int way = Squares(like); return !Blur || !_depth ? way : way > 0 ? way | 8 : Shadows ? -7 : -5; }
