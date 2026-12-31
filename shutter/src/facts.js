@@ -97,8 +97,15 @@ QuestShade
     Best looking = button
     Dynamic performance = on/off, lowers things by itself when the game gets slow
     Smooth head turning = on/off, 72 Hz when the game is slow
+  ReShade (the real one) = only on PC (since 2.8.0)
+    ReShade on = on/off
+    Effects on / off = every ReShade effect by itself
+    Pick a preset = your ReShade presets
+    In photos and videos too = on/off
   DLSS 5 (new)
     Use DLSS 5 = on/off, off by default
+    Get the DLSS 5 kit = button, only on PC, only there until the kit is on the PC
+    Do new ones by itself = on/off, only on PC, on Quest it is called Send new ones by itself
     Send new ones by itself = on/off, sends every new video and photo
     Queue for later = button, only there when the server is off or used up for the day
     Send my last video = button, only there when "Send new ones by itself" is off
@@ -166,11 +173,11 @@ QS Extras (its own page in BoneMenu, NOT inside the QuestShade page; its own mod
 
 export const FACTS = `
 ABOUT
-QuestShade is a free BONELAB mod for Meta Quest, made by MonkeOnYT: ReShade-style looks (presets), shadows, headset effects, and a camera for photos, videos and livestreams.
+QuestShade is a free BONELAB mod for Meta Quest and, since 2.8.0, PC (Steam), made by MonkeOnYT: ReShade-style looks (presets), shadows, headset effects, and a camera for photos, videos and livestreams.
 Donating: fully optional, with PayPal, at https://monkeonyt-glitch.github.io/QuestShade/#donate. It unlocks nothing in the mod. Donors can get the "Diamond Donor" role on this Discord as a thank you: send MonkeOnYT a private message. MonkeOnYT checks it and gives the role by hand; you can't give it. Never ask for or repeat anyone's real name or payment details.
 It needs MelonLoader (LemonLoader on Quest) and BoneLib.
 If BONELAB itself won't patch or only half patches (LemonLoader, before any mod): that is not QuestShade. Uninstall BONELAB, install it again from the Meta store, start it once without mods, then patch again with the newest LemonLoader. Keep the headset awake and have a few GB free. Old mod files do not help with this.
-Version 2.0 and newer is for Quest standalone only. There is no 2.0 version for PC or Steam (PCVR).
+PC (Steam, PCVR) works since 2.8.0 (December 31, 2026). It is the same QuestShade.dll as on Quest, it finds out by itself where it runs. See ON PC below.
 It changes how the game looks and adds the camera. It has nothing that changes avatars (size, height, models), guns, NPC behaviour or maps.
 QuestShade works in Fusion lobbies: effects, camera and microphone.
 Website: https://monkeonyt-glitch.github.io/QuestShade/
@@ -184,6 +191,14 @@ By hand: QuestShadeExtras.dll goes in Mods, QuestShadeExtrasUpdater.dll goes in 
 Your old blood, Nullbody and slow-mo settings are taken over the first time. After that they are in UserData/QuestShade/Extras.ini.
 QS Extras also works without QuestShade, but then clouds, wet floors, hurt effects and the slow-mo picture effects are missing. Don't want QS Extras: delete QuestShadeExtras.dll and QuestShadeExtrasUpdater.dll.
 If the QS Extras page says to update QuestShade first: QuestShade is older than 2.1.0.
+
+ON PC (since 2.8.0)
+Install on PC: MelonLoader and BoneLib first, then put QuestShade.dll in BONELAB's Mods folder (and QuestShadeUpdater.dll in Plugins if you want updates by themselves). The PC installer on the website is for putting it on a Quest, not for PC BONELAB.
+It was tested on PC with a simulated headset, not with every real PC headset. If something doesn't work, ask for MelonLoader/Latest.log and which headset it is.
+Works on PC: effects, shadows, camera, photos (Pictures/QuestShade), 720p videos with sound (Videos/QuestShade), Timeline with Timeline Overhaul (F4 opens its screen on the monitor), DLSS 5, the real ReShade. Quest only: livestreaming, QS Extras, Fast runtime.
+Keys on PC: F7 effects on/off, F6 and F8 preset, F9 camera, F10 photo, F11 camera mode, R record.
+DLSS 5 on PC: STRONG PC REQUIRED, an NVIDIA RTX card. It runs only on the player's own PC, nothing is sent, no server, no queue. Turn on QuestShade > DLSS 5 (new) > Use DLSS 5, then press QuestShade > DLSS 5 (new) > Get the DLSS 5 kit. That is an 84 MB download from our GitHub. It also needs NVIDIA's file nvngx_dlssnr.dll, which QuestShade can't include or share: it looks for it on the PC and says if it's missing. Never link to or tell people where to download that file.
+The real ReShade on PC: the page QuestShade > ReShade (the real one). There you switch its effects and presets in VR, and they go on photos and videos too. It isn't included, get it only from https://reshade.me. In its installer tick OpenXR too to see it inside the headset. On Quest there is no real ReShade, only ReShade imports.
 
 INSTALL AND UPDATE
 Easiest install: the PC installer from the website. It runs on a Windows PC with the Quest plugged in by USB, not on the headset.
@@ -250,7 +265,7 @@ Void G114 is a heavy map even without recording.
 DLSS 5
 DLSS 5 makes a FINISHED video or photo look more realistic (faces, hands, guns, light). It never changes what you see in the headset and gives no fps.
 It is not live because it needs a strong NVIDIA graphics card, and sending every frame to a PC and back is too slow for VR.
-It is optional and off by default. It sends the clip to our server, it does NOT run on the headset. It's free and for everyone on Quest.
+It is optional and off by default. It sends the clip to our server, it does NOT run on the headset. It's free and for everyone on Quest. (On PC it is different: there it runs on the player's own PC, see ON PC.)
 How to use it: QuestShade > DLSS 5 (new) > turn on Use DLSS 5. From then on every new QuestShade video and photo is sent by itself. Keep the game open until it says done.
 The result is saved next to the normal clip in the gallery, with -DLSS5 at the end of the name. The normal one is kept too.
 Only want the DLSS 5 photo, or storage is full: turn on More DLSS 5 settings > Delete normal photo when done (new in 2.0.46, off by default). The normal photo goes away only once the DLSS 5 one is saved. Videos always keep the normal one, delete those yourself in the gallery.
@@ -285,6 +300,7 @@ If the game doesn't get going with it, the original runtime is used at the next 
 It is only swapped if the player has exactly the runtime it was made from, otherwise nothing is touched.
 
 FIXED IN (so updating helps)
+2.8.0: works on PC. Quest: shadow quality works with soft shadows now, new shadow distance setting, less lag in Fusion lobbies for people who also have the Finger Physics mod (42 to 48-50 fps with 4 players in one test; without that mod nothing changes there), starting without internet no longer skips the next update check.
 2.7.2: after deleting QuestShade.dll the updater downloaded it again at the next start, so QuestShade could not be uninstalled that way. Now it stays gone.
 2.7.1: the edges of the view flickered while turning your head in 2.7.0 (the game's fog was only worked out for every second picture). Fixed, and the headset picture always keeps its full size again.
 2.7.0: players and heavy objects further away get simpler models (up close nothing changes), small gear on far players isn't drawn, Fusion Optimizations page. Also fixed: shadows floating next to things in maps with a very far view. Halfway Park on a Quest 3S on battery: turning 75 to 88 fps, with objects 86 to 89, recording 60 to 67. Recording isn't at 90. This is phase 3 of FPS Overhaul 2.
