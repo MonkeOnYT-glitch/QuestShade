@@ -144,6 +144,7 @@ QuestShade
     More look settings
       Brighten very dark maps = 0 to 1
       Other players' shadows = on/off
+      Shadow distance (metres) = 12 to 24, further = a bit less sharp (new in 2.8.0)
       Reflections = 0 to 3
       Eyes adjust to the dark = on/off
       Overlay strength = 0 to 1
