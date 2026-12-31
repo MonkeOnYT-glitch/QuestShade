@@ -193,7 +193,8 @@ QuestShade updates itself: it downloads the new version while you play, and full
 QuestShadeUpdater.dll in the Plugins folder is optional, it installs updates when the game starts.
 To turn off updates: AutoUpdate = false in QuestShade.ini. Then it stays on the version you have.
 You can't go back to an older version (since 2.0.46): if an older QuestShade.dll is put in, it gets replaced by the newest one. If the newest one has a problem, say what happens and send Latest.log.
-To uninstall: delete QuestShade.dll from the Mods folder (and QuestShadeExtras.dll if you have it).
+To uninstall: close BONELAB, then delete QuestShade.dll from the Mods folder and QuestShadeUpdater.dll from the Plugins folder. If you have QS Extras, also delete QuestShadeExtras.dll from Mods and QuestShadeExtrasUpdater.dll from Plugins. The PC installer has an Uninstall button that does all of it.
+QuestShade comes back after deleting it: QuestShadeUpdater.dll was still in the Plugins folder and downloaded it again. Delete that file too. Fixed in 2.7.2: from then on the updater leaves it gone.
 If QuestShade isn't in BoneMenu: check that BoneLib is in Mods, that there is only one QuestShade.dll, and restart the game. After a crash QuestShade can turn itself off for one launch.
 The settings file is /sdcard/MelonLoader/com.StressLevelZero.BONELAB/UserData/QuestShade/QuestShade.ini. Close BONELAB before changing it.
 Betas are for testers and are posted in <#1569084693112950945>.
@@ -284,6 +285,7 @@ If the game doesn't get going with it, the original runtime is used at the next 
 It is only swapped if the player has exactly the runtime it was made from, otherwise nothing is touched.
 
 FIXED IN (so updating helps)
+2.7.2: after deleting QuestShade.dll the updater downloaded it again at the next start, so QuestShade could not be uninstalled that way. Now it stays gone.
 2.7.1: the edges of the view flickered while turning your head in 2.7.0 (the game's fog was only worked out for every second picture). Fixed, and the headset picture always keeps its full size again.
 2.7.0: players and heavy objects further away get simpler models (up close nothing changes), small gear on far players isn't drawn, Fusion Optimizations page. Also fixed: shadows floating next to things in maps with a very far view. Halfway Park on a Quest 3S on battery: turning 75 to 88 fps, with objects 86 to 89, recording 60 to 67. Recording isn't at 90. This is phase 3 of FPS Overhaul 2.
 2.6.0: headset motion blur (Motion blur above 0) no longer makes the whole game slow, and it is really visible now: before, it cost a lot and showed nothing. Halfway Park on a Quest 3S on battery with it on: empty 44 to 89 fps, with objects 42 to 85, recording 34 to 60. Heavy maps and Fusion lobbies: fewer physics rounds while the game falls behind. The QuestShade.zip of 2.5.1 didn't unzip right on Quest, 2.6.0 does. This is phase 2 of FPS Overhaul 2.

@@ -119,7 +119,7 @@ namespace QuestShade
             {
                 try
                 {
-                    var pv = AssemblyName.GetAssemblyName(PluginPath).Version; if (pv != null && pv >= new Version(1, 0, 4)) return false;
+                    var pv = AssemblyName.GetAssemblyName(PluginPath).Version; if (pv != null && pv >= new Version(1, 0, 5)) return false;
                     if (System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(PluginPath)).Contains("(test builds)")) return false;     // a tester's own one
                 }
                 catch { }
@@ -194,6 +194,7 @@ namespace QuestShade
                 string got = Convert.ToHexString(SHA256.HashData(bytes));
                 if (!got.Equals(_digest.Substring(7), StringComparison.OrdinalIgnoreCase)) throw new Exception("download doesn't match GitHub's checksum");
             }
+            if (!File.Exists(_target)) { Mod.Log.Msg("Updates: QuestShade.dll was taken out of the Mods folder, not putting it back"); return; }
             string tmp = _target + ".download";
             File.WriteAllBytes(tmp, bytes);
             try { if (AssemblyName.GetAssemblyName(tmp).Name != "QuestShade") throw new Exception("downloaded file isn't QuestShade"); }

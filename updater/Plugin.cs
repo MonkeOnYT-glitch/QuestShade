@@ -11,9 +11,9 @@ using MelonLoader.Utils;
 #if QS_EXTRAS
 [assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QS Extras Updater", "1.0.0", "MonkeOnYT")]
 #elif QS_TEST_CHANNEL
-[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater (test builds)", "1.0.4", "MonkeOnYT")]
+[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater (test builds)", "1.0.5", "MonkeOnYT")]
 #else
-[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater", "1.0.4", "MonkeOnYT")]
+[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater", "1.0.5", "MonkeOnYT")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
@@ -46,6 +46,8 @@ namespace QuestShadeUpdater
                 // Taken out of the Mods folder by hand: don't put it back in.
                 if (!File.Exists(ModPath) && File.Exists(Path.Combine(dir, "Extras.ini"))) { Log.Msg("QS Extras isn't in the Mods folder any more, not updating"); return; }
 #else
+                // No QuestShade.dll in Mods = somebody uninstalled it. This only updates, it never puts the mod back in.
+                if (!File.Exists(ModPath)) { Log.Msg("QuestShade isn't in the Mods folder, nothing to update. This file (Plugins/QuestShadeUpdater.dll) can be deleted too"); return; }
                 if (!AutoUpdateOn())
                 {
                     // Auto-update off means staying on a version, not going back: an older one than what ran here before is replaced by the newest.
