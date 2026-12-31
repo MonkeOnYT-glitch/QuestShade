@@ -143,7 +143,7 @@ namespace QuestShade
         {
             Fill(_light, LightKnobs);
             Fill(_color, ColorKnobs);
-            Fill(_lens, LensKnobs);
+            Fill(_lens, Plat.PC ? System.Array.FindAll(LensKnobs, k => k.Section != "Bloom") : LensKnobs); // PC: the game's own glow, plus "Extra glow"
             Fill(_retro, RetroKnobs);
         }
 

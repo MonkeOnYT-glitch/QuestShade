@@ -36,7 +36,7 @@ namespace QuestShade
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Fusion(Page root, Config cfg)
         {
-            _light = null; if (!FusionLink.Installed) return; _lightLobby = FusionLink.InLobby;
+            _light = null; if (!FusionLink.Installed) return; _lightLobby = Plat.PC || FusionLink.InLobby;
             var p = root.CreatePage(LightName, new Color(0.35f, 0.8f, 1f), 0, true);
             _lightOn = p.CreateBool("Enable", Color.green, _lightLobby ? cfg.FusionLight : cfg.SoloLight, v =>
             {
@@ -51,7 +51,7 @@ namespace QuestShade
         private static string LightWhat => _lightLobby ? "Far away players look simpler" : "Far away things look simpler";
         public static void FusionTick(Config cfg)
         {
-            if (_light == null || FusionLink.InLobby == _lightLobby) return; _lightLobby = FusionLink.InLobby;
+            if (_light == null || Plat.PC || FusionLink.InLobby == _lightLobby) return; _lightLobby = FusionLink.InLobby;
             _lightOn.Value = _lightLobby ? cfg.FusionLight : cfg.SoloLight; _lightWhat.ElementName = LightWhat; _light.Name = LightName;
         }
 

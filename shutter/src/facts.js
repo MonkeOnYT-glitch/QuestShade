@@ -79,7 +79,8 @@ QuestShade
     Extra glow (camera) = 0 to 10, only for photos and videos. The headset has its own: Your view (headset) > Glow
     ReShade imports = shows what was imported and why a file was skipped or failed
       Reload = button, looks for new files
-  Your view (headset)
+    Extra glow (0 = BONELAB's own) = only on PC (since 2.8.2), 0 to 6, adds glow on top of the game's own, in the headset and on the camera
+  Your view (headset) = only on Quest since 2.8.2
     Presets show in your headset = on/off
     Field of view = the FOV you see in the headset, 100 = normal, higher can warp and lag. Never changes photos or videos
     Glow = 0 to 6, 0 = off, 1 = like in BONELAB's PC version (new look since 2.4.0)
@@ -88,7 +89,7 @@ QuestShade
     Blur far things = on/off, depth of field in the headset, off by default because it costs fps
     Lens dirt = 0 to 2
     Overlay = Off, War, Concussed, NightVision, Frost, Underwater, OldFilm or Blood
-  Shadows
+  Shadows = only on Quest since 2.8.2
     Shadows = on/off
     Shadow darkness = 0.1 to 1
     Shadow quality = Low, Medium, High or Ultra
@@ -97,7 +98,7 @@ QuestShade
     Guess the sun if a map has none = on/off
     Lamps cast shadows and light = on/off
   Fusion Optimizations = page with one switch, only there if Fusion is installed. On by itself in lobbies. Outside a lobby the same page is called Optional Performance Settings and is off until switched on (since 2.7.0)
-  Performance
+  Performance = only on Quest since 2.8.2
     Max FPS = button, turns off the heavy things (shadows, wet floors, clouds, lamp light)
     Balanced = button
     Best looking = button
@@ -130,7 +131,7 @@ QuestShade
       Light = 0 to 3
       Detail = 0 to 3
       Skin = 0 to 3, only for Strong and Extreme
-  More
+  More = only on Quest since 2.8.2. On PC Filmmaking and More camera settings are inside QuestShade > Camera
     Filmmaking
       Record a camera move = record how the camera moves and play it again
     Join the QuestShade Discord = button
@@ -202,7 +203,8 @@ If the QS Extras page says to update QuestShade first: QuestShade is older than 
 ON PC (since 2.8.0)
 Install on PC: MelonLoader and BoneLib first, then put QuestShade.dll in BONELAB's Mods folder (and QuestShadeUpdater.dll in Plugins if you want updates by themselves). The PC installer on the website is for putting it on a Quest, not for PC BONELAB.
 It was tested on PC with a simulated headset, not with every real PC headset. If something doesn't work, ask for MelonLoader/Latest.log and which headset it is.
-Works on PC: effects, shadows, camera, photos (Pictures/QuestShade), 720p videos with sound (Videos/QuestShade), Timeline with Timeline Overhaul (F4 opens its screen on the monitor), DLSS 5, the real ReShade. Quest only: livestreaming, QS Extras, Fast runtime.
+The PC version is small on purpose (since 2.8.2): presets, camera, Timeline, DLSS 5, the real ReShade, and Fusion Optimizations if Fusion is installed. It has no shadow, light, lens flare, eye adaptation, field of view or performance settings, because BONELAB on PC has its own shadows, light and glow, and QuestShade leaves those alone. More glow on PC: the page QuestShade > Presets (the look), Extra glow, 0 = only the game's own. In 2.8.0 and 2.8.1 QuestShade switched the PC game's own glow and colours off by mistake, 2.8.2 fixes that.
+Works on PC: presets, camera, photos (Pictures/QuestShade), 720p videos with sound (Videos/QuestShade), Timeline with Timeline Overhaul (F4 opens its screen on the monitor), DLSS 5, the real ReShade. Quest only: livestreaming, QS Extras, Fast runtime.
 No voice in videos on PC, or the wrong microphone (since 2.8.1): open the page QuestShade > Camera > Input devices, choose one in Pick a microphone, then press Test the microphone. Before 2.8.1 it always used the default microphone in Windows. Timeline takes use the same one. Voice chat in Fusion has its own microphone setting in Fusion.
 Keys on PC (can be switched off on the same Input devices page): F7 effects on/off, F6 and F8 preset, F9 camera, F10 photo, F11 camera mode, R record.
 DLSS 5 on PC: STRONG PC REQUIRED, an NVIDIA RTX card. It runs only on the player's own PC, nothing is sent, no server, no queue. Turn on QuestShade > DLSS 5 (new) > Use DLSS 5, then press QuestShade > DLSS 5 (new) > Get the DLSS 5 kit. That is an 84 MB download from our GitHub. It also needs NVIDIA's file nvngx_dlssnr.dll, which QuestShade can't include or share: it looks for it on the PC and says if it's missing. Never link to or tell people where to download that file.
@@ -308,6 +310,7 @@ If the game doesn't get going with it, the original runtime is used at the next 
 It is only swapped if the player has exactly the runtime it was made from, otherwise nothing is touched.
 
 FIXED IN (so updating helps)
+2.8.2: PC only: small version without QuestShade's shadows and light, BONELAB's own glow and colours stay on, new Extra glow setting, bright skies no longer turn plain white in photos, and a video no longer stops when you click another window. Nothing changes on Quest.
 2.8.1: PC only: Input devices page to pick and test the microphone. Nothing changes on Quest.
 2.8.0: works on PC. Quest: shadow quality works with soft shadows now, new shadow distance setting, less lag in Fusion lobbies for people who also have the Finger Physics mod (42 to 48-50 fps with 4 players in one test; without that mod nothing changes there), starting without internet no longer skips the next update check.
 2.7.2: after deleting QuestShade.dll the updater downloaded it again at the next start, so QuestShade could not be uninstalled that way. Now it stays gone.

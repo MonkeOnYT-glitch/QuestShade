@@ -28,7 +28,8 @@ Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap th
 
 Made with the game running on a PC with a simulated headset. It hasn't been tried with every real PC headset yet, so please report what doesn't work.
 
-- Effects, shadows, the camera, photos, 720p videos with sound and the Timeline studio work like on Quest. Photos go to `Pictures/QuestShade`, videos to `Videos/QuestShade`
+- The PC version is kept small: presets, the camera, the Timeline studio, DLSS 5 and the real ReShade. BONELAB on PC has its own shadows, light and glow, so QuestShade leaves those alone there (since 2.8.2). BoneMenu > QuestShade > Presets > **Extra glow** adds more on top of the game's own
+- Photos (1080p) go to `Pictures/QuestShade`, videos to `Videos/QuestShade`
 - Timeline Overhaul also has its screen on your monitor: **F4** opens it
 - **DLSS 5: STRONG PC REQUIRED.** It needs an NVIDIA RTX card and runs on your own PC. Nothing is sent anywhere. BoneMenu > QuestShade > DLSS 5 gets the kit (84 MB). NVIDIA's own file `nvngx_dlssnr.dll` isn't in it, we can't share it: QuestShade looks for it on your PC and tells you if it's missing
 - **The real ReShade:** BoneMenu > QuestShade > ReShade (the real one) switches its effects and presets on and off in VR and puts them on your photos and videos. Get ReShade from [reshade.me](https://reshade.me), it isn't included. Tick OpenXR in its installer to see it in your headset. Effects that need depth don't work on photos and videos

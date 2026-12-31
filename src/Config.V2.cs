@@ -83,8 +83,26 @@ namespace QuestShade
             Perf = Enum.TryParse<PerfMode>(ini.Str("General", "PerformanceMode", "Custom"), true, out var pm) ? pm : PerfMode.Custom;
         }
 
+        // PC (since 2.8.2): BONELAB on PC has its own shadows, light and glow, and better ones. QuestShade leaves those alone there: presets, camera,
+        // Timeline and DLSS 5, nothing else, whatever an older QuestShade.ini says. The one extra is ExtraGlow, on top of the game's own.
+        public float ExtraGlow;
+        private void Barebones(Ini ini)
+        {
+            Shadows = ShadowMap = ShadowMapCamera = SoftShadows = WallShadows = PlayerShadows = GuessSun = LampLight = false;
+            FlashlightShadows = FlashlightWorldShadows = RealLights = false; FlashlightLight = 0f; LessShine = 0f; Reflections = 1f;
+            EyeAdapt = false; DarkMaps = 0f; HurtEffect = false; LoadingScreen = false; SoloLight = false;
+            HeadsetBlur = HeadsetDirt = HeadsetFlare = 0f; HeadsetDof = false; HeadsetZoom = 1f; OverlayHeadset = Overlay.Off;
+            PreviewShadows = PhotoShadows = true; // the game's own ones, on the camera
+            SetExtraGlow(ini.Float("General", "ExtraGlow", 0f));
+        }
+        public void SetExtraGlow(float v)
+        {
+            ExtraGlow = Mathf.Clamp(v, 0f, 6f); HeadsetBloom = ExtraGlow > 0f; HeadsetGlow = ExtraGlow; BloomStrength = ExtraGlow; if (HeadsetBloom) BloomDofAll = true;
+        }
+
         private void SaveV2()
         {
+            if (Plat.PC) SetKey("General", "ExtraGlow", F(ExtraGlow));
             SetKey("Camera", "PinchZoom", B(PinchZoom)); SetKey("Camera", "ThrowCamera", B(ThrowCamera));
             SetKey("Camera", "CameraLight", B(CamLight)); SetKey("Camera", "CameraLightDefaultOff", "true"); SetKey("Camera", "CameraLightPower", F(CamLightPower));
             SetKey("Camera", "QuickRecord", B(QuickRecord));

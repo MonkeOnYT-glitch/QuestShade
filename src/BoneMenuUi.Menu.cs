@@ -40,11 +40,14 @@ namespace QuestShade
             Try("DLSS 5", () => DlssMenu.Build(root, cfg));
             if (Plat.PC) Try("ReShade", () => ReShadeMenu.Build(root, cfg));
             Try("Presets", () => PresetsPage(root, mod, cfg));
-            Try("Your view", () => HeadsetPage(root, mod, cfg));
-            Try("Shadows", () => ShadowPage(root, cfg));
-            Try("Performance", () => MenuV2.Performance(root, mod, cfg));
+            if (Plat.Quest) // the PC game has its own shadows, light and glow
+            {
+                Try("Your view", () => HeadsetPage(root, mod, cfg));
+                Try("Shadows", () => ShadowPage(root, cfg));
+                Try("Performance", () => MenuV2.Performance(root, mod, cfg));
+            }
             Try("Fusion optimization", () => MenuV2.Fusion(root, cfg));
-            Try("More", () => MorePage(root, mod, cfg));
+            if (Plat.Quest) Try("More", () => MorePage(root, mod, cfg));
             Try("Preset list", () => RefreshPresets(cfg));
 #if !THUNDERSTORE
             if (Plat.Quest && !ExtrasLink.Installed) Try("Download QS Extras", () => { FunctionElement get = null; get = root.CreateFunction("Download QS Extras", new Color(0.72f, 0.32f, 1f), () => ExtrasGet.Start(s => { get.ElementName = s; })); });
@@ -94,7 +97,7 @@ namespace QuestShade
             over.CreateString("Name on the GoPro one", Color.white, cfg.OverlayName, v => { var no = Bans.Refuses(Config.OverlayLine(v)); if (no != null) { Notify(no, 3f); return; } cfg.OverlayName = Config.OverlayLine(v); Save(); });
             over.CreateString("Number on the bodycam one", Color.white, cfg.OverlayNumber, v => { cfg.OverlayNumber = Config.OverlayLine(v); Save(); });
 
-            if (Plat.PC) InputMenu.Build(cam, mod, cfg);
+            if (Plat.PC) { over.CreateFloat("Overlay strength", Color.white, cfg.OverlayStrength, 0.1f, 0f, 1f, v => { cfg.OverlayStrength = v; Save(); mod.ReapplyEffects(); }); InputMenu.Build(cam, mod, cfg); }
             var set = cam.CreatePage("Camera settings", Color.white, 0, true);
             set.CreateInt("Video fps", Color.white, cfg.RecordFps, 5, 15, 60, v => { cfg.RecordFps = v; Save(); Notify(v > 30 ? "Takes effect on your next video. Above 30 costs more fps while recording." : "Takes effect on your next video.", 2.5f); });
             set.CreateBool("Vertical video (9:16)", Color.white, cfg.Vertical, v => { cfg.Vertical = v; Save(); });
@@ -105,6 +108,7 @@ namespace QuestShade
             set.CreateFloat("Fisheye", Color.white, cfg.Fisheye, 0.1f, 0f, 1f, v => { cfg.Fisheye = v; Save(); });
             set.CreateBool("Camera light", Warm, cfg.CamLight, v => { cfg.CamLight = v; Save(); });
             Help(set, "How to use the camera", "Squeeze grip on a handle to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. " + (Plat.PC ? "Everything saves to QuestShade in your Pictures and Videos folders. Keyboard: F10 photo, R record, F9 camera." : "Everything saves to your Quest gallery."));
+            if (Plat.PC) { ExtrasPages(cam, mod, cfg); FilmPage(cam, mod, cfg); } // no "More" page there
         }
 
         // ---------- Livestream ----------
@@ -133,7 +137,12 @@ namespace QuestShade
             _builtinPage = presets.CreatePage("Built-in presets", Color.white, 0, true);
             _presetPage = presets.CreatePage("Your presets", Color.white, 0, true);
             PresetEditorUi.Build(presets, mod, cfg);
-            presets.CreateFloat("Extra glow (camera)", Color.white, cfg.BloomDofAll ? cfg.BloomStrength : 0f, 0.5f, 0f, 10f, v => { cfg.BloomDofAll = v > 0f; if (v > 0f) cfg.BloomStrength = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
+            if (Plat.PC)
+            {
+                presets.CreateBool("Presets show in your headset", Color.white, cfg.HeadsetEffects, v => { cfg.HeadsetEffects = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
+                presets.CreateFloat("Extra glow (0 = BONELAB's own)", Color.white, cfg.ExtraGlow, 0.25f, 0f, 6f, v => { cfg.SetExtraGlow(v); cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
+            }
+            else presets.CreateFloat("Extra glow (camera)", Color.white, cfg.BloomDofAll ? cfg.BloomStrength : 0f, 0.5f, 0f, 10f, v => { cfg.BloomDofAll = v > 0f; if (v > 0f) cfg.BloomStrength = v; cfg.SaveMenuSettings(); mod.ReapplyEffects(); });
             _importPage = presets.CreatePage("ReShade imports", Color.white, 0, true);
         }
 
@@ -197,6 +206,7 @@ namespace QuestShade
             cam.CreateFloat("Third person: height", Color.white, cfg.ThirdPersonHeight, 0.05f, -1f, 3f, v => { cfg.ThirdPersonHeight = v; Save(); });
             cam.CreateFloat("Camera light brightness", Color.white, cfg.CamLightPower, 0.2f, 0.2f, 3f, v => { cfg.CamLightPower = v; Save(); });
 
+            if (Plat.PC) return;
             var look = more.CreatePage("More look settings", Color.white, 0, true);
             look.CreateFloat("Brighten very dark maps", Color.white, cfg.DarkMaps, 0.1f, 0f, 1f, v => { cfg.DarkMaps = v; SaveFx(); });
             look.CreateBool("Other players' shadows", Color.white, cfg.PlayerShadows, v => { cfg.PlayerShadows = v; Save(); });

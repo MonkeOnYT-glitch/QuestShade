@@ -644,13 +644,14 @@ namespace QuestShade
                 _camData.renderShadows = cfg.PreviewShadows;
                 if (Fx == null || !Fx.Active) _camData.requiresDepthTexture = KeepDepth;
             }
-            _camData.renderPostProcessing = false;
             _camData.antialiasing = AntialiasingMode.None;
             _camData.requiresColorTexture = false;
             _camData.stopNaN = false;
             _camData.dithering = false;
             var headData = head.GetComponent<UniversalAdditionalCameraData>();
             if (headData != null) _camData.volumeLayerMask = headData.volumeLayerMask;
+            // PC: with the game's own glow and colours, like in your headset
+            _camData.renderPostProcessing = Plat.PC && headData != null && headData.renderPostProcessing; if (Plat.PC) { _cam.allowHDR = head.allowHDR; if (headData != null) _camData.volumeTrigger = headData.volumeTrigger; }
 
             _fullMask = head.cullingMask;
             _seesMenu = cfg.CameraSeesMenu;

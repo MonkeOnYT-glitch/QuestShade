@@ -237,7 +237,7 @@ namespace QuestShade
                 bool ownLight = _cfg.ShadowMap && _cfg.FlashlightShadows && _cfg.FlashlightLight > 0.01f && ShadowMap.Available;
                 Flashlights.Scale = ownLight ? 0.25f : 1f;
                 Flashlights.Tick();
-                { long t0 = Prof.Now; Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
+                { long t0 = Prof.Now; if (Plat.Quest) Lighting.Tick(_cfg); Prof.Add("lighting", t0); }
                 BetaOn = Beta;
                 StartGuard.In('v');
                 { long t0 = Prof.Now; V2Tick(); Prof.Add("2.0 effects", t0); }
@@ -288,7 +288,7 @@ namespace QuestShade
         {
             bool front = Application.isFocused; HeadPass.Front(front);
             if (front) { _unfocusedSince = -1f; return; }
-            if (!_cam.Recording) return;
+            if (!_cam.Recording || Plat.PC) return; // (on PC a click on another window does this, and the game keeps running)
             if (_unfocusedSince < 0f) { _unfocusedSince = now; return; }
             if (now - _unfocusedSince < 0.25f) return;
             _unfocusedSince = -1f;
@@ -363,16 +363,16 @@ namespace QuestShade
             if (!LoadingCard.Loading) Perf.Tick(Time.unscaledDeltaTime);
             if (StartGuard.On) { Prof.EndFrame(); _ownMs = 0; return; } // the headset's own numbers and the look around for broken materials can wait until the start is over
             if (!LoadingCard.Loading) Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
-            if (!LoadingCard.Loading) FarModels.Tick(_fx.BoundCamera, _cam.Open && _cam.LensCamera != null ? _cam.LensCamera : null);
+            if (Plat.PC && !LobbyMode.On) { if (_farUsed) { _farUsed = false; FarModels.Forget(); } } else if (!LoadingCard.Loading) { _farUsed = true; FarModels.Tick(_fx.BoundCamera, _cam.Open && _cam.LensCamera != null ? _cam.LensCamera : null); }
             LobbyMode.Tick(FusionLink.InLobby ? _cfg.FusionLight : _cfg.SoloLight && FusionLink.Present); if (!LoadingCard.Loading) { OthersFingers.Tick(LobbyMode.On); OthersHands.Tick(LobbyMode.On && FusionLink.Present); } EyeSize.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), _cfg.DynamicPerf);
-            GameLoad.Tick(_fx.BoundCamera); PhysicsPace.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), FusionLink.InLobby);
+            if (Plat.Quest) GameLoad.Tick(_fx.BoundCamera); PhysicsPace.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), FusionLink.InLobby);
             Timing.Tick();
             if (!LoadingCard.Loading) { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
             Prof.EndFrame();
             _ownMs = 0;
         }
 
-        private int _gcSeen; private float _nextSpikeLog; private int _spikes;
+        private bool _farUsed; private int _gcSeen; private float _nextSpikeLog; private int _spikes;
         private void SpikeWatch()
         {
             float dt = Time.unscaledDeltaTime;

@@ -29,7 +29,7 @@ namespace QuestShade
         private UniversalRenderer _renderer;
         private Material _origBlit;
         private IntermediateTextureMode _origMode;
-        private bool _origPost, _hooked, _postChanged;
+        private bool _hooked;
 
         private bool _dirty = true, _hasAnything, _hasHQ;
         private Vector4 _flareVec;
@@ -569,11 +569,6 @@ namespace QuestShade
                 _hooked = true;
                 Mod.Log.Msg($"Hooked final blit (intermediate texture was {_origMode}, shader was {(_origBlit != null ? _origBlit.shader.name : "null")})");
             }
-            if (!IsQuest)
-            {
-                if (!_postChanged) { _origPost = _data.renderPostProcessing; _postChanged = true; }
-                if (_data.renderPostProcessing) _data.renderPostProcessing = false;
-            }
             Status = "active";
         }
 
@@ -711,6 +706,7 @@ namespace QuestShade
                 if (head) HeadGlow.Frame(stereo && _liveGlow);
                 if (head) { if (stereo && HeadPass.Begin(_renderer, cam, pass, HeadDepth.Wanted)) HeadDepth.NotNeeded(); else HeadDepth.Begin(_cfg, _renderer, _data); }
                 else if (photo) HeadDepth.BeginLens(_cfg, _renderer, PhotoData(cam), (PhotoHQ && WantsDepth) || HeadDepth.LensWanted);
+                if (pass != null && !IsQuest) KeepLastStep();
                 fbp.m_BlitMaterial = pass != null ? pass : _origBlit;
                 if (photo && cam.targetTexture != null)
                 {
@@ -721,6 +717,20 @@ namespace QuestShade
                 SetVrs(!photo);
             }
             catch { }
+        }
+
+        // PC: the game finishes its own picture first (its glow, its colours), QuestShade's look goes on top of that. With nothing left to do after
+        // those, the engine would put its picture on the screen itself and skip the last step, which is the one QuestShade draws with: this empty
+        // step keeps that one in. (Until 2.8.1 the game's own were switched off here instead.)
+        private UnityEngine.Experimental.Rendering.Universal.RenderObjectsPass _after;
+        private void KeepLastStep()
+        {
+            if (_after == null)
+            {
+                _after = new UnityEngine.Experimental.Rendering.Universal.RenderObjectsPass("QuestShade after the game's glow", RenderPassEvent.AfterRenderingPostProcessing, null, UnityEngine.Experimental.Rendering.Universal.RenderQueueType.Transparent, 0, new UnityEngine.Experimental.Rendering.Universal.RenderObjects.CustomCameraSettings());
+                _after.ConfigureTarget(new RenderTargetIdentifier(0));
+            }
+            _renderer.EnqueuePass(_after);
         }
 
         private System.Collections.Generic.List<(ScriptableRendererFeature f, bool on)> _vrs;
@@ -769,9 +779,7 @@ namespace QuestShade
                 catch {  }
                 Mod.Log.Msg("Final blit restored to the game's original");
             }
-            if (_postChanged && _data != null) { try { _data.renderPostProcessing = _origPost; } catch { } }
             HeadDepth.Unhooked(); HeadGlow.Off(); EndRecording();
-            _postChanged = false;
             _hooked = false; _renderer = null; _origBlit = null;
             Active = false;
         }

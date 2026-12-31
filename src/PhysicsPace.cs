@@ -22,6 +22,7 @@ namespace QuestShade
         public static void Tick(bool playing, bool lobby)
         {
             if (_dead) return;
+            if (Plat.PC && !(lobby && LobbyMode.On)) { if (_at >= 0) Set(-1, "not in a lobby"); return; } // PC: only what the Fusion page is for
             try
             {
                 bool film = LensDetail.Filming; float dt = Time.unscaledDeltaTime, now = Time.unscaledTime;
