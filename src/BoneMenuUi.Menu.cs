@@ -94,6 +94,7 @@ namespace QuestShade
             over.CreateString("Name on the GoPro one", Color.white, cfg.OverlayName, v => { var no = Bans.Refuses(Config.OverlayLine(v)); if (no != null) { Notify(no, 3f); return; } cfg.OverlayName = Config.OverlayLine(v); Save(); });
             over.CreateString("Number on the bodycam one", Color.white, cfg.OverlayNumber, v => { cfg.OverlayNumber = Config.OverlayLine(v); Save(); });
 
+            if (Plat.PC) InputMenu.Build(cam, mod, cfg);
             var set = cam.CreatePage("Camera settings", Color.white, 0, true);
             set.CreateInt("Video fps", Color.white, cfg.RecordFps, 5, 15, 60, v => { cfg.RecordFps = v; Save(); Notify(v > 30 ? "Takes effect on your next video. Above 30 costs more fps while recording." : "Takes effect on your next video.", 2.5f); });
             set.CreateBool("Vertical video (9:16)", Color.white, cfg.Vertical, v => { cfg.Vertical = v; Save(); });

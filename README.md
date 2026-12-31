@@ -32,6 +32,7 @@ Made with the game running on a PC with a simulated headset. It hasn't been trie
 - Timeline Overhaul also has its screen on your monitor: **F4** opens it
 - **DLSS 5: STRONG PC REQUIRED.** It needs an NVIDIA RTX card and runs on your own PC. Nothing is sent anywhere. BoneMenu > QuestShade > DLSS 5 gets the kit (84 MB). NVIDIA's own file `nvngx_dlssnr.dll` isn't in it, we can't share it: QuestShade looks for it on your PC and tells you if it's missing
 - **The real ReShade:** BoneMenu > QuestShade > ReShade (the real one) switches its effects and presets on and off in VR and puts them on your photos and videos. Get ReShade from [reshade.me](https://reshade.me), it isn't included. Tick OpenXR in its installer to see it in your headset. Effects that need depth don't work on photos and videos
+- Input devices (BoneMenu > QuestShade > Camera > Input devices): pick your microphone, set its volume, test if it hears you, and switch the keyboard keys on or off
 - Keys: F7 effects, F6/F8 preset, F9 camera, F10 photo, R record, F11 camera mode
 - Livestreaming, QS Extras and the runtime update are for Quest only
 

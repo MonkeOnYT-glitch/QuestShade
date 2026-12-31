@@ -87,6 +87,7 @@ namespace QuestShade
         public float RecordSupersample = 1.5f;
         public bool RecordGameAudio = true, RecordMic = true;
         public float GameVolume = 1f, MicVolume = 1f;
+        public string MicDevice = ""; // PC: empty = the one Windows uses
         internal bool _audioMigrated, _micMigrated, _blurMigrated, _filmMigrated, _lightMigrated, _fpsMigrated;
         public int AudioBitrateKbps = 128;
         // Livestream: RTMP server + stream key from Twitch / YouTube / Kick.
@@ -376,6 +377,7 @@ namespace QuestShade
             if (!ini.HasKey("Camera", "MicDefaultOn")) { RecordMic = true; _audioMigrated = true; _micMigrated = true; }
             GameVolume = Mathf.Clamp(ini.Float("Camera", "GameVolume", 1f), 0f, 4f);
             MicVolume = Mathf.Clamp(ini.Float("Camera", "MicVolume", 1f), 0f, 4f);
+            MicDevice = (ini.Str("Camera", "MicDevice", "") ?? "").Trim();
             AudioBitrateKbps = Mathf.Clamp(ini.Int("Camera", "AudioBitrate", 128), 64, 320);
             LoadV2(ini);
         }
@@ -737,6 +739,7 @@ namespace QuestShade
             SetKey("Camera", "RecordMic", RecordMic ? "true" : "false");
             SetKey("Camera", "RecordFps", RecordFps.ToString()); SetKey("Camera", "RecordFpsDefault60", "true");
             SetKey("Camera", "MicDefaultOn", "true");
+            if (Plat.PC) { SetKey("Camera", "MicDevice", MicDevice); SetKey("Camera", "MicVolume", F(MicVolume)); SetKey("Controls", "Keyboard", Keyboard ? "true" : "false"); }
             SetKey("Camera", "PhotoTimer", PhotoTimer.ToString());
             SetKey("Camera", "FreezeOnRelease", FreezeOnRelease ? "true" : "false");
             SetKey("Camera", "NoCameraInFusion", FusionEffectsOnly ? "true" : "false");

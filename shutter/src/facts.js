@@ -19,6 +19,12 @@ QuestShade
       Date + time = Off, PoliceBodycam or AllModes
       Name on the GoPro one = text
       Number on the bodycam one = text
+    Input devices = only on PC (since 2.8.1)
+      Pick a microphone = Windows default or any microphone on the PC
+      Microphone in videos = on/off
+      Microphone volume % = 0 to 400
+      Test the microphone = button, shows for 8 seconds how loud it hears you
+      Keyboard keys = on/off
     Camera settings
       Video fps = 15 to 60, normal is 60. Lower costs less fps while recording
       Vertical video (9:16) = on/off, for TikTok and Shorts
@@ -197,7 +203,8 @@ ON PC (since 2.8.0)
 Install on PC: MelonLoader and BoneLib first, then put QuestShade.dll in BONELAB's Mods folder (and QuestShadeUpdater.dll in Plugins if you want updates by themselves). The PC installer on the website is for putting it on a Quest, not for PC BONELAB.
 It was tested on PC with a simulated headset, not with every real PC headset. If something doesn't work, ask for MelonLoader/Latest.log and which headset it is.
 Works on PC: effects, shadows, camera, photos (Pictures/QuestShade), 720p videos with sound (Videos/QuestShade), Timeline with Timeline Overhaul (F4 opens its screen on the monitor), DLSS 5, the real ReShade. Quest only: livestreaming, QS Extras, Fast runtime.
-Keys on PC: F7 effects on/off, F6 and F8 preset, F9 camera, F10 photo, F11 camera mode, R record.
+No voice in videos on PC, or the wrong microphone (since 2.8.1): open the page QuestShade > Camera > Input devices, choose one in Pick a microphone, then press Test the microphone. Before 2.8.1 it always used the default microphone in Windows. Timeline takes use the same one. Voice chat in Fusion has its own microphone setting in Fusion.
+Keys on PC (can be switched off on the same Input devices page): F7 effects on/off, F6 and F8 preset, F9 camera, F10 photo, F11 camera mode, R record.
 DLSS 5 on PC: STRONG PC REQUIRED, an NVIDIA RTX card. It runs only on the player's own PC, nothing is sent, no server, no queue. Turn on QuestShade > DLSS 5 (new) > Use DLSS 5, then press QuestShade > DLSS 5 (new) > Get the DLSS 5 kit. That is an 84 MB download from our GitHub. It also needs NVIDIA's file nvngx_dlssnr.dll, which QuestShade can't include or share: it looks for it on the PC and says if it's missing. Never link to or tell people where to download that file.
 The real ReShade on PC: the page QuestShade > ReShade (the real one). There you switch its effects and presets in VR, and they go on photos and videos too. It isn't included, get it only from https://reshade.me. In its installer tick OpenXR too to see it inside the headset. On Quest there is no real ReShade, only ReShade imports.
 
@@ -301,6 +308,7 @@ If the game doesn't get going with it, the original runtime is used at the next 
 It is only swapped if the player has exactly the runtime it was made from, otherwise nothing is touched.
 
 FIXED IN (so updating helps)
+2.8.1: PC only: Input devices page to pick and test the microphone. Nothing changes on Quest.
 2.8.0: works on PC. Quest: shadow quality works with soft shadows now, new shadow distance setting, less lag in Fusion lobbies for people who also have the Finger Physics mod (42 to 48-50 fps with 4 players in one test; without that mod nothing changes there), starting without internet no longer skips the next update check.
 2.7.2: after deleting QuestShade.dll the updater downloaded it again at the next start, so QuestShade could not be uninstalled that way. Now it stays gone.
 2.7.1: the edges of the view flickered while turning your head in 2.7.0 (the game's fog was only worked out for every second picture). Fixed, and the headset picture always keeps its full size again.

@@ -269,7 +269,7 @@ namespace QuestShade
                     try { BoneMenuUi.KeepMenusOffCamera(); } catch { }
                     try { BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { } // finds the open menu, for Panels
                 }
-                Sharing.Tick(); Presence.Tick(_cfg, now); BanTick(now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (Plat.PC) { _cam.PcTick(_cfg); RealShade.Tick(_cfg, _cam.Open); if (_boneLib) ReShadeMenu.Tick(); } if (_boneLib) DlssMenu.Tick();
+                Sharing.Tick(); Presence.Tick(_cfg, now); BanTick(now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (Plat.PC) { _cam.PcTick(_cfg); RealShade.Tick(_cfg, _cam.Open); if (_boneLib) { ReShadeMenu.Tick(); InputMenu.Tick(); } } if (_boneLib) DlssMenu.Tick();
                 if (Updater.Notice != null && _noticeAt < 0f) { Notify(Updater.Notice, 6f); Updater.Notice = null; }
                 if (!_justUpdatedChecked && now > 12f) { _justUpdatedChecked = true; ShowJustUpdated(); }
                 if (_noticeAt > 0f && now > _noticeAt && _startNotice != null) { Notify(_startNotice, 6f); _startNotice = null; _noticeAt = -1f; }
@@ -992,6 +992,7 @@ namespace QuestShade
             _fx.SetHeadsetHurt(head < 0.01f ? 0f : head, headDeath < 0.01f ? 0f : headDeath);
         }
 
+        internal bool Recording => _cam.Recording || Streaming;
         internal void SetMic(bool on)
         {
             _cfg.RecordMic = on; _cfg.SaveMenuSettings();

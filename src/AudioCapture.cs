@@ -78,7 +78,7 @@ namespace QuestShade
 
             WriteGuard((game ? "game " : "") + (mic ? "mic" : ""));
             if (game) GameOn = AttachTap();
-            if (mic) MicOn = StartMic();
+            if (mic) MicOn = StartMic(cfg);
             if (MicOn && _micNative) WriteGuard((GameOn ? "game " : "") + "mic nativemic");
             if (!GameOn && !MicOn) ClearGuard();
             Status = $"game audio {(GameOn ? "on" : "off")}, mic {(MicOn ? $"on ({_micDev ?? "default"}, {_micRate} Hz)" : "off")}";
@@ -217,7 +217,7 @@ namespace QuestShade
             if (!_micTraced) { _micTraced = true; VideoRecorder.Diag("audio: mic ok"); }
         }
 
-        private bool StartMic()
+        private bool StartMic(Config cfg)
         {
             try
             {
@@ -243,7 +243,8 @@ namespace QuestShade
                 _micNative = false;
                 var devs = Microphone.devices;
                 if (devs == null || devs.Length == 0) { AskMicPermission(); Mod.Log.Msg("Recording: no microphone (asked Android for mic permission)"); return false; }
-                _micDev = null;
+                _micDev = MicPick.Device(cfg, out bool gone); // null = the default one
+                if (gone) { Notice = "Your microphone isn't plugged in, so this video uses Windows' default one."; Mod.Log.Msg("Recording: " + cfg.MicDevice + " isn't plugged in, using the default microphone"); }
                 _micOwned = false;
                 if (Microphone.IsRecording(_micDev))
                 {
@@ -288,7 +289,7 @@ namespace QuestShade
 
         private static AudioClip _keptClip;
 
-        private static AudioClip FindLiveMicClip()
+        internal static AudioClip FindLiveMicClip()
         {
             AudioClip other = null;
             foreach (var clip in Resources.FindObjectsOfTypeAll<AudioClip>())
@@ -441,6 +442,7 @@ namespace QuestShade
 
         private bool _micPrimed; private float _hpX, _hpY, _hp2X, _hp2Y, _lp, _gEnv, _gGain; private int _gHold;
         private const float GateOpen = 0.032f; // level (after boost) the voice must pass to open the gate
+        internal static float Boost => _boost;
         private static readonly float _boost = Plat.PC ? 1.2f : 3.5f; // the Quest mic is very quiet raw; Soft() keeps loud peaks from clipping
 
         private static float Soft(float x)
