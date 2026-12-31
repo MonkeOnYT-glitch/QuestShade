@@ -116,8 +116,8 @@ namespace QuestShade
             rt.Create(); return rt;
         }
 
-        // Soft edges only look at every third dot (or every fourth, when they are finer), always the same ones: then only those are drawn.
-        private static int Between(int full) => Math.Max(3, (int)Math.Round(0.023f / (2f * Range / full)));
+        // Soft edges only look at every second dot, always the same ones: then only those are drawn. (It was every third, which looked washed out.)
+        private static int Between(int full) => 2;
         private static int Want() { int full = ShadowMap.Size(Quality); return ShadowMap.SoftOn ? 4 * (int)Math.Round(full / (4f * Between(full))) : full; }
 
         private static System.Collections.IEnumerator Draw(Vector3 head, float dx, float dy, float dz)

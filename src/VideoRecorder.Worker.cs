@@ -101,7 +101,7 @@ namespace QuestShade
                     Drain(_codec, true, false);
                     if (_audio != IntPtr.Zero)
                     {
-                        lock (_pcmLock) FeedAudio(false);
+                        lock (_pcmLock) { _cap?.Blend(ref _pcm, ref _pcmLen); FeedAudio(false); }
                         Drain(_audio, false, false);
                     }
                     if (last) return;
@@ -127,8 +127,8 @@ namespace QuestShade
             if (ok) return true;
             // Freeing something that is still being used would take the whole game down. Leave it alone.
             _stuck = true;
-            _codec = _audio = _muxer = IntPtr.Zero; _file = null;
-            Mod.Log.Error("Recording: the headset's video encoder stopped answering. Restart the game to record again.");
+            _codec = _audio = _muxer = IntPtr.Zero; _file = null; _pc = null;
+            Mod.Log.Error("Recording: the video encoder stopped answering. Restart the game to record again.");
             return false;
         }
     }

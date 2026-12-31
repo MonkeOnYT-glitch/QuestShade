@@ -34,7 +34,6 @@ namespace QuestShade
         // started in Start(). The game itself isn't ready yet: nothing of Unity may be used here.
         public static void Prepare()
         {
-            if (OperatingSystem.IsWindows()) return; // Quest only
             try { if (IsHere("BoneLib") && !IsHere("Timeline") && Tries() < 2) _loaded = Load(); }
             catch (Exception e) { Mod.Log.Warning("Timeline: couldn't load the built-in one early: " + (e.InnerException ?? e)); }
         }

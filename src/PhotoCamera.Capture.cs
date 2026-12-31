@@ -44,6 +44,16 @@ namespace QuestShade
             return s;
         }
 
+        private static int Kbps(Config cfg) => cfg.RecordFps > 30 ? Mathf.Min(60000, cfg.RecordBitrateKbps * (30 + cfg.RecordFps) / 60) : cfg.RecordBitrateKbps; // 60 fps: half as much again. Pictures that are closer together have less that is new in them
+        // PC: the next video's encoder is made ready while the camera is out (PcEncoder.cs).
+        private float _readyAt; private bool _gotReady;
+        public void PcTick(Config cfg)
+        {
+            if (Time.unscaledTime < _readyAt) return; _readyAt = Time.unscaledTime + 1f;
+            if (Open && !Recording) { _gotReady = true; VideoRecorder.GetReady(cfg, cfg.RecordWidth & ~15, cfg.RecordHeight & ~1, cfg.RecordFps, Kbps(cfg)); }
+            else if (!Open && _gotReady) { _gotReady = false; PcEncoder.Forget(); }
+        }
+
         public bool StartRecording(Config cfg, out string error) => StartRecording(cfg, out error, false);
 
         private int _recFps = 30;
@@ -55,8 +65,7 @@ namespace QuestShade
             if (PhotoBusy) { error = "Wait for the photo to finish"; return false; }
             int w = (stream ? cfg.StreamWidth : cfg.RecordWidth) & ~15, h = (stream ? cfg.StreamHeight : cfg.RecordHeight) & ~1;
             _recFps = stream ? cfg.StreamFps : cfg.RecordFps;
-            int kbps = stream ? cfg.StreamBitrateKbps : cfg.RecordBitrateKbps;
-            if (!stream && _recFps > 30) kbps = Mathf.Min(60000, kbps * (30 + _recFps) / 60); // 60 fps: half as much again. Pictures that are closer together have less that is new in them
+            int kbps = stream ? cfg.StreamBitrateKbps : Kbps(cfg);
             // The picture is always rendered landscape; a vertical stream's encoder gets it turned upright (e.g. 1080x1920).
             bool portrait = stream && cfg.StreamVertical;
             int encW = portrait ? cfg.StreamHeight : w, encH = portrait ? cfg.StreamWidth : h;
@@ -119,7 +128,7 @@ namespace QuestShade
             Fx?.EndRecording();
             _recSS = _recExtras = false;
             Free(ref _rawRecRT);
-            Free(ref _gradeRT);
+            Free(ref _gradeRT); Free(ref _recMid);
         }
 
         public bool RequestPhoto(Config cfg)
@@ -164,6 +173,7 @@ namespace QuestShade
                     _photoGraded = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                     if (Fx.GradeAgain(_photoRT, _photoGraded)) shot = _photoGraded; else { RenderTexture.ReleaseTemporary(_photoGraded); _photoGraded = null; }
                 }
+                if (Plat.PC) RealShade.Paint(shot, false);
                 DrawStamp(shot); SceneData.PhotoShot(_vertical);
                 _photoReq = AsyncGPUReadback.Request(shot, 0, (Il2CppSystem.Action<AsyncGPUReadbackRequest>)null);
                 _photoW = w; _photoH = h; _photoVertical = _vertical; _photoReqTag = PhotoTag; _photoReading = true;

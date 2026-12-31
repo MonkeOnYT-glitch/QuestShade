@@ -30,11 +30,8 @@ namespace QuestShade
             _tried = true;
             try
             {
-                var name = "QuestShade.Bundles.android";
-                using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
-                if (s == null) { Error = "shader pack missing from DLL"; Mod.Log.Error(Error); return false; }
-                var bytes = new byte[s.Length];
-                int read = 0; while (read < bytes.Length) { int n = s.Read(bytes, read, bytes.Length - read); if (n <= 0) break; read += n; }
+                var bytes = Pack();
+                if (bytes == null) { Error = "shader pack missing from DLL"; Mod.Log.Error(Error); return false; }
                 var bundle = Il2CppAssetBundleManager.LoadFromMemory(bytes);
                 if (bundle == null) { Error = "shader pack failed to load"; Mod.Log.Error(Error); return false; }
                 _bundle = bundle;
@@ -63,6 +60,19 @@ namespace QuestShade
             catch (Exception e) { Error = "shader pack error: " + e.Message; Mod.Log.Error("Shader pack: " + e); return false; }
 
             static string Ok(Shader s) => s != null ? "ok" : "unsupported";
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void Unpack(System.IO.Stream s, System.IO.Stream to) { using var g = new System.IO.Compression.BrotliStream(s, System.IO.Compression.CompressionMode.Decompress); g.CopyTo(to); }
+
+        // Quest and PC each need shaders of their own (Vulkan and Direct3D 11). Both packs are in the DLL, the one for PC zipped up.
+        private static byte[] Pack()
+        {
+            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(Plat.Quest ? "QuestShade.Bundles.android" : "QuestShade.Bundles.windows");
+            if (s == null) return null;
+            using var m = new System.IO.MemoryStream();
+            if (Plat.Quest) s.CopyTo(m); else Unpack(s, m);
+            return m.ToArray();
         }
 
         private static Shader Get(Il2CppAssetBundle b, string path)

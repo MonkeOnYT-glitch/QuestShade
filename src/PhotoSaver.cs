@@ -35,6 +35,7 @@ namespace QuestShade
             if (Folder == null && android)
                 foreach (var f in new[] { "/sdcard/Oculus/Screenshots", "/sdcard/Pictures/BONELAB", "/sdcard/DCIM/BONELAB" })
                     if (Writable(f, ".png")) { Folder = f; break; }
+            if (Plat.PC && !custom) PcFolders();
             Folder ??= Path.Combine(Config.Root, "Photos");
             if (android && !custom)
                 foreach (var f in new[] { "/sdcard/Oculus/VideoShots", "/sdcard/Movies/BONELAB", "/sdcard/DCIM/BONELAB" })
@@ -50,6 +51,18 @@ namespace QuestShade
             try { foreach (var f in Directory.GetFiles(VideoFolder, "*" + ".upscaling")) File.Delete(f); } catch { }
             Mod.Log.Msg(_store ? $"Gallery: MediaStore ready (photos -> {PhotoDirs[0]} or {PhotoDirs[1]}, videos -> {VideoDirs[0]} or {VideoDirs[1]})"
                                : $"Gallery: folder mode. Photos -> {Folder}   Videos -> {VideoFolder}");
+        }
+
+        // PC: a QuestShade folder in your own Pictures and Videos.
+        private static void PcFolders()
+        {
+            try
+            {
+                string p = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), v = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+                if (p.Length > 0 && Writable(Path.Combine(p, "QuestShade"), ".png")) Folder = Path.Combine(p, "QuestShade");
+                if (v.Length > 0 && Writable(Path.Combine(v, "QuestShade"), ".mp4")) VideoFolder = Path.Combine(v, "QuestShade");
+            }
+            catch (Exception e) { Mod.Log.Warning("Saving: your Pictures and Videos folders can't be used (" + e.Message + ")"); }
         }
 
         private static bool Writable(string dir, string ext)
@@ -141,7 +154,7 @@ namespace QuestShade
         {
             if (string.IsNullOrEmpty(file)) return;
             string what = file.Contains("-DLSS5") ? "DLSS 5 video" : "Video";
-            if (!_store) { if (fresh) Dlss5.Keep(file, false); _done.Enqueue((what + " saved to the Quest gallery", file)); return; }
+            if (!_store) { if (fresh) Dlss5.Keep(file, false); _done.Enqueue((what + (Plat.PC ? " saved to your Videos folder" : " saved to the Quest gallery"), file)); return; }
             Interlocked.Increment(ref _pending);
             Run("QuestShade video", () =>
             {

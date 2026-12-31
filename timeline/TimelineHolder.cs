@@ -244,6 +244,10 @@ namespace Timeline
             EventSystem eventSystem = uiHolderEventSystem.GetComponent<EventSystem>();
             StandaloneInputModule standaloneInputModule = uiHolderEventSystem.GetComponent<StandaloneInputModule>();
             this.eventSystem = eventSystem;
+            // QuestShade: on a monitor wider than 16:9 the bar at the top was partly off the screen. "Expand" always fits all of it.
+            foreach (var scaler in uiHolderEventSystem.GetComponentsInChildren<CanvasScaler>(true)) {
+                if (scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize) scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            }
             eventSystem.m_CurrentInputModule = standaloneInputModule;
             mainUi = uiHolderEventSystem.transform.Find("TimelineMainUI").gameObject;
             _slider = mainUi.transform.Find("Slider").GetComponent<Slider>();

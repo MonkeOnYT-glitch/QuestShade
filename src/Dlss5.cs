@@ -19,7 +19,8 @@ namespace QuestShade
         public static readonly float[][] Looks = { new[] { 1f, 1f, 1f, 1f }, new[] { 0.7f, 0.9f, 0.4f, 0.8f }, new[] { 0.7f, 0.75f, 0.75f, 1f }, new[] { 1f, 1f, 1f, 1f }, new[] { 1f, 1.4f, 1.5f, 1f }, new[] { 1f, 2f, 2f, 1.5f } };
 
         private const string Server = "https://questshade-dlss5.questshade.workers.dev/v1";
-        private const int MaxSeconds = 30 * 60, MaxWaiting = 10, AtOnce = 5;
+        private const int MaxSeconds = 30 * 60, MaxWaiting = 10;
+        private static int AtOnce => Plat.PC ? 1 : 5; // on PC it's your own graphics card, one after the other
         private static readonly int[] Again = { 1, 3, 5, 10, 10 };
         private const int LaterMinutes = 3;
 
@@ -36,7 +37,7 @@ namespace QuestShade
         private static long _usedUntil, _usedAsk, _usedTold;
         public static bool UsedUp => DateTime.UtcNow.Ticks < Interlocked.Read(ref _usedUntil);
         // Down or used up: what is sent now has to wait.
-        public static bool Waits => Down || UsedUp;
+        public static bool Waits => Plat.Quest && (Down || UsedUp);
         private static string UsedText(bool left)
         {
             var at = new DateTime(Interlocked.Read(ref _usedUntil), DateTimeKind.Utc); var t = at - DateTime.UtcNow; if (t < TimeSpan.Zero) t = TimeSpan.Zero;
@@ -84,7 +85,7 @@ namespace QuestShade
         }
         private static bool Stopped => _me != null && _me.Cancel;
         private static void Say(string full, string brief) { if (_me != null && !_me.Cancel) { _me.Long = full; _me.Short = brief; } }
-        public static string Info => UsedUp ? UsedText(true) : _info;     // what the server says about itself: on or off, and how much it has done
+        public static string Info => Plat.PC ? DlssLocal.State : UsedUp ? UsedText(true) : _info;     // what the server says about itself: on or off, and how much it has done
 
         public static void Init(Config cfg) { _cfg = cfg; _on = cfg.Dlss; _auto = cfg.DlssAuto; if (_on) LoadLater(); else try { File.Delete(LaterList); } catch { } }
 
@@ -186,17 +187,21 @@ namespace QuestShade
         // Photo saver's thread: the normal video is in the gallery already and stays there. This is about the file it was copied from. True = kept here, don't delete it.
         public static bool Keep(string file, bool copy)
         {
+            bool kept = copy;
+            if (Plat.PC && Go && !copy)     // a copy to work with, so the 3D data never ends up in the player's own video
+                try { string to; lock (Gate) to = Copy(); File.Copy(file, to, true); SceneData.Same(file, to); _keptName = Path.GetFileNameWithoutExtension(file); file = to; copy = true; }
+                catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't copy the video: " + e.Message); }
             long scene = SceneData.Attach(file, Go && copy);     // only ever on our own copy, never on the video in the gallery
             if (!Go) return false;
             try
             {
-                string name = Path.GetFileNameWithoutExtension(file);
+                string name = _keptName ?? Path.GetFileNameWithoutExtension(file); _keptName = null;
                 lock (Gate)
                 {
-                    if (copy) { var to = Copy(); File.Move(file, to, true); file = to; }
+                    if (copy && kept) { var to = Copy(); File.Move(file, to, true); file = to; }
                     Add(new Item { File = file, Name = name, Copy = copy, TooLong = _tooLong, Scene = scene });
                 }
-                return copy;
+                return kept;
             }
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't keep the video for sending: " + e.Message); return false; }
         }
@@ -217,6 +222,7 @@ namespace QuestShade
             catch (Exception e) { Mod.Log.Warning("DLSS 5: couldn't keep the photo for sending: " + e.Message); }
         }
 
+        [ThreadStatic] private static string _keptName;
         private static string Copy() => Path.Combine(PhotoSaver.TempFolder, ++_copies + ".dlss5");
         private static void Add(Item i)
         {
@@ -247,7 +253,7 @@ namespace QuestShade
                 long now = Environment.TickCount64; int k = 0; while (k < Queue.Count && Queue[k].NotBefore > now) k++;
                 if (k == Queue.Count) return;
                 i = Queue[k]; Queue.RemoveAt(k); _queued = Queue.Count;
-                i.Cancel = false; i.Long = "Connecting to the server"; i.Short = "connecting";
+                i.Cancel = false; i.Long = Plat.PC ? "Starting DLSS 5" : "Connecting to the server"; i.Short = Plat.PC ? "starting" : "connecting";
                 Active.Add(i); _active = Active.Count;
             }
             Start(i);
@@ -286,6 +292,7 @@ namespace QuestShade
         // Menu, while its page is open and DLSS 5 is on: is the server there, and how much has it done?
         public static void AskInfo()
         {
+            if (Plat.PC) return;
             if (!Go || _asking || (UsedUp && Environment.TickCount64 < Interlocked.Read(ref _usedAsk))) return;
             _asking = true;
             new Thread(() =>
@@ -316,8 +323,15 @@ namespace QuestShade
             {
                 // The finished file is in two places for a moment while the gallery takes it over.
                 long room = long.MaxValue; try { room = new DriveInfo(Path.GetDirectoryName(part)).AvailableFreeSpace / 2 - 300000000; } catch { }
-                if (room < 50000000) throw new Stop("Not enough space left on your headset");
+                if (room < 50000000) throw new Stop(Plat.PC ? "Not enough space left on that drive" : "Not enough space left on your headset");
                 set += ",\"room\":" + Math.Min(room, 3600000000) + "}";
+                if (Plat.PC)
+                {
+                    Mod.Log.Msg($"DLSS 5: working on a {(item.Photo ? "photo" : "video")} on this PC, settings {set}");
+                    string no = DlssLocal.Make(item.File, item.Photo, set, part, Say, () => Stopped); if (no != null) throw new Stop(no);
+                }
+                else
+                {
                 Mod.Log.Msg($"DLSS 5: sending a {(item.Photo ? "photo" : "video")} to the server, settings {set}");
                 using (var f = new FileStream(item.File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     for (int go = 1; ; go++)
@@ -327,17 +341,18 @@ namespace QuestShade
                         if (go == 3) throw new Later("The connection kept dropping. Try again later");
                         Mod.Log.Msg("DLSS 5: the server lost track of it, sending it again");
                     }
-                Mod.Log.Msg($"DLSS 5: the finished {(item.Photo ? "photo" : "video")} is back ({new FileInfo(part).Length / 1000000f:0.0} MB)");
+                }
+                Mod.Log.Msg($"DLSS 5: the finished {(item.Photo ? "photo" : "video")} is {(Plat.PC ? "done" : "back")} ({new FileInfo(part).Length / 1000000f:0.0} MB)");
                 bool alone = false;
                 if (item.Photo) { var png = File.ReadAllBytes(part); PhotoSaver.PublishPhoto(Path.GetFileName(result), png); File.Delete(part); alone = _cfg.DlssDeletePhoto && DeleteNormal(item, png); }
                 else { File.Move(part, result, true); PhotoSaver.PublishVideo(result, false); }
                 lock (Gate) { item.Done = true; item.Later = false; SaveLater(); }
-                Down = false; _status = alone ? "Done, it's in your gallery. The normal photo is deleted" : "Done, it's in your gallery next to the normal one"; Mod.Log.Msg("DLSS 5: saved as " + Path.GetFileName(result));
+                Down = false; string at = Plat.PC ? "saved" : "in your gallery"; _status = alone ? $"Done, it's {at}. The normal photo is deleted" : $"Done, it's {at} next to the normal one"; Mod.Log.Msg("DLSS 5: saved as " + Path.GetFileName(result));
             }
             catch (Exception e)
             {
                 try { File.Delete(part); } catch { }
-                bool ours = e is Stop; string say = ours ? e.Message : "Couldn't reach the server. Check your internet"; bool again = false;
+                bool ours = e is Stop; string say = ours ? e.Message : Plat.PC ? "Something went wrong (see the log)" : "Couldn't reach the server. Check your internet"; bool again = false;
                 // One that went by itself also tries again by itself: after 1, 3, 5, 10 and 10 minutes.
                 if (item.Later && (!ours || e is Later))
                     lock (Gate)
@@ -518,7 +533,8 @@ namespace QuestShade
             try { a(); } finally { Wire.Release(); }
         }
 
-        private static HttpClient Http => _http ??= new HttpClient(new SocketsHttpHandler { SslOptions = Certs.Options(), PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30) }) { Timeout = TimeSpan.FromSeconds(120) };
+        // On PC nothing is ever sent: whoever tries gets stopped here.
+        private static HttpClient Http => Plat.PC ? throw new Stop("Not on PC") : _http ??= new HttpClient(new SocketsHttpHandler { SslOptions = Certs.Options(), PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30) }) { Timeout = TimeSpan.FromSeconds(120) };
 
         private static T Try<T>(Func<T> f)
         {

@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <QSTarget Condition="'$(QSTarget)' == ''">Quest</QSTarget>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net6.0</TargetFramework> <!-- loads on Quest (.NET 8) and on PC (.NET 6) -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <DefineConstants>$(DefineConstants);QUEST</DefineConstants>
     <OutputPath Condition="'$(QSChannel)' != 'Test'">bin\$(QSTarget)\</OutputPath>
     <!-- dotnet build -p:QSChannel=Test : the test updater, which also takes GitHub pre-releases -->
@@ -11,14 +12,14 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AssemblyName>QuestShadeUpdater</AssemblyName>
     <RootNamespace>QuestShadeUpdater</RootNamespace>
-    <Version>1.0.5</Version>
+    <Version>1.0.6</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <Optimize>true</Optimize>
     <DebugType>none</DebugType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\BONELAB</GameDir>
-    <ML>C:\QSBuild\quest\ml</ML>
+    <ML>C:\QSBuild\quest\ml6</ML>
   </PropertyGroup>
 
   <ItemGroup>

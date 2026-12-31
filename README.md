@@ -1,6 +1,6 @@
 # QuestShade
 
-ReShade for BONELAB on Quest, plus a camera you can grab and film with.
+ReShade for BONELAB on Quest and PC, plus a camera you can grab and film with. The same `QuestShade.dll` works on both.
 
 ## Features
 
@@ -11,17 +11,29 @@ ReShade for BONELAB on Quest, plus a camera you can grab and film with.
 - A physical camera with hand, selfie, first person, helmet, chest, police bodycam and third person modes
 - Timeline studio: act out scenes with yourself as every character, fly the camera with the sticks, set camera and effect keyframes, and render it all into one video. Timeline Overhaul is built in
 - Photos and videos (with game audio and mic) go straight to your Quest gallery
-- Optional: DLSS 5 on finished videos and photos. **This one sends them to a server, it is not local.** It is off until you turn it on, and your normal clip is kept
+- Optional: DLSS 5 on finished videos and photos. **On Quest this sends them to a server, it is not local.** On PC it runs on your own PC only. It is off until you turn it on, and your normal clip is kept
 
 ## Install
 
 - Quest: copy the `Mods` and `Plugins` folders from the zip into `/sdcard/MelonLoader/com.StressLevelZero.BONELAB/`
+- PC (Steam): install MelonLoader and BoneLib, then copy `Mods/QuestShade.dll` into BONELAB's `Mods` folder and, if you want updates, `Plugins/QuestShadeUpdater.dll` into `Plugins`. QS Extras is for Quest only
 - `QuestShade.dll` is the mod, `QuestShadeUpdater.dll` (optional) installs updates when the game starts
 - `QuestShadeExtras.dll` and `QuestShadeExtrasUpdater.dll` are QS Extras. Leave them out if you don't want it
 - The first start shows "RESTARTING IN 10 TO UPDATE RUNTIME" and closes the game once. QuestShade then runs all code mods on an optimized build of LemonLoader's runtime (`libcoreclr.so`). Your original file is kept and comes back by itself if a start fails, or with BoneMenu > QuestShade > More > Fast runtime off
 - `AutoUpdate = false` in `QuestShade.ini` keeps you on the version you have. Going back to an older one isn't possible: it gets replaced by the newest
 
 Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap the trigger for a photo and hold it to record.
+
+## On PC (new in 2.8.0)
+
+Made with the game running on a PC with a simulated headset. It hasn't been tried with every real PC headset yet, so please report what doesn't work.
+
+- Effects, shadows, the camera, photos, 720p videos with sound and the Timeline studio work like on Quest. Photos go to `Pictures/QuestShade`, videos to `Videos/QuestShade`
+- Timeline Overhaul also has its screen on your monitor: **F4** opens it
+- **DLSS 5: STRONG PC REQUIRED.** It needs an NVIDIA RTX card and runs on your own PC. Nothing is sent anywhere. BoneMenu > QuestShade > DLSS 5 gets the kit (84 MB). NVIDIA's own file `nvngx_dlssnr.dll` isn't in it, we can't share it: QuestShade looks for it on your PC and tells you if it's missing
+- **The real ReShade:** BoneMenu > QuestShade > ReShade (the real one) switches its effects and presets on and off in VR and puts them on your photos and videos. Get ReShade from [reshade.me](https://reshade.me), it isn't included. Tick OpenXR in its installer to see it in your headset. Effects that need depth don't work on photos and videos
+- Keys: F7 effects, F6/F8 preset, F9 camera, F10 photo, R record, F11 camera mode
+- Livestreaming, QS Extras and the runtime update are for Quest only
 
 ## Timeline studio
 
@@ -43,7 +55,7 @@ If you only have QuestShade: BoneMenu > QuestShade > Download QS Extras, then re
 
 ## DLSS 5 (optional, off by default)
 
-BoneMenu > QuestShade > DLSS 5 (new). A Quest can't run DLSS 5, so a PC does it: QuestShade sends your clip to our server, the server runs it through DLSS 5 and sends it back. The new file lands in your gallery next to the normal one, with `-DLSS5` at the end of its name.
+BoneMenu > QuestShade > DLSS 5 (new). On a PC it runs on your own PC, see above. This part is about Quest. A Quest can't run DLSS 5, so a PC does it: QuestShade sends your clip to our server, the server runs it through DLSS 5 and sends it back. The new file lands in your gallery next to the normal one, with `-DLSS5` at the end of its name.
 
 - Nothing is sent unless you turn it on. While it is on, every new video and photo is sent by itself (turn off "Send new ones by itself" to choose each one)
 - Works on videos up to 30 minutes and on photos

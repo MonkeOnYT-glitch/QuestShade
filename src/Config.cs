@@ -57,6 +57,7 @@ namespace QuestShade
         public float LessShine = 0.6f, Fisheye = 0f;
         public bool Vertical;
         // DLSS 5: sends finished videos and photos to a PC. Off unless the player turns it on.
+        public bool ReShadeInVideos = true; // PC, the real ReShade
         public bool Dlss = false, DlssAuto = false, DlssLossless = false, DlssKeepFaces = false, DlssDeletePhoto = false; public Dlss5.Look DlssLook = Dlss5.Look.Normal; public int DlssPasses = 2;
         public float DlssStrength = 1f, DlssLight = 1.4f, DlssDetail = 1.5f, DlssSkin = 1f, DlssColours = 0.7f;
         public bool EyeAdapt = true;
@@ -238,6 +239,7 @@ namespace QuestShade
             ShareAuthor = ini.Str("Sharing", "Author", "") ?? "";
             ShareClientId = ini.Str("Sharing", "ClientId", "") ?? "";
             if (ShareClientId.Length < 16) { ShareClientId = Guid.NewGuid().ToString("N"); _pendingClientId = true; }
+            ReShadeInVideos = ini.Bool("ReShade", "PhotosAndVideos", true);
             Dlss = ini.Bool("DLSS5", "On", false); DlssAuto = ini.Bool("DLSS5", "SendEverything", false); DlssLossless = ini.Bool("DLSS5", "LosslessFiles", false); // was "Lossless", on for everybody up to 2.0.35: a new name, so everybody gets the small files once
             DlssLook = Enum.TryParse<Dlss5.Look>(ini.Str("DLSS5", "Look", "Normal"), true, out var dl) && Enum.IsDefined(typeof(Dlss5.Look), dl) ? dl : Dlss5.Look.Normal;
             DlssKeepFaces = ini.Bool("DLSS5", "KeepFaceLighting", false); DlssDeletePhoto = ini.Bool("DLSS5", "DeleteNormalPhoto", false); SceneData.On = ini.Bool("DLSS5", "Send3DData", true);
@@ -328,7 +330,7 @@ namespace QuestShade
             PhotoWidth = Mathf.Clamp(ini.Int("Camera", "PhotoWidth", 1920), 128, 4096);
             PhotoHeight = Mathf.Clamp(ini.Int("Camera", "PhotoHeight", 1080), 128, 4096);
             PhotoMsaa = ini.Int("Camera", "PhotoMSAA", 2) switch { >= 8 => 8, >= 4 => 4, >= 2 => 2, _ => 1 };
-            if (Application.platform == RuntimePlatform.Android) PhotoMsaa = 1;
+            PhotoMsaa = 1; // the last pass smooths the edges. A picture with more than one sample can't be read back on PC (black photos)
             Fov = Mathf.Clamp(ini.Float("Camera", "FieldOfView", 60f), 10f, 150f);
             var fc = ini.Float("Camera", "FarClip", 0f);
             FarClip = fc <= 0f ? 0f : Mathf.Clamp(fc, 10f, 100000f);
@@ -696,9 +698,10 @@ namespace QuestShade
             SetKey("Controls", "Shortcuts", ControllerShortcuts ? "true" : "false");
             SetKey("Controls", "LeftHanded", LeftHanded ? "true" : "false");
             SetKey("General", "DarkMaps", DarkMaps.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
-            SetKey("General", "LampLight", LampLight ? "true" : "false"); SetKey("Lighting", "SoftShadows", SoftShadows ? "true" : "false");
+            SetKey("General", "LampLight", LampLight ? "true" : "false"); SetKey("Lighting", "SoftShadows", SoftShadows ? "true" : "false"); SetKey("Lighting", "ShadowMapRange", ShadowMapRange.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             SetKey("Camera", "HurtEffect", HurtEffect ? "true" : "false");
             
+            if (Plat.PC) SetKey("ReShade", "PhotosAndVideos", ReShadeInVideos ? "true" : "false");
             SetKey("DLSS5", "On", Dlss ? "true" : "false"); SetKey("DLSS5", "SendEverything", DlssAuto ? "true" : "false"); SetKey("DLSS5", "LosslessFiles", DlssLossless ? "true" : "false"); SetKey("DLSS5", "Look", DlssLook.ToString()); SetKey("DLSS5", "KeepFaceLighting", DlssKeepFaces ? "true" : "false"); SetKey("DLSS5", "DeleteNormalPhoto", DlssDeletePhoto ? "true" : "false"); SetKey("DLSS5", "Passes", DlssPasses.ToString());
             SetKey("DLSS5", "Strength", F(DlssStrength)); SetKey("DLSS5", "Light", F(DlssLight)); SetKey("DLSS5", "Detail", F(DlssDetail)); SetKey("DLSS5", "Skin", F(DlssSkin)); SetKey("DLSS5", "Colours", F(DlssColours));
             SetKey("Camera", "CameraSeesMenu", CameraSeesMenu ? "true" : "false");

@@ -10,10 +10,23 @@ namespace QuestShadeUpdater
 
         public static string GetString(string url) => Encoding.UTF8.GetString(GetBytes(url, "application/vnd.github+json"));
 
+        // PC: .NET does it by itself there.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static byte[] OnPc(string url, string accept)
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            using var ask = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
+            ask.Headers.TryAddWithoutValidation("User-Agent", UserAgent); if (accept != null) ask.Headers.TryAddWithoutValidation("Accept", accept);
+            using var got = http.SendAsync(ask).GetAwaiter().GetResult();
+            if (!got.IsSuccessStatusCode) throw new Exception("HTTP " + (int)got.StatusCode);
+            return got.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+        }
+
         private static IntPtr _vm;
 
         public static unsafe byte[] GetBytes(string url, string accept = null)
         {
+            if (OperatingSystem.IsWindows()) return OnPc(url, accept);
             if (_vm == IntPtr.Zero)
             {
                 if (!System.Runtime.InteropServices.NativeLibrary.TryLoad("libnativehelper.so", out var lib) ||

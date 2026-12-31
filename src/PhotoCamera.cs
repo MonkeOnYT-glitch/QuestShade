@@ -18,7 +18,7 @@ namespace QuestShade
         public string PhotoTag;
         private static readonly Color BezelIdle = new Color(0.06f, 0.06f, 0.07f, 1f), BezelRec = new Color(0.75f, 0.05f, 0.05f, 1f);
         private bool _previewOn = true;
-        private RenderTexture _recRT, _gradeRT, _photoGraded;
+        private RenderTexture _recRT, _recMid, _gradeRT, _photoGraded; private float _screenAt;
         private bool _recRendered;
         private float _recAccum, _recShotAt;
         private readonly VideoRecorder _rec = new VideoRecorder();
@@ -746,7 +746,7 @@ namespace QuestShade
             if (!Open || _device == null) return;
             if (head == null) { Close(); return; }
 
-            CamDiag.Step("tick");
+            CamDiag.Step("tick"); LensDetail.Filming = Recording; LensDetail.Look(_cam, _camData);
             _gL = gripL; _gR = gripR;
             if (!PropActive) { PollForSpawnedProp(cfg); RequestProp(cfg, head); }
             CamDiag.Step("body ok");
@@ -783,17 +783,27 @@ namespace QuestShade
                     bool showScreen = cfg.PreviewEnabled && !Hidden && ScreenInView(head);
                     bool fuseGrade = cfg.MatchPreview && _recHQ && Fx != null && !Fx.MotionBlurActive && !showScreen;
                     long tq = Prof.Now;
-                    if (_recHQ) Fx.ProcessHQ(_rawRecRT, _recRT, _recExtras && Perf.RecordingExtras, motionBlur: true, quick: true, grade2: fuseGrade);
+                    // With motion blur the finished picture goes straight on into the video. The camera's own screen gets its copy 30 times a second.
+                    bool split = LensDetail.Split && cfg.MatchPreview && _recHQ && Fx != null && Fx.MotionBlurActive && !fuseGrade;
+                    if (split && _recMid == null) { _recMid = new RenderTexture(_recRT.width, _recRT.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "QuestShade_RecordMid", hideFlags = HideFlags.HideAndDontSave }; _recMid.Create(); }
+                    var into = split ? _recMid : _recRT;
+                    if (_recHQ && !LensDetail.TestNoFx) Fx.ProcessHQ(_rawRecRT, into, _recExtras && Perf.RecordingExtras, motionBlur: true, quick: true, grade2: fuseGrade, back: !split);
                     else if (_recSS) Graphics.Blit(_rawRecRT, _recRT);
                     Prof.Add("cam: video effects", tq);
                     var frame = _recRT;
-                    if (cfg.MatchPreview && Fx != null && !fuseGrade)
+                    if (cfg.MatchPreview && Fx != null && !fuseGrade && !LensDetail.TestNoFx)
                     {
                         _gradeRT ??= new RenderTexture(_recRT.width, _recRT.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "QuestShade_RecordGraded", hideFlags = HideFlags.HideAndDontSave };
-                        if (Fx.GradeAgain(_recRT, _gradeRT)) frame = _gradeRT;
+                        if (split)
+                        {
+                            var pic = Fx.Blurred != null ? Fx.Blurred : _recMid; bool ok = Fx.GradeAgain(pic, _gradeRT); if (ok) frame = _gradeRT;
+                            if (!ok || (showScreen && Time.unscaledTime >= _screenAt)) { _screenAt = Time.unscaledTime + 0.03f; Graphics.Blit(pic, _recRT); if (ok) DrawStamp(_recRT); }
+                        }
+                        else if (Fx.GradeAgain(_recRT, _gradeRT)) frame = _gradeRT;
                     }
-                    DrawStamp(_recRT); if (frame != _recRT) DrawStamp(frame);
-                    { long ts = Prof.Now; _rec.SubmitFrame(frame, _recShotAt, SceneData.Submit()); Prof.Add("cam: frame to encoder", ts); }
+                    if (Plat.PC) RealShade.Paint(frame, true);
+                    if (!split) DrawStamp(_recRT); if (split || frame != _recRT) DrawStamp(frame);
+                    if (!LensDetail.TestNoSend) { long ts = Prof.Now; _rec.SubmitFrame(frame, _recShotAt, SceneData.Submit()); Prof.Add("cam: frame to encoder", ts); }
                     Diag.CheckPicture(frame, Streaming ? "stream" : "video", _cam.transform.position);
                     _recRendered = false;
                 }
@@ -805,6 +815,7 @@ namespace QuestShade
                 bool rrender = _recAccum >= rstep;
                 if (rrender) SetFar(_fullFar);
                 if (rrender) { _recAccum = Mathf.Min(_recAccum - rstep, rstep); _recRendered = true; _recShotAt = Time.unscaledTime; }
+                if (LensDetail.TestNoScene) rrender = false;
                 if (_cam.enabled != rrender) _cam.enabled = rrender;
                 return;
             }

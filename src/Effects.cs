@@ -191,9 +191,11 @@ namespace QuestShade
 
         // quick: videos. Blurred parts are worked out at half the size, which costs a fraction and looks the same. Photos take their time.
         // grade2: fuse MatchPreview's second grade directly into Pass 4 (eliminating GradeAgain + duplicate DrawStamp when the VR screen is out of view).
-        public void ProcessHQ(RenderTexture raw, RenderTexture dst, bool extras = true, bool light = false, bool motionBlur = false, bool quick = false, bool grade2 = false)
+        // back: put the blurred picture back into dst. Without it the result is Blurred, and nothing gets copied (null = nothing was blurred, dst is it).
+        public RenderTexture Blurred { get; private set; }
+        public void ProcessHQ(RenderTexture raw, RenderTexture dst, bool extras = true, bool light = false, bool motionBlur = false, bool quick = false, bool grade2 = false, bool back = true)
         {
-            if (raw == null || dst == null || _post == null) return;
+            Blurred = null; if (raw == null || dst == null || _post == null) return;
             int w = raw.width, h = raw.height;
             if (quick && (w != _recW || h != _recH)) { EndRecording(); _recW = w; _recH = h; }
             RenderTexture src = raw, soft = null, dof = null, dof2 = null, flare = null, flare2 = null;
@@ -296,7 +298,7 @@ namespace QuestShade
                         _post.SetTexture(ID.PrevTex, _mbPrev);
                         _post.SetFloat(ID.MotionBlur, blurW);
                         Graphics.Blit(dst, _mbNext, _post, 8);
-                        Graphics.Blit(_mbNext, dst);
+                        if (back) Graphics.Blit(_mbNext, dst); else Blurred = _mbNext;
                         (_mbPrev, _mbNext) = (_mbNext, _mbPrev);
                     }
                 }
@@ -546,7 +548,7 @@ namespace QuestShade
                     new Action<ScriptableRenderContext, Camera>(OnBeginCamera)));
             RenderPipelineManager.add_endCameraRendering(
                 DelegateSupport.ConvertDelegate<Il2CppSystem.Action<ScriptableRenderContext, Camera>>(
-                    new Action<ScriptableRenderContext, Camera>((ctx, cam) => { HeadFix.Back(); Frames.CameraEnd(); try { WideFov.End(cam); } catch { } })));
+                    new Action<ScriptableRenderContext, Camera>((ctx, cam) => { HeadFix.Back(); LensDetail.Back(); Frames.CameraEnd(); try { WideFov.End(cam); } catch { } })));
         }
 
         private void Hook(Config cfg)
@@ -675,8 +677,8 @@ namespace QuestShade
 
         private void BeginCamera(Camera cam)
         {
-            HeadFix.Back();
-            if (cam != null && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer) { HeadFix.LensBegin(); SceneData.Frame(cam); }
+            HeadFix.Back(); LensDetail.Back();
+            if (cam != null && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer) { LensDetail.Begin(cam); HeadFix.LensBegin(); SceneData.Frame(cam); }
             try { ShadowMap.BeginCamera(cam); } catch { }
             try { BeginV2(cam); } catch { }
             try

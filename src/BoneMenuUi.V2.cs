@@ -26,7 +26,7 @@ namespace QuestShade
             }
             Mark(_perf, (int)cfg.Perf);
             perf.CreateBool("Dynamic performance", Color.white, cfg.DynamicPerf, v => { cfg.DynamicPerf = v; cfg.SaveMenuSettings(); });
-            perf.CreateBool("Smooth head turning (72 Hz when slow)", Color.white, cfg.SmoothTurning, v => { cfg.SmoothTurning = v; cfg.SaveMenuSettings(); });
+            if (Plat.Quest) perf.CreateBool("Smooth head turning (72 Hz when slow)", Color.white, cfg.SmoothTurning, v => { cfg.SmoothTurning = v; cfg.SaveMenuSettings(); });
         }
 
         // One switch for lobbies: a bit less detail in the distance, a lot less lag.

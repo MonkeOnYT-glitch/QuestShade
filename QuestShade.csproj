@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <QSTarget Condition="'$(QSTarget)' == ''">Quest</QSTarget>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- One DLL for Quest (LemonLoader, .NET 8) and PC (MelonLoader, .NET 6): built for .NET 6, which both can load. What only one of them has gets asked for while running (Plat.cs). -->
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <OutputPath>bin\$(QSTarget)\</OutputPath>
     <DefineConstants>$(DefineConstants);QUEST</DefineConstants>
     <DefineConstants Condition="'$(QSStore)' == 'true'">$(DefineConstants);THUNDERSTORE</DefineConstants>
@@ -12,7 +14,7 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.7.2</Version>
+    <Version>2.8.0</Version>
     <Version Condition="'$(ShadowDebug)' == 'true'">2.7.1</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
@@ -24,7 +26,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <NoWarn>CS0618;CS8632</NoWarn>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\BONELAB</GameDir>
-    <ML>C:\QSBuild\quest\ml</ML>
+    <ML>C:\QSBuild\quest\ml6</ML>
     <IA>C:\QSBuild\quest\ia</IA>
     <Bundles>C:\QSBuild\bundles</Bundles>
     <TimelineDll>timeline\bin\Release\Timeline.dll</TimelineDll>
@@ -38,6 +40,7 @@
     <Reference Include="MelonLoader"><HintPath>$(ML)\MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(ML)\0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppOculus.Platform"><HintPath>$(IA)\Il2CppOculus.Platform.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppOculus.VR"><HintPath>$(IA)\Il2CppOculus.VR.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime"><HintPath>$(ML)\Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Common"><HintPath>$(ML)\Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cppmscorlib"><HintPath>$(IA)\Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
@@ -63,6 +66,7 @@
     <Reference Include="Il2CppSystem"><HintPath>$(IA)\Il2CppSystem.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UnityWebRequestModule"><HintPath>$(IA)\UnityEngine.UnityWebRequestModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AudioModule"><HintPath>$(IA)\UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(IA)\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AndroidJNIModule"><HintPath>$(IA)\UnityEngine.AndroidJNIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="BoneLib"><HintPath>$(GameDir)\Mods\BoneLib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.RenderPipelines.Core.Runtime"><HintPath>$(IA)\Unity.RenderPipelines.Core.Runtime.dll</HintPath><Private>false</Private></Reference>
@@ -74,6 +78,8 @@
     <EmbeddedResource Include="runtime\fast.gz" LogicalName="QuestShade.Runtime.fast" Condition="'$(QSStore)' != 'true'" />
     <EmbeddedResource Include="runtime\shim.gz" LogicalName="QuestShade.Runtime.shim" Condition="'$(QSStore)' != 'true'" />
     <EmbeddedResource Include="$(Bundles)\android\questshade" LogicalName="QuestShade.Bundles.android" Condition="Exists('$(Bundles)\android\questshade')" />
+    <EmbeddedResource Include="windows\reshade_addon.dll" LogicalName="QuestShade.reshade_addon.dll" />
+    <EmbeddedResource Include="$(Bundles)\windows\questshade.br" LogicalName="QuestShade.Bundles.windows" Condition="Exists('$(Bundles)\windows\questshade.br')" />
   </ItemGroup>
 
   <ItemGroup>

@@ -99,7 +99,7 @@ namespace QuestShade
                 if (urp != null) sb.Append($", render scale {urp.renderScale:0.00}, MSAA {urp.msaaSampleCount}x, HDR {(urp.supportsHDR ? "on" : "off")}, shadows {(urp.supportsMainLightShadows ? urp.mainLightShadowmapResolution + " px to " + urp.shadowDistance.ToString("0") + " m" : "off")}");
             }
             catch { }
-            Foveation(sb);
+            if (Plat.Quest) Foveation(sb);
             try { sb.Append($", {QualitySettings.names[QualitySettings.GetQualityLevel()]} quality, textures 1/{1 << QualitySettings.masterTextureLimit}"); } catch { }
             try { sb.Append($", {Light.GetLights(LightType.Point, 0).Length + Light.GetLights(LightType.Spot, 0).Length} real-time lamps"); } catch { }
             try { var s = State?.Invoke(); if (!string.IsNullOrEmpty(s)) sb.Append(". QuestShade: ").Append(s); } catch { }

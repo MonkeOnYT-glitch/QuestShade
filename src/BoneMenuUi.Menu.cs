@@ -36,8 +36,9 @@ namespace QuestShade
             void Try(string what, Action build) { try { build(); } catch (Exception e) { Mod.Log.Warning($"Menu page '{what}' failed: {e}"); } }
             Try("Camera", () => CameraPage(root, mod, cfg));
             Try("Timeline", () => StudioMenu.Build(root, mod, cfg));
-            Try("Livestream", () => { _live = root.CreatePage("Livestream", LiveRed, 0, true); DrawLive(); });
+            if (Plat.Quest) Try("Livestream", () => { _live = root.CreatePage("Livestream", LiveRed, 0, true); DrawLive(); });
             Try("DLSS 5", () => DlssMenu.Build(root, cfg));
+            if (Plat.PC) Try("ReShade", () => ReShadeMenu.Build(root, cfg));
             Try("Presets", () => PresetsPage(root, mod, cfg));
             Try("Your view", () => HeadsetPage(root, mod, cfg));
             Try("Shadows", () => ShadowPage(root, cfg));
@@ -46,7 +47,7 @@ namespace QuestShade
             Try("More", () => MorePage(root, mod, cfg));
             Try("Preset list", () => RefreshPresets(cfg));
 #if !THUNDERSTORE
-            if (!ExtrasLink.Installed) Try("Download QS Extras", () => { FunctionElement get = null; get = root.CreateFunction("Download QS Extras", new Color(0.72f, 0.32f, 1f), () => ExtrasGet.Start(s => { get.ElementName = s; })); });
+            if (Plat.Quest && !ExtrasLink.Installed) Try("Download QS Extras", () => { FunctionElement get = null; get = root.CreateFunction("Download QS Extras", new Color(0.72f, 0.32f, 1f), () => ExtrasGet.Start(s => { get.ElementName = s; })); });
 #endif
             StreamSetup.Say = (t, s) => Notify(t, s); StreamSetup.Changed = DrawLive; StreamSetup.Apply = mod.ApplyStream;
             MenuSkin.Install(root, cfg);
@@ -102,7 +103,7 @@ namespace QuestShade
             set.CreateFloat("Gunshots shake the camera (0 = off)", Color.white, cfg.GunShake, 0.25f, 0f, 2f, v => { cfg.GunShake = v; Save(); });
             set.CreateFloat("Fisheye", Color.white, cfg.Fisheye, 0.1f, 0f, 1f, v => { cfg.Fisheye = v; Save(); });
             set.CreateBool("Camera light", Warm, cfg.CamLight, v => { cfg.CamLight = v; Save(); });
-            Help(set, "How to use the camera", "Squeeze grip on a handle to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. Everything saves to your Quest gallery.");
+            Help(set, "How to use the camera", "Squeeze grip on a handle to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. " + (Plat.PC ? "Everything saves to QuestShade in your Pictures and Videos folders. Keyboard: F10 photo, R record, F9 camera." : "Everything saves to your Quest gallery."));
         }
 
         // ---------- Livestream ----------
@@ -171,7 +172,7 @@ namespace QuestShade
             FilmPage(more, mod, cfg);
             ExtrasPages(more, mod, cfg);
 #if !THUNDERSTORE
-            more.CreateBool("Fast runtime", Color.white, !FastRuntime.Off, v => Notify(FastRuntime.Switch(v), 4f));
+            if (Plat.Quest) more.CreateBool("Fast runtime", Color.white, !FastRuntime.Off, v => Notify(FastRuntime.Switch(v), 4f));
 #endif
             more.CreateFunction("Join the QuestShade Discord", new Color(0.35f, 0.4f, 0.95f), () => mod.OpenDiscord());
         }
@@ -198,6 +199,7 @@ namespace QuestShade
             var look = more.CreatePage("More look settings", Color.white, 0, true);
             look.CreateFloat("Brighten very dark maps", Color.white, cfg.DarkMaps, 0.1f, 0f, 1f, v => { cfg.DarkMaps = v; SaveFx(); });
             look.CreateBool("Other players' shadows", Color.white, cfg.PlayerShadows, v => { cfg.PlayerShadows = v; Save(); });
+            look.CreateFloat("Shadow distance (metres)", Color.white, Mathf.Max(cfg.ShadowMapRange, 8f) * 1.5f, 1.5f, 12f, 24f, v => { cfg.ShadowMapRange = v / 1.5f; Save(); });
             look.CreateFloat("Reflections", Color.white, cfg.Reflections, 0.25f, 0f, 3f, v => { cfg.Reflections = v; Save(); Lighting.Reapply(); });
             look.CreateBool("Eyes adjust to the dark", Color.white, cfg.EyeAdapt, v => { cfg.EyeAdapt = v; SaveFx(); });
             look.CreateFloat("Overlay strength", Color.white, cfg.OverlayStrength, 0.1f, 0f, 1f, v => { cfg.OverlayStrength = v; SaveFx(); });

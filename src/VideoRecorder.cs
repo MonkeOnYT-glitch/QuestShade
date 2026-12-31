@@ -133,6 +133,7 @@ namespace QuestShade
                 Diag($"{(stream ? "stream" : "start")} {Width}x{Height}@{fps} {bitrate / 1000} kbps on {Device.Name}", true);
                 Mod.Log.Msg(stream ? "Stream: creating encoder" : "Recording: creating encoder");
                 _fps = fps; _lastPts = -1; _clock = double.NaN; _vCfg = _aCfg = false;
+                if (Plat.PC) { StartPc(w, h, fps, bitrate, cfg); return true; }
                 _codec = CreateVideoEncoder(fps, bitrate, stream);
                 if (_codec == IntPtr.Zero) throw new Exception(stream ? "no H.264 encoder" : "no video encoder (HEVC / H.264)");
 
@@ -168,22 +169,8 @@ namespace QuestShade
                     if (_muxer == IntPtr.Zero) throw new Exception("muxer create failed");
                     if (Rotation != 0) { int hint = Ndk.AMediaMuxer_setOrientationHint(_muxer, Rotation); Mod.Log.Msg($"Recording: portrait video (rotation {Rotation}, status {hint})"); }
                 }
-                _stride = stride; _slice = slice;
-
-                _yuvMat = new Material(ShaderPack.Yuv) { hideFlags = HideFlags.HideAndDontSave };
-                bool pack4 = (stride & 3) == 0 && _yuvMat.passCount > 1;
-                _yuvPass = pack4 ? 1 : 0;
-                _yuv = new RenderTexture(pack4 ? stride / 4 : stride, slice * 3 / 2, 0, pack4 ? RenderTextureFormat.ARGB32 : RenderTextureFormat.R8, RenderTextureReadWrite.Linear)
-                { name = "QuestShade_NV12", useMipMap = false, filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
-                _yuv.Create();
-                _yuvMat.SetVector("_QS_YUVSize", new Vector4(Width, Height, slice * 1.5f, 1));
-                _yuvMat.SetVector("_QS_YUVLayout", new Vector4(slice, stride, stream && PortraitStream ? 1 : 0, 0));
-                _directReadback = true;
-
-                _vTrack = _aTrack = -1; _muxStarted = _vEos = _aEos = _aEosQueued = false; _step = 0; _frames = 0; _dropped = 0;
-                _pcmLen = 0; _aFrames = 0; _early.Clear(); _trim = new StartTrim();
-                _t0 = Time.realtimeSinceStartup; _nextBeat = 1f;
-                Recording = true;
+                Pictures(stride, slice, stream);
+                Begin();
                 if (stream)
                 {
                     Stream.Configure(Width, Height, fps, bitrate / 1000, cfg.AudioBitrateKbps, _cap?.Rate ?? 48000);
@@ -206,6 +193,61 @@ namespace QuestShade
                 try { if (FilePath != null && File.Exists(FilePath)) File.Delete(FilePath); } catch { }
                 return false;
             }
+        }
+
+        // The picture the encoder wants is made on the graphics chip: brightness and colour apart (NV12), stride wide and slice high.
+        private void Pictures(int stride, int slice, bool stream)
+        {
+            _stride = stride; _slice = slice;
+            _yuvMat = new Material(ShaderPack.Yuv) { hideFlags = HideFlags.HideAndDontSave };
+            bool pack4 = (stride & 3) == 0 && _yuvMat.passCount > 1;
+            _yuvPass = pack4 ? 1 : 0;
+            _yuv = new RenderTexture(pack4 ? stride / 4 : stride, slice * 3 / 2, 0, pack4 ? RenderTextureFormat.ARGB32 : RenderTextureFormat.R8, RenderTextureReadWrite.Linear)
+            { name = "QuestShade_NV12", useMipMap = false, filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+            _yuv.Create();
+            _yuvMat.SetVector("_QS_YUVSize", new Vector4(Width, Height, slice * 1.5f, 1));
+            _yuvMat.SetVector("_QS_YUVLayout", new Vector4(slice, stride, stream && PortraitStream ? 1 : 0, 0));
+            _directReadback = true;
+        }
+        private void Begin()
+        {
+            _vTrack = _aTrack = -1; _muxStarted = _vEos = _aEos = _aEosQueued = false; _step = 0; _frames = 0; _dropped = 0;
+            _pcmLen = 0; _aFrames = 0; _early.Clear(); _trim = new StartTrim();
+            _t0 = Time.realtimeSinceStartup; _nextBeat = 1f;
+            Recording = true;
+        }
+
+        // ---- PC: Windows makes the file (PcEncoder.cs), everything before that is the same as on Quest
+        private PcEncoder _pc;
+        private void StartPc(int w, int h, int fps, int bitrate, Config cfg)
+        {
+            int rate = PcRate(cfg); _pc = PcEncoder.Take(FilePath, Width, Height, fps, bitrate, rate, cfg.AudioBitrateKbps * 1000);
+            if (rate > 0)
+            {
+                _cap = new AudioCapture();
+                if (!_cap.Start(cfg)) _cap = null; else if (_cap.Rate != rate) { _cap.Stop(); _cap = null; }
+                if (_cap == null) { _pc.Drop(); _pc = PcEncoder.Take(FilePath, Width, Height, fps, bitrate, 0, 0); }
+            }
+            Codec = _pc.Codec; _audio = _cap != null ? (IntPtr)1 : IntPtr.Zero; // only says that there is sound
+            Pictures(Width, Height, false);
+            Begin(); _muxStarted = true;
+            SetMarker(FilePath); StartWorker();
+            Diag($"recording: audio={(_cap != null ? _cap.Status : "none")}");
+            Mod.Log.Msg($"Recording {Width}x{Height}@{fps} {bitrate / 1000} kbps {Codec}{(_cap != null ? " + audio" : "")} -> {FilePath}");
+        }
+        private static int PcRate(Config cfg)
+        {
+            if (!cfg.RecordGameAudio && !cfg.RecordMic) return 0;
+            int r = UnityEngine.AudioSettings.outputSampleRate; if (PcEncoder.Fits(r, out _) > 0) return r;
+            Mod.Log.Warning($"Recording: no sound, this PC plays it at {r} Hz (set it to 48000 Hz in Windows)"); return 0;
+        }
+        public static void GetReady(Config cfg, int w, int h, int fps, int kbps) => PcEncoder.Prepare(PhotoSaver.RecordFolder, w, h, fps, kbps * 1000, PcRate(cfg), PcRate(cfg) > 0 ? cfg.AudioBitrateKbps * 1000 : 0);
+        private void SoundPc(bool eos)
+        {
+            if (!_trim.Sound(_pcm, ref _pcmLen, _cap.Rate, eos)) return;
+            int n = _pcmLen - _pcmLen % (2 * _pc.Every); if (n < 2 || (!eos && n < _cap.Rate / 50)) return; // at least 10 ms at a time
+            _pc.Pieces(_pcm, n, _aFrames);
+            Array.Copy(_pcm, n, _pcm, 0, _pcmLen - n); _pcmLen -= n; _aFrames += n / 2;
         }
 
         public string Codec { get; private set; } = "";
@@ -370,8 +412,9 @@ namespace QuestShade
                 {
                     if (_audio == IntPtr.Zero) return;
                     Step(16, "audio: mixing game sound + mic");
-                    lock (_pcmLock) _cap.Mix(ref _pcm, ref _pcmLen);
-                    return; // the encoder's own thread does the rest
+                    // Never wait for the other thread here: a turn that is skipped is made up for by the next one.
+                    if (Monitor.TryEnter(_pcmLock)) try { _cap.Listen(); } finally { Monitor.Exit(_pcmLock); }
+                    return; // the encoder's own thread does the rest, mixing included
                 }
                 Drain(_codec, true, false);
                 if (_audio != IntPtr.Zero)
@@ -391,6 +434,7 @@ namespace QuestShade
 
         private unsafe void Feed(IntPtr data, int size, long pts, uint flags)
         {
+            if (_pc != null) { if (size > 0 && data != IntPtr.Zero) { _pc.Frame(data, size, Math.Max(0, pts)); _frames++; } return; }
             long idx = (long)Ndk.AMediaCodec_dequeueInputBuffer(_codec, flags == FLAG_END_OF_STREAM ? 50_000L : _worker != null ? 10_000L : 0L);
             if (idx < 0) { Interlocked.Increment(ref _dropped); return; }
             if (size > 0 && data != IntPtr.Zero)
@@ -411,6 +455,7 @@ namespace QuestShade
         private unsafe void FeedAudio(bool eos)
         {
             if (_aEosQueued) return;
+            if (_pc != null) { SoundPc(eos); if (eos) _aEosQueued = _aEos = true; return; }
             int rate = _cap.Rate;
             if (Stream == null && !_trim.Sound(_pcm, ref _pcmLen, rate, eos)) return;
             for (int guard = 0; guard < 16 && (_pcmLen > 0 || eos); guard++)
@@ -436,6 +481,7 @@ namespace QuestShade
 
         private void Drain(IntPtr codec, bool video, bool untilEos)
         {
+            if (_pc != null) return; // Windows does this part by itself
             for (int guard = 0; guard < (untilEos ? 300 : 32); guard++)
             {
                 long o = (long)Ndk.AMediaCodec_dequeueOutputBuffer(codec, out var info, untilEos ? 10_000L : 0L);
@@ -503,7 +549,7 @@ namespace QuestShade
 
         private void TryStartMuxer()
         {
-            if (_muxer == IntPtr.Zero || _muxStarted || _vTrack < 0 || (_audio != IntPtr.Zero && _aTrack < 0)) return;
+            if (_pc != null || _muxer == IntPtr.Zero || _muxStarted || _vTrack < 0 || (_audio != IntPtr.Zero && _aTrack < 0)) return;
             Ok(Ndk.AMediaMuxer_start(_muxer), "muxer start");
             _muxStarted = true;
             Step(8, "muxer started");
@@ -577,7 +623,8 @@ namespace QuestShade
                 Drain(_codec, true, true);
                 if (_audio != IntPtr.Zero) Drain(_audio, false, true);
                 TryStartMuxer();
-                if (_muxStarted) Ok(Ndk.AMediaMuxer_stop(_muxer), "muxer stop");
+                if (_pc != null) { if (_frames == 0) { _pc.Drop(); file = null; } else if (!_pc.Finish(Rotation)) file = null; }
+                else if (_muxStarted) Ok(Ndk.AMediaMuxer_stop(_muxer), "muxer stop");
                 else file = null;
                 Mod.Log.Msg(file != null ? $"Saved video {file} ({_frames} frames, {_dropped} dropped{(_audio != IntPtr.Zero ? $", {_aFrames / (float)Math.Max(1, _cap?.Rate ?? 1):0.0}s audio" : "")})" : "Recording produced no frames");
             }
@@ -600,6 +647,7 @@ namespace QuestShade
             Stream = null;
             try { _cap?.Stop(); } catch { }
             _cap = null;
+            if (_pc != null) { _pc.Drop(); _pc = null; _audio = IntPtr.Zero; }
             try { if (_muxer != IntPtr.Zero) Ndk.AMediaMuxer_delete(_muxer); } catch { }
             try { if (_codec != IntPtr.Zero) { Ndk.AMediaCodec_stop(_codec); Ndk.AMediaCodec_delete(_codec); } } catch { }
             try { if (_audio != IntPtr.Zero) { Ndk.AMediaCodec_stop(_audio); Ndk.AMediaCodec_delete(_audio); } } catch { }

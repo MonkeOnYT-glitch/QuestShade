@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Il2CppInterop.Runtime.Injection;
@@ -301,21 +302,20 @@ namespace QuestShade
 
         private static bool HasMicPermission()
         {
-            if (Application.platform != RuntimePlatform.Android) return true;
-            try { return UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Microphone); }
+            if (Plat.PC) return true;
+            try { return Allowed(); }
             catch { return true; }
         }
 
         public static void AskMicPermission()
         {
-            if (Application.platform != RuntimePlatform.Android) return;
-            try
-            {
-                if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Microphone))
-                    UnityEngine.Android.Permission.RequestUserPermission(UnityEngine.Android.Permission.Microphone);
-            }
+            if (Plat.PC) return;
+            try { if (!Allowed()) Request(); }
             catch (Exception e) { Mod.Log.Warning("Mic permission: " + e.Message); }
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool Allowed() => UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Microphone);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void Request() => UnityEngine.Android.Permission.RequestUserPermission(UnityEngine.Android.Permission.Microphone);
 
         private bool MicStillOurs()
         {
@@ -355,12 +355,19 @@ namespace QuestShade
             if (!_micTraced) { _micTraced = true; VideoRecorder.Diag("audio: mic ok"); }
         }
 
-        public void Mix(ref short[] pcm, ref int len)
+        // The part that has to ask the game: the microphone, and the clock (the encoder's thread may not touch Unity).
+        public void Listen() { PumpMic(); Volatile.Write(ref _now, Time.realtimeSinceStartup); }
+        private float _now;
+
+        public void Mix(ref short[] pcm, ref int len) { Listen(); Blend(ref pcm, ref len); }
+
+        // Plain numbers only, so it can run on any thread.
+        public void Blend(ref short[] pcm, ref int len)
         {
-            PumpMic();
+            float now = Volatile.Read(ref _now);
             long gf = Interlocked.Read(ref _gameFrames);
             if (!_tapTraced && gf > 0) { _tapTraced = true; VideoRecorder.Diag($"audio: game sound flowing ({gf} frames)"); }
-            if (!_guardCleared && Time.realtimeSinceStartup - _t0 > 4f) { _guardCleared = true; ClearGuard(); VideoRecorder.Diag("audio: stable, guard cleared"); }
+            if (!_guardCleared && now - _t0 > 4f) { _guardCleared = true; ClearGuard(); VideoRecorder.Diag("audio: stable, guard cleared"); }
 
             long wr = Volatile.Read(ref _wr);
             long avail = (wr - _rd) / 2;
@@ -370,7 +377,7 @@ namespace QuestShade
             if (gameClock) frames = avail;
             else
             {
-                long due = (long)((Time.realtimeSinceStartup - _t0) * Rate);
+                long due = (long)((now - _t0) * Rate);
                 frames = Math.Max(0, due - _framesOut);
                 avail = 0;
             }
@@ -407,7 +414,7 @@ namespace QuestShade
                         _lp += 0.28f * (hp - _lp);
                         hp += 0.9f * (hp - _lp);
                         // Fixed boost, no auto-gain: the old "stabilizer" pumped the volume up and down between words.
-                        float m = hp * MicBoost * _micVol;
+                        float m = hp * _boost * _micVol;
                         // Noise gate: breathing and room hiss sit well below speech, so mute the mic between words.
                         // Opens in ~2 ms, stays open 250 ms after you stop talking, then fades out over ~60 ms.
                         float am = Math.Abs(m);
@@ -434,7 +441,7 @@ namespace QuestShade
 
         private bool _micPrimed; private float _hpX, _hpY, _hp2X, _hp2Y, _lp, _gEnv, _gGain; private int _gHold;
         private const float GateOpen = 0.032f; // level (after boost) the voice must pass to open the gate
-        private const float MicBoost = 3.5f; // the Quest mic is very quiet raw; Soft() keeps loud peaks from clipping
+        private static readonly float _boost = Plat.PC ? 1.2f : 3.5f; // the Quest mic is very quiet raw; Soft() keeps loud peaks from clipping
 
         private static float Soft(float x)
         {

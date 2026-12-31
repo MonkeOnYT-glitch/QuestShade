@@ -165,8 +165,15 @@ namespace QuestShade
         public bool Key(Config cfg, KeyCode k)
         {
             if (!cfg.Keyboard || !_keyboardOk || Application.platform == RuntimePlatform.Android) return false;
-            try { return Input.GetKeyDown(k); }
+            try { return Input.GetKeyDown(k) && !Input.GetKey(KeyCode.LeftControl) && !Typing(); }
             catch { _keyboardOk = false; return false; }
+        }
+
+        // Somebody is writing in a text box on the monitor (Timeline has some): an R in a name must not start a video.
+        private static bool Typing()
+        {
+            var on = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject; if (on == null) return false;
+            return on.GetComponent<Il2CppTMPro.TMP_InputField>() != null || on.GetComponent<UnityEngine.UI.InputField>() != null;
         }
 
         public void Buzz(Config cfg, bool left, float amp = 0.4f, float dur = 0.06f)

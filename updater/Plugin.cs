@@ -11,9 +11,9 @@ using MelonLoader.Utils;
 #if QS_EXTRAS
 [assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QS Extras Updater", "1.0.0", "MonkeOnYT")]
 #elif QS_TEST_CHANNEL
-[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater (test builds)", "1.0.5", "MonkeOnYT")]
+[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater (test builds)", "1.0.6", "MonkeOnYT")]
 #else
-[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater", "1.0.5", "MonkeOnYT")]
+[assembly: MelonInfo(typeof(QuestShadeUpdater.Plugin), "QuestShade Updater", "1.0.6", "MonkeOnYT")]
 #endif
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
@@ -78,7 +78,7 @@ namespace QuestShadeUpdater
                 { Log.Warning("Boot-time updates paused for a day after 3 interrupted boots in a row."); return; }
                 File.WriteAllText(lockFile, DateTime.UtcNow.ToString("o"));
                 var work = Task.Run(Run);
-                bool finished = work.Wait(BudgetMs);
+                bool finished; try { finished = work.Wait(BudgetMs); } catch (AggregateException) { finished = true; } // no internet: that is not an interrupted start, so the marker below has to go too
                 if (!finished) { _givenUp = true; Log.Warning("GitHub is slow to answer, skipping the update check this launch"); }
                 TryDelete(lockFile);
                 TryDelete(strikesFile);

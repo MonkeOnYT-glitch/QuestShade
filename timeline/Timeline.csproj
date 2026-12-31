@@ -1,12 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <!-- Where the game's files are. Pass others with -p:MelonDir=... -p:Il2CppDir=... -p:ModsDir=... -->
-    <MelonDir Condition="'$(MelonDir)' == ''">C:\QSBuild\quest\ml</MelonDir>
+    <MelonDir Condition="'$(MelonDir)' == ''">C:\QSBuild\quest\ml6</MelonDir>
     <Il2CppDir Condition="'$(Il2CppDir)' == ''">C:\QSBuild\quest\ia</Il2CppDir>
     <ModsDir Condition="'$(ModsDir)' == ''">C:\QSBuild\game\Mods</ModsDir>
   </PropertyGroup>
@@ -16,7 +17,8 @@
     <None Remove="WorldRecording\Recorders\MarrowEntityRecorder.cs~RFaa8bab0.TMP" />
   </ItemGroup>
   <ItemGroup>
-    <!-- QuestShade: the PC user interface (timeline.assets) is left out, this copy only runs on Quest. -->
+    <!-- One DLL for Quest and PC: both interfaces are in it, the right one is picked when it starts. -->
+    <EmbeddedResource Include="Resources\timeline.assets" />
     <EmbeddedResource Include="Resources\timeline.quest.assets" />
     <EmbeddedResource Include="Resources\menu\*.png" />
     <EmbeddedResource Include="Resources\gore\*.png" LogicalName="TimelineGore.%(Filename)%(Extension)" />

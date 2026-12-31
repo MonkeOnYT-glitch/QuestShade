@@ -34,13 +34,12 @@ namespace QuestShade
         public override void OnInitializeMelon()
         {
             Log = LoggerInstance;
-            if (Application.platform != RuntimePlatform.Android) { Log.Warning("QuestShade is Quest only - it does nothing on PC"); return; }
             try
             {
                 Config.InitPaths();
                 _cfg.LoadAll();
 #if !THUNDERSTORE
-                FastRuntime.Start();
+                if (Plat.Quest) FastRuntime.Start();
 #endif
                 if (!CheckGame()) return;
                 Bans.Load(Config.Root, _cfg);
@@ -153,13 +152,13 @@ namespace QuestShade
             GameVersion.Set(v, _cfg.GameVersionMode);
             Log.Msg($"Game: BONELAB {GameVersion.Text}, {(GameVersion.Hotfix ? "hotfix build (careful start)" : "build from before the hotfix")}");
             if (!GameVersion.Hotfix) return true;
-            string exits = StartGuard.Unfinished(Config.Root) ? CrashReport.Exits() : null;
+            string exits = Plat.Quest && StartGuard.Unfinished(Config.Root) ? CrashReport.Exits() : null;
             StartGuard.Begin(Config.Root, Info.Version, CrashReport.ClosedByHand(exits));
             if (StartGuard.Last != null)
             {
                 if (CrashReport.ClosedByHand(exits)) Log.Msg("The last launch was closed before the game was up, at: " + StartGuard.Last + ". Android says it was closed, not a crash.");
                 else Log.Warning($"The last launch ended before the game was up, at: {StartGuard.Last}. {StartGuard.Verdict}");
-                Log.Msg("Last launches, says Android:\n" + exits);
+                if (exits != null) Log.Msg("Last launches, says Android:\n" + exits);
             }
             if (!StartGuard.SitOut) return true;
             Log.Warning("QuestShade is OFF for this launch because the last two ended while it was on. Please start the game once more after this and send that log: it says if the game crashes without QuestShade too.");
@@ -195,7 +194,7 @@ namespace QuestShade
             Frames.Update();
             FogPace.Back();
 #if !THUNDERSTORE
-            FastRuntime.Tick(_ready && InLevel(_fx.BoundCamera) ? _fx.BoundCamera : null, LoadingCard.Loading, _ready && (_cam.Recording || Streaming));
+            if (Plat.Quest) FastRuntime.Tick(_ready && InLevel(_fx.BoundCamera) ? _fx.BoundCamera : null, LoadingCard.Loading, _ready && (_cam.Recording || Streaming));
 #endif
             if (!_ready) { if (_out) TickBanned(Time.unscaledTime); else if (StartGuard.SitOut) StartGuard.TickOut(Time.unscaledTime); return; }
             StartGuard.In('U');
@@ -270,7 +269,7 @@ namespace QuestShade
                     try { BoneMenuUi.KeepMenusOffCamera(); } catch { }
                     try { BoneMenuUi.MenuInView(_fx.BoundTransform); } catch { } // finds the open menu, for Panels
                 }
-                Sharing.Tick(); Presence.Tick(_cfg, now); BanTick(now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (_boneLib) DlssMenu.Tick();
+                Sharing.Tick(); Presence.Tick(_cfg, now); BanTick(now); StreamSetup.Tick(); Dlss5.Tick(_cam.Recording || Streaming); if (Plat.PC) { _cam.PcTick(_cfg); RealShade.Tick(_cfg, _cam.Open); if (_boneLib) ReShadeMenu.Tick(); } if (_boneLib) DlssMenu.Tick();
                 if (Updater.Notice != null && _noticeAt < 0f) { Notify(Updater.Notice, 6f); Updater.Notice = null; }
                 if (!_justUpdatedChecked && now > 12f) { _justUpdatedChecked = true; ShowJustUpdated(); }
                 if (_noticeAt > 0f && now > _noticeAt && _startNotice != null) { Notify(_startNotice, 6f); _startNotice = null; _noticeAt = -1f; }
@@ -365,7 +364,7 @@ namespace QuestShade
             if (StartGuard.On) { Prof.EndFrame(); _ownMs = 0; return; } // the headset's own numbers and the look around for broken materials can wait until the start is over
             if (!LoadingCard.Loading) Refresh.Tick(_cfg.SmoothTurning, _cam.Recording, Time.unscaledDeltaTime);
             if (!LoadingCard.Loading) FarModels.Tick(_fx.BoundCamera, _cam.Open && _cam.LensCamera != null ? _cam.LensCamera : null);
-            LobbyMode.Tick(FusionLink.InLobby ? _cfg.FusionLight : _cfg.SoloLight && FusionLink.Present); EyeSize.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), _cfg.DynamicPerf);
+            LobbyMode.Tick(FusionLink.InLobby ? _cfg.FusionLight : _cfg.SoloLight && FusionLink.Present); if (!LoadingCard.Loading) { OthersFingers.Tick(LobbyMode.On); OthersHands.Tick(LobbyMode.On && FusionLink.Present); } EyeSize.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), _cfg.DynamicPerf);
             GameLoad.Tick(_fx.BoundCamera); PhysicsPace.Tick(!LoadingCard.Loading && InLevel(_fx.BoundCamera), FusionLink.InLobby);
             Timing.Tick();
             if (!LoadingCard.Loading) { long td = Prof.Now; Diag.Tick(Time.unscaledDeltaTime); Prof.Add("diagnostics", td); }
@@ -1194,9 +1193,22 @@ namespace QuestShade
             }
         }
 
+        // PC: the keyboard does the most used things too.
+        private void Keys()
+        {
+            if (_ctl.Key(_cfg, KeyCode.F7)) SetEffectsEnabled(!_cfg.Enabled);
+            if (_ctl.Key(_cfg, KeyCode.F8)) StepPreset(1);
+            if (_ctl.Key(_cfg, KeyCode.F6)) StepPreset(-1);
+            if (_ctl.Key(_cfg, KeyCode.F9)) ToggleCamera();
+            if (_ctl.Key(_cfg, KeyCode.F10)) TakePhoto();
+            if (_ctl.Key(_cfg, KeyCode.F11) && _cam.Open) _cam.CycleMode();
+            if (_ctl.Key(_cfg, KeyCode.R)) ToggleRecording();
+        }
+
         private void HandleInput()
         {
             _cam.MicOn = _cfg.RecordMic;
+            if (Plat.PC) Keys();
             _cam.ControlsHint = _cfg.ControllerShortcuts ? "Menu: QuestShade > Camera  (mode, flip, timer, vertical)" : "Trigger is off: take photos from QuestShade > Camera > Shoot";
             if (_handWanted != 0) TickCameraToHand(Time.unscaledTime);
             if (_cfg.QuickRecord && BetaOn && _ctl.Fired(_cfg.Record)) { if (_cam.Blocked && !_cam.Open) ToggleCamera(); else ToggleRecording(); }

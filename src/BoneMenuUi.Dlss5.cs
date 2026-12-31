@@ -34,6 +34,7 @@ namespace QuestShade
             var cfg = _cfg; var p = _page;
             p.RemoveAll(); _status = _info = null;
             if (Bans.Online) { Text(Bans.Short, Warn); if (Bans.Why.Length > 0) Text("Reason: " + Bans.Why, Soft); return; }
+            if (Plat.PC) { DrawPc(); return; }
             Text("Sends to a server, NOT LOCAL", Warn);
             Text("Fully optional. Off unless you turn it on", Soft);
             Text("When it's on, every new video and photo is sent by itself", Warn);
@@ -47,6 +48,11 @@ namespace QuestShade
             if (_down) p.CreateFunction("Queue for later", Color.green, () => BoneMenuUi.Notify(Dlss5.QueueLater() ?? "Nothing to queue", 4f));
             if (!cfg.DlssAuto) SendButtons(p, "");
             _status = Text(Dlss5.Status, Color.white);
+            Settings(p, cfg);
+        }
+
+        private static void Settings(Page p, Config cfg)
+        {
             p.CreateEnum("Look", Color.white, cfg.DlssLook, v =>
             {
                 cfg.DlssLook = (Dlss5.Look)v; var n = Dlss5.Looks[(int)cfg.DlssLook];
@@ -56,7 +62,7 @@ namespace QuestShade
             p.CreateInt("Strength % (100 = normal)", Green, Mathf.RoundToInt(cfg.DlssStrength * 100f), 10, 0, 200, v => { cfg.DlssStrength = v / 100f; cfg.SaveMenuSettings(); });
             p.CreateBool("Don't reconstruct face lighting", Color.white, cfg.DlssKeepFaces, v => { cfg.DlssKeepFaces = v; cfg.SaveMenuSettings(); });
             Text("On = faces keep the game's own light, the rest still gets DLSS 5", Soft);
-            p.CreateFunction("Stop sending", Color.white, () => Dlss5.Cancel());
+            p.CreateFunction(Plat.PC ? "Stop" : "Stop sending", Color.white, () => Dlss5.Cancel());
 
             var m = _more; m.RemoveAll();
             if (cfg.DlssAuto) SendButtons(m, " again");
@@ -71,13 +77,41 @@ namespace QuestShade
             p.CreatePageLink(m);
         }
 
+        // PC: no server. This PC does it, and what that takes has to be set up once.
+        private static void DrawPc()
+        {
+            var cfg = _cfg; var p = _page;
+            Text("STRONG PC REQUIRED.", Warn);
+            Text("Runs on this PC only, nothing is ever sent", Soft);
+            Text("NVIDIA RTX card needed. Your fps drops while it works", Soft);
+            _kept = Text(Kept(), Soft);
+            p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _redraw = true; });
+            if (!cfg.Dlss) return;
+            DlssLocal.LookOnce();
+            _info = Text(Info(), DlssLocal.Ready ? Soft : Warn);
+            if (!DlssLocal.Ready)
+            {
+                if (DlssLocal.Working) return;
+                if (!DlssLocal.HasKit) { p.CreateFunction($"Get the DLSS 5 kit ({DlssLocal.KitMB} MB, from our GitHub)", Color.green, DlssLocal.GetKit); return; }
+                Text("NVIDIA doesn't let us include it. Games with DLSS 5 have it", Soft);
+                Text("Put nvngx_dlssnr.dll in the BONELAB folder, or install such a game", Soft);
+                p.CreateFunction("Look for it again", Color.green, DlssLocal.LookAgain);
+                return;
+            }
+            p.CreateBool("Do new ones by itself", Green, cfg.DlssAuto, v => { Dlss5.Auto(v); _redraw = true; });
+            if (!cfg.DlssAuto) SendButtons(p, "");
+            _status = Text(Dlss5.Status, Color.white);
+            Settings(p, cfg);
+        }
+
         private static void SendButtons(Page p, string again)
         {
-            p.CreateFunction("Send my last video" + again, Color.green, () => Send(false));
-            p.CreateFunction("Send my last photo" + again, Color.green, () => Send(true));
+            string go = Plat.PC ? "Do my last " : "Send my last ";
+            p.CreateFunction(go + "video" + again, Color.green, () => Send(false));
+            p.CreateFunction(go + "photo" + again, Color.green, () => Send(true));
         }
         private static void Send(bool photo) { var no = Dlss5.Send(photo); if (no != null) BoneMenuUi.Notify(no, 3f); }
-        private static string Kept() => _cfg.DlssDeletePhoto ? "Normal videos are kept, normal photos get deleted when done" : "Your normal clip is kept, the DLSS 5 one comes back in 1080p";
+        private static string Kept() => _cfg.DlssDeletePhoto ? "Normal videos are kept, normal photos get deleted when done" : Plat.PC ? "Your normal clip is kept, the DLSS 5 one is saved next to it" : "Your normal clip is kept, the DLSS 5 one comes back in 1080p";
         private static string Info() => string.IsNullOrEmpty(Dlss5.Info) ? "Checking the server" : Dlss5.Info;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -86,12 +120,13 @@ namespace QuestShade
         {
             if (_page == null) return;
             if (_redraw) { _redraw = false; Draw(); return; }
-            if (_status == null || Time.unscaledTime < _next) return;
+            if ((_status == null && _info == null) || Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 0.5f;
             if (Menu.CurrentPage != _page) return;
             if (Time.unscaledTime > _ask) { _ask = Time.unscaledTime + 20f; Dlss5.AskInfo(); }
             if (Dlss5.Waits != _down) { Draw(); return; }
             if (_info != null && _info.ElementName != Info()) _info.ElementName = Info();
+            if (_status == null) return;
             var s = Dlss5.Status;
             if (_status.ElementName != s) _status.ElementName = s;
         }

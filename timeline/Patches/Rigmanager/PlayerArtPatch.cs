@@ -23,6 +23,8 @@ namespace Timeline.Patches.Rigmanager
         static Quaternion lastCapturedJawRot = Quaternion.identity;
         public static bool prevCapturedJaw = false;
 
+        private static int lastRun = -10;
+
         public static void Prefix(PlayerAvatarArt __instance)
         {
             // We are recording
@@ -31,6 +33,7 @@ namespace Timeline.Patches.Rigmanager
                 // One manager in control of the record loop. (Incase a player is for some reason recording in Fusion.)
                 if (__instance._openCtrlRig.manager.GetInstanceID() == Player.RigManager.GetInstanceID())
                 {
+                    lastRun = Time.frameCount;
                     if (!prevCapturedJaw) {
                         prevCapturedJaw = true;
                         MelonCoroutines.Start(WaitAndCollectJaw(__instance._openCtrlRig.manager.avatar.animator));
@@ -45,6 +48,13 @@ namespace Timeline.Patches.Rigmanager
                     // See RecordLoop comment for why this is done this way.
                     WorldPlayer.Instance.RecordLoop();
                 }
+            }
+        }
+
+        // QuestShade: the game can leave out the step above (seen on PC without a tracked headset). The take was empty and 0 seconds long then.
+        public static void LateUpdate() {
+            if (WorldPlayer.recording && Time.frameCount - lastRun > 3 && TimelineMainClass.timelineHolder != null) {
+                WorldPlayer.Instance.RecordLoop();
             }
         }
 

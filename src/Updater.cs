@@ -119,7 +119,7 @@ namespace QuestShade
             {
                 try
                 {
-                    var pv = AssemblyName.GetAssemblyName(PluginPath).Version; if (pv != null && pv >= new Version(1, 0, 5)) return false;
+                    var pv = AssemblyName.GetAssemblyName(PluginPath).Version; if (pv != null && pv >= new Version(1, 0, 6)) return false;
                     if (System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(PluginPath)).Contains("(test builds)")) return false;     // a tester's own one
                 }
                 catch { }

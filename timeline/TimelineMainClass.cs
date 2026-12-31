@@ -100,6 +100,7 @@ namespace Timeline
 
         public override void OnLateUpdate()
         {
+            Patches.Rigmanager.PlayerArtPatch.LateUpdate();
             TimelineGore.Mod.LateUpdate();
         }
         

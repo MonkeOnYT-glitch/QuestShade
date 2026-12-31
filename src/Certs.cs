@@ -54,7 +54,13 @@ namespace QuestShade
 
         public static SslClientAuthenticationOptions Options(string host = null)
         {
-            var o = new SslClientAuthenticationOptions { CertificateChainPolicy = Policy() };
+            var o = new SslClientAuthenticationOptions();
+            // PC has its certificates from Windows. The setting itself only exists since .NET 7 (Quest has 8), so it is asked for by name.
+            if (Plat.Quest)
+            {
+                var how = typeof(SslClientAuthenticationOptions).GetProperty("CertificateChainPolicy");
+                if (how != null) how.SetValue(o, Policy()); else Mod.Log.Warning("Certificates: this .NET can't take our own list");
+            }
             if (host != null) o.TargetHost = host;
             return o;
         }

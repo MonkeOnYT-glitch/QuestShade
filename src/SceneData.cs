@@ -111,6 +111,8 @@ namespace QuestShade
         }
 
         // Any thread. Sticks it to the end of the copy that goes to the server, and says how many bytes that added. attach = false: just clean up.
+        // The same video under another name (PC, where DLSS 5 works on a copy).
+        public static void Same(string was, string now) { if (_finished.TryRemove(Path.GetFileName(was), out var f)) _finished[Path.GetFileName(now)] = f; }
         public static long Attach(string video, bool attach)
         {
             if (!_finished.TryRemove(Path.GetFileName(video), out var f)) return 0;

@@ -11,8 +11,9 @@ namespace QuestShade
     // screen's refresh rate changes.
     internal static class PhysicsPace
     {
-        private static readonly float[] Rates = { 72f, 60f };
+        private static readonly float[] Rates = { 72f, 60f, 50f }; // the last one only in lobbies
         private static float _normal, _ema = -1f, _slow, _fast, _quiet; private static int _at = -1; private static bool _dead, _boost; private static float _boostAt; private static int _said;
+        public static bool FilmToo = false; // while recording, one step down as soon as the game can't keep up: every extra round costs the video pictures
         public static int Test = -2; // tests: -1 = never, 0.. = always this one
 
         public static void OnLevel() { _quiet = Time.unscaledTime + 6f; _ema = -1f; _slow = _fast = 0f; }
@@ -23,7 +24,7 @@ namespace QuestShade
             if (_dead) return;
             try
             {
-                float dt = Time.unscaledDeltaTime, now = Time.unscaledTime;
+                bool film = LensDetail.Filming; float dt = Time.unscaledDeltaTime, now = Time.unscaledTime;
                 if (Time.timeScale != 1f || dt <= 0f || dt > 0.4f) return; // paused, slow motion or a loading hitch: hands off
                 float step = Time.fixedDeltaTime;
                 int is_ = -1; for (int i = 0; i < Rates.Length; i++) if (Mathf.Abs(step * Rates[i] - 1f) < 0.004f) is_ = i;
@@ -33,9 +34,10 @@ namespace QuestShade
                 if (Test > -2) { if (Test != _at) Set(Test, "test"); return; }
                 if (!playing || now < _quiet) return;
                 _ema = _ema < 0f ? dt : Mathf.Lerp(_ema, dt, 0.04f);
-                float rate = _at < 0 ? 1f / _normal : Rates[_at]; int low = _at + 1, last = lobby || _ema > (_at == 1 ? 1f / 52f : 1f / 44f) ? Rates.Length - 1 : 0; // alone only when it is really far behind (a big map while recording)
+                float rate = _at < 0 ? 1f / _normal : Rates[_at]; int low = _at + 1, last = lobby ? 2 : (film && FilmToo) || _ema > (_at == 1 ? 1f / 52f : 1f / 44f) ? 1 : 0; // alone only when it is really far behind (a big map while recording)
                 while (low <= last && Rates[low] >= rate * 0.97f) low++;
-                _slow = low <= last && _ema * rate > (_at < 0 ? 1.2f : 1.35f) ? _slow + dt : 0f;
+                _slow = low <= last && _ema * rate > (_at < 0 ? 1.2f : film && !lobby ? 1.1f : 1.35f) ? _slow + dt : 0f;
+                if (_at == 1 && film && FilmToo) _fast = -1f; // stays until the video ends, so the feel doesn't change in the middle of it
                 float up = _at <= 0 ? 1f / _normal : Rates[_at - 1];
                 _fast = _at >= 0 && (_ema * up < 1.12f || _at > last) ? _fast + dt : 0f;
                 if (_slow > 2.5f) Set(low, $"{1f / _ema:0} fps");

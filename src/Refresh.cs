@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace QuestShade
@@ -21,7 +22,7 @@ namespace QuestShade
 
         public static void Tick(bool on, bool video, float dt)
         {
-            if (_dead) return;
+            if (_dead || Plat.PC) return; // on PC the headset's own software decides
             if (!on) { if (_lowered) Restore("switched off"); return; }
             if (video && !_lowered) { if (!_forVideo) { _forVideo = true; if (Lower("a video or stream is on")) return; } }
             else if (!video) _forVideo = false;
@@ -57,13 +58,16 @@ namespace QuestShade
 
         internal static float Hz()
         {
-            try { if (Unity.XR.Oculus.Performance.TryGetDisplayRefreshRate(out float r) && r > 30f) return r; } catch { }
+            if (Plat.Quest) try { float r = QuestHz(); if (r > 30f) return r; } catch { }
             try { return UnityEngine.XR.XRDevice.refreshRate; } catch { return 0f; }
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)] private static float QuestHz() => Unity.XR.Oculus.Performance.TryGetDisplayRefreshRate(out float r) ? r : 0f;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool QuestSet(float hz) => Unity.XR.Oculus.Performance.TrySetDisplayRefreshRate(hz);
+
         private static bool Set(float hz)
         {
-            try { return Unity.XR.Oculus.Performance.TrySetDisplayRefreshRate(hz); }
+            try { return QuestSet(hz); }
             catch (Exception e) { _dead = true; Mod.Log.Warning("Smooth turning isn't possible here: " + e.Message); return false; }
         }
 

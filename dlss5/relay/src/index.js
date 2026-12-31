@@ -69,7 +69,7 @@ export default {
     const r = route(req.method, url.pathname);
     if (!r) return json({ error: "Not found" }, 404);
     // Closing time: "npx wrangler deploy --var CLOSED:<until, in ms>" says "off" to everybody new, while clips that are being made or fetched go on. Ends by itself.
-    if (Date.now() < +(env.CLOSED || 0) && ["status", "new", "put"].includes(r.op)) return site({ text: '{"error":"off"}', status: 503 });
+    if (Date.now() < +(env.CLOSED || 0) && ["status", "new"].includes(r.op)) return site({ text: '{"error":"off"}', status: 503 });
     if (r.op === "status" && seen && Date.now() - seen.at < STATUS_MS) return site(seen);
     const size = +(req.headers.get("Content-Length") || NaN);
     if (r.body && !(size > 0 && size <= r.body)) return json({ error: "Too big" }, 413);

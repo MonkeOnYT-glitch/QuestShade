@@ -44,6 +44,10 @@ namespace QuestShade
         }
 
         public static int Size(ShadowRes q) => q == ShadowRes.Low ? 1024 : q == ShadowRes.Medium ? 1536 : q == ShadowRes.High ? 2048 : 3072;
+        // Soft edges: how far apart the points are that they look at. More quality = more of them, so shapes keep their fingers and the edge gets narrower.
+        // (Until 2.7.2 it was 2.3 cm whatever the quality said.) When the game can't keep up it is never finer than that.
+        private static float SoftGap(ShadowRes q) => q == ShadowRes.Low ? 0.0313f : q == ShadowRes.Medium || Perf.Level >= 1 ? 0.0234f : q == ShadowRes.High ? 0.0156f : 0.0117f;
+        private static int SoftLight(ShadowRes q) => q == ShadowRes.Low ? 256 : q == ShadowRes.Medium || Perf.Level >= 1 ? 340 : q == ShadowRes.High ? 512 : 684;
         public static bool Available => ShaderPack.ShadowCaster != null && Layer >= 0;
 
         public static void Off()
@@ -83,8 +87,8 @@ namespace QuestShade
             Fast.Sides(dir, out var right, out var up);
             var ht = head.transform; Vector3 hp = ht.position, ahead = ht.forward; // (flat, so never longer than 1)
             float ax = ahead.x, az = ahead.z, texel = 2f * range / res;
-            // Soft edges look at points 2.3 cm apart, crisp ones at every dot.
-            _few = SoftOn ? Mathf.Clamp(4 * (int)Math.Round(2f * range / (4f * 0.0234f)), 256, 1712) : 0;
+            // Soft edges look at points 1.2 to 3.1 cm apart, crisp ones at every dot.
+            _few = SoftOn ? Mathf.Clamp(4 * (int)Math.Round(2f * range / (4f * SoftGap(cfg.ShadowQuality))), 256, 1712) : 0;
             Vector3 center = Snap(hp.x + ax * range * 0.5f, hp.y, hp.z + az * range * 0.5f, right, up, dir, _few > 0 ? 2f * range / _few : texel, out float cz);
             float back = depth * 0.5f; _view = Fast.View(center.x - dir.x * back, center.y - dir.y * back, center.z - dir.z * back, right, up, dir);
             if (_projFor != range) { _projFor = range; var p = Matrix4x4.Ortho(-range, range, -range, range, 0.02f, depth); _toMap = Fast.From(GL.GetGPUProjectionMatrix(p, true)); _toUv = Fast.From(ScaleBias * p); }
@@ -237,7 +241,7 @@ namespace QuestShade
             bool lamp = l == null && Lamps.On;
             if (l == null && !lamp) { _flStrength = 0f; Shader.SetGlobalVector(FLPosId, Vector4.zero); return; }
             // Soft edges only look at every third dot of 1024.
-            int res = SoftOn ? 340 : 1024;
+            int res = SoftOn ? SoftLight(cfg.ShadowQuality) : 1024;
             if (_flRt != null && _flRt.width != res) { _flRt.Release(); UnityEngine.Object.Destroy(_flRt); _flRt = null; }
             if (_flRt == null)
             {

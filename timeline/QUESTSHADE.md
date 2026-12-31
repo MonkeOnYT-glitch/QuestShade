@@ -2,7 +2,7 @@
 
 This folder is [Timeline Overhaul](https://d3adlight.github.io/Timeline-Overhaul/) by **d3adlight**, which is based on
 **Timeline** by **notnotnotswipez**. It is here with d3adlight's permission and under the MIT license in `LICENSE.txt`.
-Want the full mod on its own, also for PC? Get it from [d3adlight's page](https://d3adlight.github.io/Timeline-Overhaul/).
+Want the full mod on its own? Get it from [d3adlight's page](https://d3adlight.github.io/Timeline-Overhaul/).
 
 QuestShade carries the built `Timeline.dll` inside its own DLL and starts it when you don't have a Timeline mod yourself
 (`src/TimelineHost.cs`). Changes made for that, all marked with `QuestShade:` in the code:
@@ -14,7 +14,7 @@ QuestShade carries the built `Timeline.dll` inside its own DLL and starts it whe
 - Saving or loading a scene tells QuestShade its name, so the camera and effect keyframes get saved with it (`SaveManager`).
 - Scenes keep their real speed below 30 fps, so they stay together with the voices.
 - It loads before MelonLoader looks through the mods, so add-ons like Timeline Colliders find it.
-- The user interface for PC is left out.
+- It is built for .NET 6, so the same file runs on Quest and on PC.
 - Its own updater (Timeline > Updates) is left out: this copy gets updated together with QuestShade.
 
 Version here: Timeline Overhaul 0.7.2 (branch `faster-loading`, commit `d2746b3b`).

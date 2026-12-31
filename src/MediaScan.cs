@@ -10,11 +10,11 @@ namespace QuestShade
         public static string Notice;
 
         public static string QuestName(string ext, DateTime t, string tag = null)
-            => $"com.StressLevelZero.BONELAB-{t:yyyyMMdd-HHmmss}{(t.Millisecond > 0 && ext == "png" ? "-" + t.Millisecond.ToString("000") : "")}{tag}.{ext}";
+            => $"{(Plat.PC ? "BONELAB" : "com.StressLevelZero.BONELAB")}-{t:yyyyMMdd-HHmmss}{(t.Millisecond > 0 && ext == "png" ? "-" + t.Millisecond.ToString("000") : "")}{tag}.{ext}";
 
         public static void Scan(string path)
         {
-            if (_broken || string.IsNullOrEmpty(path)) return;
+            if (Plat.PC || _broken || string.IsNullOrEmpty(path)) return;
             System.Threading.Tasks.Task.Run(() =>
             {
                 try { Ask(path); Mod.Log.Msg("Gallery: added " + System.IO.Path.GetFileName(path)); }
