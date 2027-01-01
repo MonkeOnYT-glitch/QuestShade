@@ -630,8 +630,7 @@ namespace QuestShade
 
             _cam.depth = head.depth - 1;
             _appliedFov = -1f; _appliedNear = -1f;
-            _cam.farClipPlane = cfg.FarClip > 0f ? cfg.FarClip : head.farClipPlane;
-            _fullFar = _cam.farClipPlane;
+            ResetFar(cfg, head);
             _cam.clearFlags = head.clearFlags;
             _cam.backgroundColor = head.backgroundColor;
             _cam.allowHDR = false;
@@ -842,7 +841,7 @@ namespace QuestShade
             int pfps = Perf.PreviewFps(cfg.PreviewFps, HoldingHand != 0);
             float step = pfps > 0 ? 1f / pfps : float.MaxValue;
             bool render = _accum >= step && !Hidden && cfg.PreviewEnabled && !(Perf.Hitch(dt) && _accum < step * 2f) && ScreenInView(head); // after a stutter it waits one turn at most
-            if (render) SetFar(Mathf.Min(_fullFar, PreviewFar));
+            if (render) SetFar(_fullFar > 0f ? Mathf.Min(_fullFar, PreviewFar) : PreviewFar);
             if (render) { _accum = Mathf.Min(_accum - step, step); _previewRendered = _previewHQ; }
             if (_cam.enabled != render) _cam.enabled = render;
         }

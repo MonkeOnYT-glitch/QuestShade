@@ -45,9 +45,31 @@ namespace QuestShade
             _handBack = back > _handBack ? back : Mathf.MoveTowards(_handBack, back, dt * 0.4f);
             return Mathf.Max(minDist, want - _handBack);
         }
-        private float _fullFar = 1000f;
+        // How far this camera sees. The sky is often a huge dome or ring of clouds, and a near view limit cuts a round hole into it (most visible when
+        // zoomed out). So the lens itself always reaches as far as your eyes do, and a shorter distance only skips whole things that are further
+        // away. Something you are inside of, like a sky dome, is never skipped.
+        private float _fullFar, _skipFar = -1f;
         private const float PreviewFar = 200f;
-        private void SetFar(float f) { if (_cam != null && Mathf.Abs(_cam.farClipPlane - f) > 0.5f) _cam.farClipPlane = f; }
+        private static Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<float> _skip;
+        private void ResetFar(Config cfg, Camera head)
+        {
+            _cam.farClipPlane = Mathf.Max(head.farClipPlane, cfg.FarClip);
+            _fullFar = Plat.Quest && cfg.FarClip > 0f ? cfg.FarClip : 0f; // 0 = everything
+            _skipFar = -1f; SetFar(_fullFar);
+        }
+        private void SetFar(float f)
+        {
+            if (!Plat.Quest) f = 0f; // a PC has no trouble drawing all of it
+            if (_cam == null || Mathf.Abs(_skipFar - f) < 0.5f) return;
+            _skipFar = f;
+            try
+            {
+                _skip ??= new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<float>(32);
+                for (int i = 0; i < 32; i++) _skip[i] = f;
+                _cam.layerCullDistances = _skip; _cam.layerCullSpherical = true;
+            }
+            catch (Exception e) { Mod.Log.Warning("View distance: " + e.Message); }
+        }
 
         // Can you see any of the camera's screens (on the camera, floating above it, on your wrist)? If not, nothing is drawn for them.
         private bool ScreenInView(Camera head)
