@@ -11,7 +11,7 @@ namespace QuestShade
     internal sealed partial class VideoRecorder
     {
         public static bool OwnThread = true; // ini only
-        private int MaxBuffers => Stream == null && _fps > 30 ? 10 : 8; // covers in-flight zero-copy GPU readbacks + queued worker frames
+        private int MaxBuffers => Plat.PC && _fps > 60 ? 20 : Stream == null && _fps > 30 ? 10 : 8; // covers in-flight zero-copy GPU readbacks + queued worker frames
         private static bool _stuck; // the encoder never came back: its handles can't be touched again until the game restarts
         private readonly object _jobLock = new object(), _pcmLock = new object();
         private readonly Queue<(IntPtr buf, int size, long pts)> _jobs = new Queue<(IntPtr, int, long)>();

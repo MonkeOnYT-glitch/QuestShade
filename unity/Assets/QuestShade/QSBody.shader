@@ -94,5 +94,42 @@ Shader "Hidden/QuestShade/Body"
             half4 Frag(V i) : SV_Target { return 0; }
             ENDHLSL
         }
+        // PC only: BONELAB's shading there (HBAO) draws depth and surface directions first, and whatever isn't in that stays invisible.
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode" = "DepthNormals" }
+            Cull Back ZWrite On
+            HLSLPROGRAM
+            #pragma only_renderers d3d11
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_local _ QS_STEREO_MULTIVIEW QS_STEREO_INSTANCING
+            #if defined(QS_STEREO_MULTIVIEW)
+                #define STEREO_MULTIVIEW_ON
+            #elif defined(QS_STEREO_INSTANCING)
+                #define STEREO_INSTANCING_ON
+            #endif
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/EncodeNormalsTexture.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+                half4 _Color;
+                half4 _Emission;
+            CBUFFER_END
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct V { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
+            V Vert(A v)
+            {
+                V o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                float3 n = normalize(TransformObjectToWorldNormal(v.normalOS)); o.normalWS = n;
+                o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
+                return o;
+            }
+            half4 Frag(V i) : SV_Target { return half4(EncodeWSNormalForNormalsTex(normalize(i.normalWS)), 0); }
+            ENDHLSL
+        }
     }
 }

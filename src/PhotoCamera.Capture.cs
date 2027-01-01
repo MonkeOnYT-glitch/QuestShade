@@ -44,7 +44,7 @@ namespace QuestShade
             return s;
         }
 
-        private static int Kbps(Config cfg) => cfg.RecordFps > 30 ? Mathf.Min(60000, cfg.RecordBitrateKbps * (30 + cfg.RecordFps) / 60) : cfg.RecordBitrateKbps; // 60 fps: half as much again. Pictures that are closer together have less that is new in them
+        private static int Kbps(Config cfg) => cfg.RecordFps > 30 ? Mathf.Min(Plat.PC ? 150000 : 60000, cfg.RecordBitrateKbps * (30 + cfg.RecordFps) / 60) : cfg.RecordBitrateKbps; // 60 fps: half as much again. Pictures that are closer together have less that is new in them
         // PC: the next video's encoder is made ready while the camera is out (PcEncoder.cs).
         private float _readyAt; private bool _gotReady;
         public void PcTick(Config cfg)

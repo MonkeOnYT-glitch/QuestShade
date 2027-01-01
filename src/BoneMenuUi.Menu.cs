@@ -99,7 +99,8 @@ namespace QuestShade
 
             if (Plat.PC) { over.CreateFloat("Overlay strength", Color.white, cfg.OverlayStrength, 0.1f, 0f, 1f, v => { cfg.OverlayStrength = v; Save(); mod.ReapplyEffects(); }); InputMenu.Build(cam, mod, cfg); }
             var set = cam.CreatePage("Camera settings", Color.white, 0, true);
-            set.CreateInt("Video fps", Color.white, cfg.RecordFps, 5, 15, 60, v => { cfg.RecordFps = v; Save(); Notify(v > 30 ? "Takes effect on your next video. Above 30 costs more fps while recording." : "Takes effect on your next video.", 2.5f); });
+            if (Plat.PC) PcVideo(set, cfg, Save);
+            else set.CreateInt("Video fps", Color.white, cfg.RecordFps, 5, 15, 60, v => { cfg.RecordFps = v; Save(); Notify(v > 30 ? "Takes effect on your next video. Above 30 costs more fps while recording." : "Takes effect on your next video.", 2.5f); });
             set.CreateBool("Vertical video (9:16)", Color.white, cfg.Vertical, v => { cfg.Vertical = v; Save(); });
             set.CreateBool("Microphone", Color.white, cfg.RecordMic, v => mod.SetMic(v));
             set.CreateInt("Photo timer (s)", Color.white, cfg.PhotoTimer, 1, 0, 10, v => { cfg.PhotoTimer = v; Save(); });
@@ -109,6 +110,25 @@ namespace QuestShade
             set.CreateBool("Camera light", Warm, cfg.CamLight, v => { cfg.CamLight = v; Save(); });
             Help(set, "How to use the camera", "Squeeze grip on a handle to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. " + (Plat.PC ? "Everything saves to QuestShade in your Pictures and Videos folders. Keyboard: F10 photo, R record, F9 camera." : "Everything saves to your Quest gallery."));
             if (Plat.PC) { ExtrasPages(cam, mod, cfg); FilmPage(cam, mod, cfg); } // no "More" page there
+        }
+
+        // PC only: how big videos are and how many pictures a second they have. Press to go to the next one.
+        private static void PcVideo(Page set, Config cfg, Action save)
+        {
+            FunctionElement size = null, speed = null;
+            string Size() => "Video resolution: " + cfg.PcSize; string Speed() => $"Video frame rate: {cfg.RecordFps} FPS";
+            size = set.CreateFunction(Size(), Color.cyan, () =>
+            {
+                cfg.SetPcSize(Config.PcSizes[(Array.IndexOf(Config.PcSizes, cfg.PcSize) + 1) % Config.PcSizes.Length]); save(); size.ElementName = Size();
+                Notify(cfg.PcSize == "4K" ? "Videos: 4K. Needs a strong PC and makes big files." : "Videos: " + cfg.PcSize, 2.5f);
+            });
+            speed = set.CreateFunction(Speed(), Color.cyan, () =>
+            {
+                int next = Array.Find(Config.PcSpeeds, s => s > cfg.RecordFps); cfg.RecordFps = next > 0 ? next : Config.PcSpeeds[0]; save(); speed.ElementName = Speed();
+                // A video can't have more pictures than the game makes.
+                float hz = ShaderPack.HeadsetActive ? UnityEngine.XR.XRDevice.refreshRate : 0f;
+                Notify(hz > 1f && hz < cfg.RecordFps - 1 ? $"Videos: {cfg.RecordFps} FPS. Your headset runs at {hz:0} Hz, so you get {hz:0} at most. Set it to {cfg.RecordFps} Hz or more in your headset's PC app." : $"Videos: {cfg.RecordFps} FPS", hz > 1f && hz < cfg.RecordFps - 1 ? 6f : 2.5f);
+            });
         }
 
         // ---------- Livestream ----------

@@ -194,6 +194,7 @@ namespace QuestShade
             if (!open || Time.unscaledTime > _primeUntil) { if (_small != null) { UnityEngine.Object.Destroy(_small); UnityEngine.Object.Destroy(_big); _small = _big = null; } return; }
             if (Time.unscaledTime < _primeNext) return; _primeNext = Time.unscaledTime + 0.5f;
             var cfg = _cfg;
+            if (_small != null && _small.width != (cfg.RecordWidth & ~15)) { UnityEngine.Object.Destroy(_small); _small = null; _primeUntil = Time.unscaledTime + 25f; } // another video size was picked
             _small ??= Picture(cfg.RecordWidth & ~15, cfg.RecordHeight & ~1); _big ??= Picture(cfg.PhotoWidth, cfg.PhotoHeight);
             Paint(_small, false); Paint(_big, false);
         }

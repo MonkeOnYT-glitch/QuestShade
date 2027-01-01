@@ -363,12 +363,12 @@ namespace QuestShade
             var modeStr = ini.Str("Camera", "Mode", "Hand");
             DefaultMode = Enum.TryParse<CamMode>(modeStr, true, out var dm) ? dm : CamMode.Hand;
             PreviewEnabled = ini.Bool("Camera", "Preview", true);
-            RecordFps = Mathf.Clamp(ini.Int("Camera", "RecordFps", 60), 10, 60);
+            RecordFps = Mathf.Clamp(ini.Int("Camera", "RecordFps", 60), 10, Plat.PC ? 120 : 60);
             _fpsMigrated = !ini.HasKey("Camera", "RecordFpsDefault60"); // 2.0.40: 60 once for everyone, after that it stays how you set it
             if (_fpsMigrated) RecordFps = 60;
             VideoRecorder.OwnThread = ini.Bool("Camera", "EncoderThread", true); // ini only: false = encode on the game's own thread, like before 2.0.29
             var br = (ini.Str("Camera", "RecordBitrate", "auto") ?? "auto").Trim();
-            _wantKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, 60000) : 0;
+            _wantKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, Plat.PC ? 150000 : 60000) : 0;
             _wantSS = Mathf.Clamp(ini.Float("Camera", "RecordSupersample", 1f), 1f, 2f);
             VideoSize(ini.Str("Camera", "RecordQuality", "ultra"));
             RecordGameAudio = ini.Bool("Camera", "RecordGameAudio", true);
@@ -384,9 +384,21 @@ namespace QuestShade
         }
 
         private int _wantKbps; private float _wantSS = 1f;
+        // PC only: the player picks the size and the speed of videos (Camera settings). A Quest keeps its own, see VideoSize.
+        public static readonly string[] PcSizes = { "480p", "720p", "1080p", "4K" }; public static readonly int[] PcSpeeds = { 24, 30, 60, 120 };
+        public string PcSize = "720p";
+        public void SetPcSize(string wanted)
+        {
+            string q = (wanted ?? "").Trim(); if (q.Equals("2160p", StringComparison.OrdinalIgnoreCase)) q = "4K";
+            PcSize = Array.Find(PcSizes, s => s.Equals(q, StringComparison.OrdinalIgnoreCase)) ?? "720p"; int kbps;
+            (RecordWidth, RecordHeight, kbps) = PcSize switch { "480p" => (848, 480, 10000), "1080p" => (1920, 1080, 34000), "4K" => (3840, 2160, 60000), _ => (1280, 720, 24000) };
+            RecordSupersample = Mathf.Min(_wantSS, PcSize == "4K" ? 1f : 2f);
+            RecordBitrateKbps = _wantKbps > 0 ? _wantKbps : kbps;
+        }
         // Never above 720p, on any headset and whatever the ini says: 1080p took the game from 45 to 25 fps while recording. DLSS 5 on the PC makes 1080p of it.
         private void VideoSize(string wanted)
         {
+            if (Plat.PC) { SetPcSize(wanted); return; }
             var q = (wanted ?? "ultra").Trim().ToLowerInvariant();
             int autoKbps;
             long budget = Device.RecordPixelBudget;
@@ -738,7 +750,7 @@ namespace QuestShade
             SetKey("Camera", "RecordGameAudio", RecordGameAudio ? "true" : "false");
             SetKey("Camera", "AudioDefaultOn", "true");
             SetKey("Camera", "RecordMic", RecordMic ? "true" : "false");
-            SetKey("Camera", "RecordFps", RecordFps.ToString()); SetKey("Camera", "RecordFpsDefault60", "true");
+            SetKey("Camera", "RecordFps", RecordFps.ToString()); if (Plat.PC) SetKey("Camera", "RecordQuality", PcSize); SetKey("Camera", "RecordFpsDefault60", "true");
             SetKey("Camera", "MicDefaultOn", "true");
             if (Plat.PC) { SetKey("Camera", "MicDevice", MicDevice); SetKey("Camera", "MicVolume", F(MicVolume)); SetKey("Controls", "Keyboard", Keyboard ? "true" : "false"); }
             SetKey("Camera", "PhotoTimer", PhotoTimer.ToString());

@@ -319,7 +319,7 @@ namespace QuestShade
         public unsafe void SubmitFrame(RenderTexture src, float shotAt, SceneData.Fly scene = null)
         {
             if (!Recording || src == null) { SceneData.Drop(scene); return; }
-            if (_pending.Count >= (Stream == null && _fps > 30 ? 6 : 4)) { Interlocked.Increment(ref _dropped); SceneData.Drop(scene); return; }
+            if (_pending.Count >= (Plat.PC && _fps > 60 ? 12 : Stream == null && _fps > 30 ? 6 : 4)) { Interlocked.Increment(ref _dropped); SceneData.Drop(scene); return; }
             int frameBytes = _stride * _slice * 3 / 2;
             IntPtr buf = IntPtr.Zero;
             if (_worker != null && _directReadback)
