@@ -105,9 +105,9 @@ namespace QuestShade
             var node = _propHand == 1 ? XRNode.LeftHand : XRNode.RightHand;
             if (held && now < _settleUntil && TryHandPose(head, node, out var hp, out var hr))
             {
-                var rigRot = hr * Quaternion.Euler(cfg.GripAngle, 0f, 0f);
-                _devRot = rigRot;
-                _devPos = hp - rigRot * (_propHand == 1 ? _modelHandleL : Vector3.zero);
+                // The game pulls its own grip into the hand for a moment. The camera stays how it was grabbed.
+                if (!_settling) { var i = Quaternion.Inverse(hr); _settleRot = i * _devRot; _settlePos = i * (_devPos - hp); }
+                _devRot = hr * _settleRot; _devPos = hp + hr * _settlePos;
                 _settling = true;
             }
             else
@@ -133,7 +133,7 @@ namespace QuestShade
             Feedback?.Invoke(null, false);
         }
 
-        private float _settleUntil; private bool _settling;
+        private float _settleUntil; private bool _settling; private Vector3 _settlePos; private Quaternion _settleRot = Quaternion.identity;
         private float _notHeldFor; private bool _braked;
 
         public delegate bool PoseFn(int index, out Vector3 pos, out Quaternion rot);

@@ -11,7 +11,7 @@ namespace QuestShade
 {
     internal sealed partial class PhotoCamera
     {
-        private const float HandleReach = 0.16f, BodyReach = 0.09f, SnapTime = 0.07f;
+        private const float BodyReach = 0.09f, SnapTime = 0.07f;
         private Vector3 _grabPosC; private Quaternion _grabRotC = Quaternion.identity;
 
         private void UpdateGrab(Config cfg, Camera head, bool gripL, bool gripR)
@@ -26,49 +26,41 @@ namespace QuestShade
                 if (now < _grabCheckUntil && HandBusySafe(_held + 1)) { DropHold(cfg, true); return; }
                 if (Hidden || !(_held == 0 ? gripL : gripR)) { DropHold(cfg, false); return; }
                 int other = 1 - _held;
-                if ((other == 0 ? downL : downR) && Reach(head, other, out int handle) < float.MaxValue) StartHold(cfg, head, other, handle);
+                if ((other == 0 ? downL : downR) && Reach(head, other) < float.MaxValue) StartHold(cfg, head, other, false);
                 return;
             }
             if (Hidden || !_hasDevicePose || (!downL && !downR)) return;
 
-            int bestHand = -1, bestHandle = 0; float best = float.MaxValue;
+            int bestHand = -1; float best = float.MaxValue;
             for (int h = 0; h < 2; h++)
             {
                 if (h == 0 ? !downL : !downR) continue;
                 if (HandBusySafe(h + 1)) continue;
-                float d = Reach(head, h, out int handle);
-                if (d < best) { best = d; bestHand = h; bestHandle = handle; }
+                float d = Reach(head, h);
+                if (d < best) { best = d; bestHand = h; }
             }
-            if (bestHand >= 0) StartHold(cfg, head, bestHand, bestHandle);
+            if (bestHand >= 0) StartHold(cfg, head, bestHand, false);
         }
 
-        private float Reach(Camera head, int h, out int handle)
+        // How far this hand is from the camera, whichever part of it is the closest.
+        private float Reach(Camera head, int h)
         {
-            handle = h == 0 ? 1 : 0;
             if (!TryHandPose(head, h == 0 ? XRNode.LeftHand : XRNode.RightHand, out var hp, out _)) return float.MaxValue;
             var local = Quaternion.Inverse(_devRot) * (hp - _devPos);
-            if (_model != null)
-            {
-                float dR = local.magnitude, dL = (local - _modelHandleL).magnitude;
-                handle = dL < dR ? 1 : 0;
-                float d = Mathf.Min(dR, dL);
-                if (d <= HandleReach) return d;
-                float db = (_modelBounds.ClosestPoint(local) - local).magnitude;
-                return db <= BodyReach ? HandleReach + db : float.MaxValue;
-            }
-            var body = new Bounds(Vector3.zero, new Vector3(0.3f, 0.2f, 0.05f));
+            var body = _model != null ? _modelBounds : new Bounds(Vector3.zero, new Vector3(0.3f, 0.2f, 0.05f));
             float dd = (body.ClosestPoint(local) - local).magnitude;
             return dd <= BodyReach ? dd : float.MaxValue;
         }
 
-        private void StartHold(Config cfg, Camera head, int h, int handle)
+        // It stays exactly how you grabbed it. Only from the menu ("put it in my hand") it goes to a handle, since it can be anywhere then.
+        private void StartHold(Config cfg, Camera head, int h, bool toHandle)
         {
             if (!TryHandPose(head, h == 0 ? XRNode.LeftHand : XRNode.RightHand, out var hp, out var hr)) return;
             Quaternion rigRot; Vector3 rigPos;
-            if (_model != null)
+            if (toHandle && _model != null)
             {
                 rigRot = hr * Quaternion.Euler(cfg.GripAngle, 0f, 0f);
-                rigPos = hp - rigRot * (handle == 1 ? _modelHandleL : Vector3.zero);
+                rigPos = hp - rigRot * (h == 0 ? _modelHandleL : Vector3.zero);
             }
             else { rigRot = _devRot; rigPos = _devPos; }
 
@@ -90,7 +82,7 @@ namespace QuestShade
             _grabAt = Time.unscaledTime;
             _grabCheckUntil = _grabAt + 0.3f;
             ControlsDebug.Event($"camera grabbed by {(h == 0 ? "left" : "right")} hand");
-            Mod.Log.Msg($"Camera grabbed ({(h == 0 ? "left" : "right")} hand, {(handle == 1 ? "left" : "right")} handle{(_grabOnHand ? "" : ", controller pose")})");
+            Mod.Log.Msg($"Camera grabbed ({(h == 0 ? "left" : "right")} hand{(toHandle ? ", on the handle" : "")}{(_grabOnHand ? "" : ", controller pose")})");
             Feedback?.Invoke(null, h == 0);
         }
 
@@ -151,6 +143,29 @@ namespace QuestShade
             _screen.transform.localScale = new Vector3(selfie ? -Mathf.Abs(s.x) : Mathf.Abs(s.x), s.y, 1f);
         }
 
+        // A Quest says where a controller points. OpenXR (every headset on PC) says how it's held instead, and that direction goes up along the handle, about
+        // 60 degrees off. It has where it points as well, under another name, and the difference between the two never changes for a controller.
+        private readonly Quaternion[] _tilt = new Quaternion[2]; private readonly float[] _tiltAt = new float[2]; private readonly int[] _tiltState = new int[2];
+        private static readonly string[] PointNames = { "PointerRotation", "pointerRotation" };
+        private Quaternion Tilt(InputDevice dev, Quaternion held, int h)
+        {
+            float now = Time.unscaledTime;
+            if (_tiltState[h] != 0 && now < _tiltAt[h]) return _tilt[h];
+            _tiltAt[h] = now + 5f; string name = dev.name ?? ""; bool found = false; var t = Quaternion.identity;
+            foreach (var n in PointNames)
+            {
+                Quaternion p;
+                try { if (!dev.TryGetFeatureValue(new InputFeatureUsage<Quaternion>(n), out p)) continue; } catch { continue; }
+                float size = p.x * p.x + p.y * p.y + p.z * p.z + p.w * p.w, was = held.x * held.x + held.y * held.y + held.z * held.z + held.w * held.w;
+                if (size < 0.9f || size > 1.1f || was < 0.9f) continue; // (not tracked yet)
+                t = Quaternion.Inverse(held) * p; found = Quaternion.Angle(Quaternion.identity, t) < 100f; if (found) break;
+            }
+            if (!found) { if (_tiltState[h] == 2) return _tilt[h]; t = name.Contains("OpenXR") ? Quaternion.Euler(60f, 0f, 0f) : Quaternion.identity; }
+            _tilt[h] = t; int state = found ? 2 : 1;
+            if (_tiltState[h] != state) { _tiltState[h] = state; var e = t.eulerAngles; Mod.Log.Msg($"Camera: {(h == 1 ? "right" : "left")} controller '{name}' points {e.x:0}, {e.y:0}, {e.z:0} degrees from how it's held ({(found ? "from the headset" : "usual value")})"); }
+            return t;
+        }
+
         private bool TryHandPose(Camera head, XRNode node, out Vector3 pos, out Quaternion rot)
         {
             pos = default; rot = default;
@@ -180,6 +195,7 @@ namespace QuestShade
             var R = ht.rotation * Quaternion.Inverse(hr);
             pos = ht.position + R * (lp - hp);
             rot = R * lr;
+            if (Plat.PC) rot *= Tilt(dev, lr, node == XRNode.RightHand ? 1 : 0);
             return true;
         }
     }

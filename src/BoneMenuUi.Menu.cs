@@ -108,7 +108,7 @@ namespace QuestShade
             set.CreateFloat("Gunshots shake the camera (0 = off)", Color.white, cfg.GunShake, 0.25f, 0f, 2f, v => { cfg.GunShake = v; Save(); });
             set.CreateFloat("Fisheye", Color.white, cfg.Fisheye, 0.1f, 0f, 1f, v => { cfg.Fisheye = v; Save(); });
             set.CreateBool("Camera light", Warm, cfg.CamLight, v => { cfg.CamLight = v; Save(); });
-            Help(set, "How to use the camera", "Squeeze grip on a handle to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. " + (Plat.PC ? "Everything saves to QuestShade in your Pictures and Videos folders. Keyboard: F10 photo, R record, F9 camera." : "Everything saves to your Quest gallery."));
+            Help(set, "How to use the camera", "Squeeze grip anywhere on it to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. " + (Plat.PC ? "Everything saves to QuestShade in your Pictures and Videos folders. Keyboard: F10 photo, R record, F9 camera." : "Everything saves to your Quest gallery."));
             if (Plat.PC) { ExtrasPages(cam, mod, cfg); FilmPage(cam, mod, cfg); } // no "More" page there
         }
 

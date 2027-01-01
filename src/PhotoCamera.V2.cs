@@ -55,7 +55,7 @@ namespace QuestShade
             if (!Open || Hidden || head == null || HandBusySafe(hand)) return false;
             if (!_hasDevicePose) { SpawnPose(head, out _devPos, out _devRot); _hasDevicePose = true; }
             _flying = false;
-            StartHold(cfg, head, hand - 1, hand == 1 ? 1 : 0);
+            StartHold(cfg, head, hand - 1, true);
             if (_held != hand - 1) return false;
             _sticky = _held; _stickyArmed = false;
             return true;
@@ -65,7 +65,7 @@ namespace QuestShade
             if (_held < 0 || _sticky != _held) { _sticky = -1; return false; }
             if (Hidden) { _sticky = -1; return false; }
             int other = 1 - _held;
-            if ((other == 0 ? downL : downR) && !HandBusySafe(other + 1) && Reach(head, other, out int handle) < float.MaxValue) { _sticky = -1; StartHold(cfg, head, other, handle); return true; }
+            if ((other == 0 ? downL : downR) && !HandBusySafe(other + 1) && Reach(head, other) < float.MaxValue) { _sticky = -1; StartHold(cfg, head, other, false); return true; }
             if (_held == 0 ? downL : downR) _stickyArmed = true;
             if (_stickyArmed && !(_held == 0 ? gripL : gripR)) { _sticky = -1; DropHold(cfg, false); }
             return true;
