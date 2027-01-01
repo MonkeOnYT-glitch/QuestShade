@@ -6,7 +6,7 @@
 <title>QuestShade</title>
 <meta name="description" content="ReShade-style effects and a grab-and-film camera for BONELAB on Quest and PC. Free MelonLoader mod.">
 <meta property="og:title" content="QuestShade: ReShade for BONELAB on Quest">
-<meta property="og:description" content="Colour grading, bloom, depth of field and a camera you can grab and film with. Straight to your Quest gallery. Now with optional DLSS 5 for your clips.">
+<meta property="og:description" content="Colour grading, bloom, depth of field and a camera you can grab and film with. Straight to your Quest gallery. On PC with optional DLSS 5 for your clips.">
 <meta property="og:image" content="https://monkeonyt-glitch.github.io/QuestShade/media/poster-v3.jpg">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="icon" href="icon.png">
@@ -155,9 +155,6 @@
   .ba { touch-action: pan-y; }
   .dnote { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; padding: 14px 18px; margin: -14px 0 20px; border-radius: 14px; border: 1px solid rgba(255,138,30,.35); background: rgba(255,138,30,.08); color: #e3e3ea; font-size: 15px; }
   .dnote b { color: var(--amber); }
-  .dlive { font: 500 12.5px var(--mono); color: #cfcfd6; }
-  .dlive::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #46d27a; }
-  .dlive.off::before { background: var(--red); }
   .dtabs { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 14px; color: var(--dim); font-size: 14px; }
   .dvid { margin: 0 0 14px; position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: #000; }
   .dvid video { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
@@ -347,7 +344,7 @@
   <div class="rend" hidden>
     <img src="icon.png" alt="" width="124" height="124">
     <h2>Help keep QuestShade going.</h2>
-    <p>It's free and it stays free. If your clips look better because of it, a donation helps keep the mod and the DLSS 5 server going.</p>
+    <p>It's free and it stays free. If your clips look better because of it, a donation helps keep the mod going.</p>
     <a class="btn primary" href="https://www.paypal.com/donate/?hosted_button_id=2HYHBRWNGU4R6" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 5.6a5.4 5.4 0 0 0-7.7 0L12 6.7l-1.1-1.1a5.4 5.4 0 0 0-7.7 7.7L12 22l8.8-8.7a5.4 5.4 0 0 0 0-7.7z"/></svg>Donate with PayPal</a>
     <div class="rmore"><button class="rb" type="button" data-r="again">Watch again</button><button class="rb" type="button" data-r="site">See the site</button></div>
     <p class="rfine">Fully optional, and it doesn't unlock anything in the mod. You can get the Diamond Donor role on Discord as a thank you. On PayPal's page you'll see the account holder's name instead of QuestShade. That's the right one.</p>
@@ -362,7 +359,7 @@
 <section id="completed">
   <img src="icon.png" alt="" width="112" height="112">
   <h1>Thank You for Donating!</h1>
-  <p>You're helping keep QuestShade and the DLSS 5 server going. It means a lot. Want the Diamond Donor role? Join the Discord and message MonkeOnYT.</p>
+  <p>You're helping keep QuestShade going. It means a lot. Want the Diamond Donor role? Join the Discord and message MonkeOnYT.</p>
   <div>
     <a class="btn primary" href="#">Back to QuestShade</a>
     <a class="btn blurple" href="https://discord.gg/g2X4cjjEqM" target="_blank" rel="noopener">Join the Discord</a>
@@ -399,7 +396,7 @@
 
   <div class="hero-inner">
     <img class="logo" src="icon.png" alt="QuestShade logo">
-    <div><a class="newtag" href="#dlss5"><b>New:</b> DLSS 5 for your videos and photos</a></div>
+    <div><a class="newtag" href="#dlss5"><b>PC only:</b> DLSS 5 for your videos and photos</a></div>
     <h1>QuestShade</h1>
     <p class="tag"><b>ReShade for BONELAB</b> on standalone Quest, plus a camera you can actually pick up and film with.</p>
     <div class="btns">
@@ -442,13 +439,13 @@
     <div class="stat"><b>12</b><span>built-in presets</span></div>
     <div class="stat"><b>8</b><span>camera modes</span></div>
     <div class="stat"><b>.ini</b><span>import your own ReShade</span></div>
-    <div class="stat"><b>720p</b><span>video, 1080p with DLSS 5</span></div>
+    <div class="stat"><b>720p</b><span>video with sound</span></div>
   </div>
 
   <section id="features">
     <div class="eyebrow reveal">What it does</div>
     <h2 class="reveal">The PC look, on a Quest. And on PC.</h2>
-    <p class="lede reveal">On Quest everything here runs on the headset itself. No PC, no streaming, no file manager. Only <a href="#dlss5">DLSS 5</a>, which is optional, uses a server.</p>
+    <p class="lede reveal">On Quest everything here runs on the headset itself. No PC, no streaming, no file manager.</p>
     <div class="grid">
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></div><h3>ReShade presets</h3><p>Colour grading, grain, vignette, CRT and glitch. Bodycam, Night Vision, Cinematic, Noir and more out of the box.</p></div>
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M9 15h6M12 12v6"/></svg></div><h3>Bring your own .ini</h3><p>Drop a ReShade preset in <code>UserData/QuestShade/ReShade/</code>. Colour shaders match exactly; anything a Quest can't run is skipped and listed.</p></div>
@@ -475,10 +472,10 @@
   </section>
 
   <section id="dlss5">
-    <div class="eyebrow reveal">New &middot; DLSS 5</div>
-    <h2 class="reveal">DLSS 5 for your Quest clips.</h2>
-    <p class="lede reveal">A Quest can't run DLSS 5, so a PC with an RTX card does it for you. Record like always, and a version with better light, shadows and detail lands in your gallery next to the normal one.</p>
-    <div class="dnote reveal"><span><b>Sends to a server, NOT LOCAL.</b> Fully optional, and off until you turn it on.</span><span class="dlive" id="dlive" hidden></span></div>
+    <div class="eyebrow reveal">PC only &middot; DLSS 5</div>
+    <h2 class="reveal">DLSS 5 for your PC clips.</h2>
+    <p class="lede reveal">Playing BONELAB on a PC with an RTX card? Record like always, and a version with better light, shadows and detail is saved next to the normal one.</p>
+    <div class="dnote reveal"><span><b>DLSS 5 on Quest is retired.</b> The server that did it is closed. On PC it runs on your own PC, and nothing is sent. <b>STRONG PC REQUIRED.</b></span></div>
     <div class="ba reveal" id="ba5" style="--pos:50%">
       <img class="after" src="media/dlss-hand-after.jpg" alt="A hand on a rifle with DLSS 5: real skin shading, dirt and sharper metal">
       <img class="before" src="media/dlss-hand-before.jpg" alt="The same frame without DLSS 5: a smooth, flat hand">
@@ -494,26 +491,23 @@
     <figure class="dvid reveal"><video src="media/dlss-wipe.mp4" poster="media/dlss-wipe.jpg" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" aria-label="Recorded clip with a line moving across it: normal on the left, DLSS 5 on the right"></video><figcaption>Left: normal &middot; Right: DLSS 5</figcaption></figure>
     <div class="grid">
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></div><h3>Real light and shadow</h3><p>Hands, faces and guns get proper shading, and things cast soft shadows where the Quest leaves them flat.</p></div>
-      <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg></div><h3>Videos and photos</h3><p>Clips up to 30 minutes, and up to five of yours at the same time.</p></div>
-      <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6"/></svg></div><h3>Comes back in 1080p</h3><p>You film in 720p. The PC makes it bigger with DLSS first, then DLSS 5 works on the bigger picture.</p></div>
-      <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></div><h3>Your normal clip stays</h3><p>The DLSS 5 version is a second file in your gallery, with <code>-DLSS5</code> at the end of its name. Only want the DLSS 5 photos? There's a switch for that.</p></div>
+      <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg></div><h3>Videos and photos</h3><p>Works on finished photos and on clips up to 30 minutes.</p></div>
+      <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></div><h3>Your normal clip stays</h3><p>The DLSS 5 version is a second file, with <code>-DLSS5</code> at the end of its name. Only want the DLSS 5 photos? There's a switch for that.</p></div>
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 15a4.5 4.5 0 0 0 7 0M9 10h.01M15 10h.01"/></svg></div><h3>Faces are up to you</h3><p>Faces get real light like everything else. Want yours left alone? Turn on &ldquo;Don't reconstruct face lighting&rdquo;.</p></div>
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></div><h3>You pick how strong</h3><p>Six looks, from Normal to Extreme, and a strength slider from 0 to 200%. New: Realistic, soft light and skin like real life.</p></div>
     </div>
     <h3 class="dh reveal">Turn it on</h3>
     <ol class="steps">
-      <li class="reveal"><div>In game, open <b>BoneMenu &rarr; QuestShade &rarr; DLSS 5 (new)</b> and turn on <b>Use DLSS 5</b>.</div></li>
-      <li class="reveal"><div>Record a video or take a photo. From now on <b>every new one is sent by itself</b>. To choose each one yourself, turn off <b>Send new ones by itself</b>.</div></li>
-      <li class="reveal"><div>Keep the game open until the page says it's done, then look in your gallery.</div></li>
+      <li class="reveal"><div>On PC, open <b>BoneMenu &rarr; QuestShade &rarr; DLSS 5 (new)</b> and turn on <b>Use DLSS 5</b>.</div></li>
+      <li class="reveal"><div>Press <b>Get the DLSS 5 kit</b> (84 MB, from our GitHub). It also needs NVIDIA's own DLSS 5 file, which we can't include. The page tells you if it's missing.</div></li>
+      <li class="reveal"><div>Record a video or take a photo. <b>Every new one is done by itself</b>. To choose each one yourself, turn off <b>Do new ones by itself</b>.</div></li>
     </ol>
     <h3 class="dh reveal">Good to know</h3>
     <div class="faq reveal">
       <details><summary>Do I see it live in the headset?</summary><p>No. It works on finished videos and photos only. It doesn't change what you see while you play.</p></details>
-      <details><summary>Does it cost fps?</summary><p>The DLSS 5 work happens on the PC, not on your Quest. Sending also waits while you're recording. While you record with DLSS 5 on, the headset also saves a little 3D data for it, and that turns itself off if it's too slow.</p></details>
-      <details><summary>How long does it take?</summary><p>A 20 second clip took about 18 seconds there and back in our test on a fast connection. On a headset it also depends on your Wi-Fi and on how many clips are waiting.</p></details>
-      <details><summary>What gets sent, and what happens to it?</summary><p>The picture, the sound and small 3D data from the game: how far away things are and where the camera, hands, guns, NPCs and players in the shot are. With that the server knows how everything moved instead of guessing. The server deletes your clips after you got them back. It only keeps a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you.</p></details>
-      <details><summary>What if the server is off?</summary><p>It's one PC, so that can happen. The page in the menu tells you, and <b>Queue for later</b> keeps your clips on the headset and sends them when the PC is back and the game is open.</p></details>
-      <details><summary>Is there a limit?</summary><p>No daily limit per person, send as many as you want. The server works on up to three videos at once, the rest wait their turn. There's only one daily limit for everybody together, and the menu tells you when it resets if we ever hit it. It's free.</p></details>
+      <details><summary>Why is it gone on Quest?</summary><p>A Quest can't run DLSS 5, so one PC of ours did it for everybody. That PC isn't doing it any more. The tab is still in the Quest menu, but it only says it's retired. Everything else in QuestShade works like before.</p></details>
+      <details><summary>Does it cost fps?</summary><p>Yes, while it's working on a clip, because your own graphics card does it.</p></details>
+      <details><summary>Does anything get sent?</summary><p>No. On PC your clips never leave your PC.</p></details>
       <details><summary>Can it get things wrong?</summary><p>Yes. DLSS 5 is AI, so faces, light and small details may not look exactly like the game. Turn the strength down if it's too much.</p></details>
     </div>
     <p class="note reveal">QuestShade isn't made or supported by NVIDIA.</p>
@@ -606,7 +600,7 @@
   <div class="discord donate reveal" id="donate">
     <div>
       <h2>Support QuestShade.</h2>
-      <p>QuestShade is free and stays free. If you like it, a donation helps keep it and the DLSS 5 server going. It's fully optional and doesn't unlock anything in the mod, but you can get the Diamond Donor role on our Discord as a thank you.</p>
+      <p>QuestShade is free and stays free. If you like it, a donation helps keep it going. It's fully optional and doesn't unlock anything in the mod, but you can get the Diamond Donor role on our Discord as a thank you.</p>
       <p class="who">On PayPal's page you'll see the account holder's name instead of QuestShade. That's the right one.</p>
     </div>
     <a class="btn primary" href="https://www.paypal.com/donate/?hosted_button_id=2HYHBRWNGU4R6" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 5.6a5.4 5.4 0 0 0-7.7 0L12 6.7l-1.1-1.1a5.4 5.4 0 0 0-7.7 7.7L12 22l8.8-8.7a5.4 5.4 0 0 0 0-7.7z"/></svg>Donate with PayPal</a>
@@ -633,7 +627,7 @@
     <h2 class="reveal">Installer signing and privacy.</h2>
     <p class="lede reveal">The PC installer is built automatically from the public source on GitHub. Free code signing is provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a> (applied for; until it's approved, the installer is unsigned and Windows may warn you).</p>
     <p class="lede reveal"><b>Team:</b> MonkeOnYT writes and reviews all changes and approves every signed release.</p>
-    <p class="lede reveal"><b>Privacy:</b> the installer doesn't collect or send anything that says who you are, and everything QuestShade sends is listed here. The installer only downloads files from GitHub, Thunderstore and Google, and only talks to your Quest over USB. QuestShade checks GitHub for updates and, only when you use the preset browser, talks to the QuestShade preset server. Since 2.0.40 it also says "one player here" to that server every few minutes, for the "are shading right now" number on this page. That is only a random-looking number that changes every day. The server mixes your internet address into a code, so one person can't count many times, and deletes it within about 20 minutes after you stop playing. To turn it off, set CountMe = false in QuestShade.ini. Since 2.0.50, QuestShade also sends your names to that server when the game starts: your Meta username, the name on the GoPro overlay and your preset maker name if you set them, names you used before, and a random number that stands for you. (2.0.49 did this without the Meta username.) That is only for finding and banning people who ruin it for others. Only MonkeOnYT can look at it, and it gets deleted half a year after you last played. With CountMe = false none of that is sent. The ban list is compared with your names on your own headset either way. This page also counts how many people are looking at it: it stays connected to the same server while you have it open, and nothing about you is saved. DLSS 5 is off by default: only if you turn it on, the videos and photos you send go to the QuestShade DLSS 5 server and are deleted there afterwards. It keeps only a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you.</p>
+    <p class="lede reveal"><b>Privacy:</b> the installer doesn't collect or send anything that says who you are, and everything QuestShade sends is listed here. The installer only downloads files from GitHub, Thunderstore and Google, and only talks to your Quest over USB. QuestShade checks GitHub for updates and, only when you use the preset browser, talks to the QuestShade preset server. Since 2.0.40 it also says "one player here" to that server every few minutes, for the "are shading right now" number on this page. That is only a random-looking number that changes every day. The server mixes your internet address into a code, so one person can't count many times, and deletes it within about 20 minutes after you stop playing. To turn it off, set CountMe = false in QuestShade.ini. Since 2.0.50, QuestShade also sends your names to that server when the game starts: your Meta username, the name on the GoPro overlay and your preset maker name if you set them, names you used before, and a random number that stands for you. (2.0.49 did this without the Meta username.) That is only for finding and banning people who ruin it for others. Only MonkeOnYT can look at it, and it gets deleted half a year after you last played. With CountMe = false none of that is sent. The ban list is compared with your names on your own headset either way. This page also counts how many people are looking at it: it stays connected to the same server while you have it open, and nothing about you is saved. DLSS 5 on Quest is retired: since 2.8.3 no videos or photos are sent. Versions before that could send them to the QuestShade DLSS 5 server if you had turned it on. That server is closed, it deleted clips after they came back, and it kept only a 5 character code made from your internet address, to count how many people used it. Thousands of addresses share each code, so it can't be traced back to you. On PC, DLSS 5 runs on your own PC.</p>
     <p class="lede reveal">QuestShade is open source under the <a href="https://github.com/MonkeOnYT-glitch/QuestShade/blob/main/LICENSE">GPL-3.0</a>.</p>
   </section>
 
@@ -793,18 +787,6 @@
       await Promise.all([ready(a), ready(b)]); if (want !== s) return;     // both at once, so the halves never show two different shots
       after.src = a; before.src = b; after.alt = ALT[s] + ", with DLSS 5"; before.alt = ALT[s] + ", normal";
     }));
-    const live = document.getElementById("dlive");
-    const count = (n, what) => n.toLocaleString() + " " + what + (n === 1 ? "" : "s");
-    const busy = j => { const n = +j.people || 0; return [n > 0 ? "Processing " + n.toLocaleString() + (n === 1 ? " person's" : " people's") + " videos right now" : "Nothing processing right now", count(+j.videos || 0, "video") + " done", count(+j.photos || 0, "photo") + " done"].join(" · "); };
-    const look = () => fetch("https://questshade-dlss5.questshade.workers.dev/v1/status").then(r => r.json()).then(j => {
-      live.classList.toggle("off", !j.on || j.full > 0);
-      live.textContent = j.full > 0 ? "Cloudflare usage hit, resets at " + new Date(Math.round((Date.now() + j.full * 1000) / 6e4) * 6e4).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : j.on ? busy(j) : "Server is off right now";
-      live.hidden = false;
-    }).catch(() => {});
-    look();
-    // Only while someone looks at it: every look counts against the free Cloudflare limit.
-    let seen = false; new IntersectionObserver(es => { seen = es[es.length - 1].isIntersecting; }).observe(document.getElementById("dlss5"));
-    setInterval(() => { if (seen && !document.hidden) look(); }, 60000);
   })();
 
   // Players with QuestShade open right now. Under 10 it stays hidden.
