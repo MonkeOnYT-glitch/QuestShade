@@ -190,6 +190,30 @@ namespace QuestShade
                 try { File.Delete(job); File.Delete(status); } catch { }
             }
         }
+        // ---------- live in the headset (Live.cs) ----------
+
+        public static void Put(string resource, string file)
+        {
+            using var s = typeof(DlssLocal).Assembly.GetManifestResourceStream(resource); var b = new byte[s.Length]; for (int n = 0, k; n < b.Length && (k = s.Read(b, n, b.Length - n)) > 0; n += k) { }
+            try { if (!File.Exists(file) || !File.ReadAllBytes(file).AsSpan().SequenceEqual(b)) File.WriteAllBytes(file, b); } catch (IOException) when (File.Exists(file)) { } // (still in use from before)
+        }
+        // It starts in the folder with NVIDIA's file, so it finds that. DLSS 5 wants the program it runs in to have this name, like the one for videos.
+        public static string StartLive(string name, out IntPtr program, out IntPtr group)
+        {
+            program = group = IntPtr.Zero; string dir = Path.Combine(Run, "live"), exe = Path.Combine(dir, "nvngx.dll"); Directory.CreateDirectory(dir); Put("QuestShade.live_helper.exe", exe);
+            group = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); var l = new Limits { Flags = 0x2000 }; SetInformationJobObject(group, 9, ref l, Marshal.SizeOf<Limits>());
+            var s = new Startup { Size = Marshal.SizeOf<Startup>() }; var line = new StringBuilder($"\"{exe}\" --live {name} {Environment.ProcessId}");
+            if (!CreateProcessW(exe, line, IntPtr.Zero, IntPtr.Zero, false, 0x08000000 | 0x4, IntPtr.Zero, Run, ref s, out var p)) { int e = Marshal.GetLastWin32Error(); CloseHandle(group); group = IntPtr.Zero; return "Windows error " + e; }
+            AssignProcessToJobObject(group, p.Process); ResumeThread(p.Thread); CloseHandle(p.Thread); program = p.Process; return null;
+        }
+        public static bool Alive(IntPtr program) => program != IntPtr.Zero && WaitForSingleObject(program, 0) != 0;
+        // It was asked to go. Closing the group makes sure of it.
+        public static void StopLive(ref IntPtr program, ref IntPtr group)
+        {
+            if (program != IntPtr.Zero) { WaitForSingleObject(program, 400); CloseHandle(program); program = IntPtr.Zero; }
+            if (group != IntPtr.Zero) { CloseHandle(group); group = IntPtr.Zero; }
+        }
+
         private static string Text(string s) => System.Text.Json.JsonSerializer.Serialize(s);
         private static string Read(string f) { try { using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var r = new StreamReader(s); return r.ReadToEnd(); } catch { return ""; } }
     }

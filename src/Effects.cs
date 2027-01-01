@@ -704,6 +704,7 @@ namespace QuestShade
                 var pass = stereo ? _mat : head ? _matMono : photo ? (PhotoHQ && _matPre != null ? _matPre : _matMono) : null;
                 PickVariant(pass, head);
                 if (head) HeadGlow.Frame(stereo && _liveGlow);
+                if (stereo && Live.On) Live.Frame(cam);
                 if (head) { if (stereo && HeadPass.Begin(_renderer, cam, pass, HeadDepth.Wanted)) HeadDepth.NotNeeded(); else HeadDepth.Begin(_cfg, _renderer, _data); }
                 else if (photo) HeadDepth.BeginLens(_cfg, _renderer, PhotoData(cam), (PhotoHQ && WantsDepth) || HeadDepth.LensWanted);
                 if (pass != null && !IsQuest) KeepLastStep();

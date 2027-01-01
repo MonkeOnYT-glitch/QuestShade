@@ -62,6 +62,8 @@ If you only have QuestShade: BoneMenu > QuestShade > Download QS Extras, then re
 
 On a PC it runs on your own PC, see above: BoneMenu > QuestShade > DLSS 5 (new).
 
+**Live in Headset (EXPERIMENTAL, since 2.8.5):** DLSS 5 on what you see while you play, PC only. Full size would be too much for any card, so DLSS 5 gets a small copy of both eyes and what it changes in the light and colours goes over your full picture. It costs a lot of fps, it's off after every start of the game, and it only changes what you see, not your videos. It needs the same DLSS 5 setup as videos. The code is in `src/Live.cs` and `windows/live`.
+
 - Every new video and photo is done by itself while it is on (turn off "Do new ones by itself" to choose each one)
 - Looks: Normal (natural, the usual one), Realistic (soft real-life light and skin), Faithful, Natural, Strong and Extreme. Strength goes from 0 to 200%
 - "Don't reconstruct face lighting" (off by default) gives faces back the game's own light

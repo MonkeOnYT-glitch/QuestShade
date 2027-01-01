@@ -14,7 +14,7 @@
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.8.4</Version>
+    <Version>2.8.5</Version>
     <Version Condition="'$(ShadowDebug)' == 'true'">2.7.1</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
@@ -79,6 +79,8 @@
     <EmbeddedResource Include="runtime\shim.gz" LogicalName="QuestShade.Runtime.shim" Condition="'$(QSStore)' != 'true'" />
     <EmbeddedResource Include="$(Bundles)\android\questshade" LogicalName="QuestShade.Bundles.android" Condition="Exists('$(Bundles)\android\questshade')" />
     <EmbeddedResource Include="windows\reshade_addon.dll" LogicalName="QuestShade.reshade_addon.dll" />
+    <EmbeddedResource Include="windows\live\live_game.dll" LogicalName="QuestShade.live_game.dll" />
+    <EmbeddedResource Include="windows\live\live_helper.exe" LogicalName="QuestShade.live_helper.exe" />
     <EmbeddedResource Include="$(Bundles)\windows\questshade.br" LogicalName="QuestShade.Bundles.windows" Condition="Exists('$(Bundles)\windows\questshade.br')" />
   </ItemGroup>
 

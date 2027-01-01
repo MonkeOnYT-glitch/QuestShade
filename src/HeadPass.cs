@@ -260,6 +260,15 @@ namespace QuestShade
             catch (Exception e) { mine = false; Fail(e.Message); }
             _bound = _now = false;
             if (!mine) _endGame(step, context, data, method);
+            if (Live.On && *(IntPtr*)(d + _oCam + _oCamera) == _head)
+            {
+                try
+                {
+                    byte* xr = *(byte**)(d + _oCam + _oXr), r = *(byte**)(d + _oCam + _oRenderer);
+                    if (xr != null && r != null) Live.Draw(context, *(RenderTargetIdentifier*)(xr + _oEye), default, false);
+                }
+                catch (Exception e) { Live.Broke(e); }
+            }
             if (head && _shoot && !_dead) { try { Shoot(context, d, mine); } catch (Exception e) { Fail(e.Message); } }
         }
 

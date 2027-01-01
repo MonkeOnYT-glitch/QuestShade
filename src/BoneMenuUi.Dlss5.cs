@@ -9,7 +9,7 @@ namespace QuestShade
     {
         private static readonly Color Green = new Color(0.46f, 0.88f, 0.16f), Warn = new Color(1f, 0.55f, 0.2f), Soft = new Color(0.75f, 0.8f, 0.86f);
         private static Page _page, _more; private static Config _cfg;
-        private static FunctionElement _status, _info, _kept; private static bool _redraw, _down; private static float _next, _ask;
+        private static FunctionElement _status, _info, _kept, _live; private static bool _redraw, _down; private static float _next, _ask;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Build(Page root, Config cfg)
@@ -34,7 +34,7 @@ namespace QuestShade
         private static void Draw()
         {
             var cfg = _cfg; var p = _page;
-            p.RemoveAll(); _status = _info = null;
+            p.RemoveAll(); _status = _info = _live = null;
             if (Bans.Online) { Text(Bans.Short, Warn); if (Bans.Why.Length > 0) Text("Reason: " + Bans.Why, Soft); return; }
             if (Plat.PC) { DrawPc(); return; }
             Text("Sends to a server, NOT LOCAL", Warn);
@@ -87,7 +87,7 @@ namespace QuestShade
             Text("Runs on this PC only, nothing is ever sent", Soft);
             Text("NVIDIA RTX card needed. Your fps drops while it works", Soft);
             _kept = Text(Kept(), Soft);
-            p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { Dlss5.Switch(v); _redraw = true; });
+            p.CreateBool("Use DLSS 5", Green, cfg.Dlss, v => { if (!v) Live.Switch(cfg, false); Dlss5.Switch(v); _redraw = true; });
             if (!cfg.Dlss) return;
             DlssLocal.LookOnce();
             _info = Text(Info(), DlssLocal.Ready ? Soft : Warn);
@@ -99,6 +99,13 @@ namespace QuestShade
                 Text("Put nvngx_dlssnr.dll in the BONELAB folder, or install such a game", Soft);
                 p.CreateFunction("Look for it again", Color.green, DlssLocal.LookAgain);
                 return;
+            }
+            // Never on by itself: it's switched on again after every start of the game.
+            p.CreateBool("Live in Headset (EXPERIMENTAL)", Warn, Live.On, v => { var no = Live.Switch(cfg, v); if (no != null) BoneMenuUi.Notify(no, 4f); _redraw = true; });
+            if (Live.On)
+            {
+                _live = Text(Live.Status, Soft); Text("Costs a lot of fps. Only what you see, not your videos", Soft);
+                p.CreateEnum("Live detail (higher = slower)", Color.white, Live.Detail, v => { Live.Detail = (Live.Size)v; Live.Switch(cfg, true); _redraw = true; });
             }
             p.CreateBool("Do new ones by itself", Green, cfg.DlssAuto, v => { Dlss5.Auto(v); _redraw = true; });
             if (!cfg.DlssAuto) SendButtons(p, "");
@@ -128,6 +135,7 @@ namespace QuestShade
             if (Time.unscaledTime > _ask) { _ask = Time.unscaledTime + 20f; Dlss5.AskInfo(); }
             if (Dlss5.Waits != _down) { Draw(); return; }
             if (_info != null && _info.ElementName != Info()) _info.ElementName = Info();
+            if (_live != null && _live.ElementName != Live.Status) _live.ElementName = Live.Status;
             if (_status == null) return;
             var s = Dlss5.Status;
             if (_status.ElementName != s) _status.ElementName = s;
