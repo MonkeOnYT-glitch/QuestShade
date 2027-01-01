@@ -34,6 +34,7 @@ namespace QuestShade
             root.CreateFunction("Open / close camera", Color.green, () => mod.ToggleCamera());
             // A problem in one page must never cost you the rest of the menu (or the camera hookups that come after it).
             void Try(string what, Action build) { try { build(); } catch (Exception e) { Mod.Log.Warning($"Menu page '{what}' failed: {e}"); } }
+            Try("View", () => ViewPage(root, mod, cfg));
             Try("Camera", () => CameraPage(root, mod, cfg));
             Try("Timeline", () => StudioMenu.Build(root, mod, cfg));
             if (Plat.Quest) Try("Livestream", () => { _live = root.CreatePage("Livestream", LiveRed, 0, true); DrawLive(); });
@@ -67,6 +68,23 @@ namespace QuestShade
 
         private static void Help(Page p, string title, string text) => p.CreateFunction(title, Info, () => Notify(text, 6f));
 
+        // ---------- View ----------
+        // What the camera films from. Right on the first page, so you can switch in the middle of a recording.
+        private static readonly (string, CamMode)[] Views =
+        {
+            ("In your hand", CamMode.Hand), ("Selfie", CamMode.Selfie), ("First person", CamMode.FirstPerson), ("Third person", CamMode.ThirdPerson),
+            ("Helmet cam", CamMode.HelmetView), ("Chest cam", CamMode.Chest), ("Police bodycam", CamMode.PoliceCam), ("On your gun", CamMode.Gun),
+        };
+
+        private static void ViewPage(Page root, Mod mod, Config cfg)
+        {
+            var view = root.CreatePage("View", Color.cyan, 0, true);
+            void Use(CamMode m) { mod.SetCameraMode(m, true); MarkStyles(m); }
+            view.CreateFunction("Next view", Color.cyan, () => Use(Views[(Array.FindIndex(Views, v => v.Item2 == cfg.DefaultMode) + 1) % Views.Length].Item2));
+            foreach (var (name, mode) in Views) { var m = mode; _styleBtns[(int)m] = view.CreateFunction(name, Color.white, () => Use(m)); }
+            MarkStyles(cfg.DefaultMode);
+        }
+
         // ---------- Camera ----------
         private static void CameraPage(Page root, Mod mod, Config cfg)
         {
@@ -77,15 +95,6 @@ namespace QuestShade
             cam.CreateFunction("Record / stop", Color.red, () => mod.ToggleRecording());
             cam.CreateFunction("Put in left hand", Color.white, () => mod.CameraToHand(1));
             cam.CreateFunction("Put in right hand", Color.white, () => mod.CameraToHand(2));
-
-            var style = cam.CreatePage("Where the camera sits", Color.white, 0, true);
-            (string, CamMode)[] styles =
-            {
-                ("In your hand", CamMode.Hand), ("Selfie", CamMode.Selfie), ("First person", CamMode.FirstPerson), ("Third person", CamMode.ThirdPerson),
-                ("Helmet cam", CamMode.HelmetView), ("Chest cam", CamMode.Chest), ("Police bodycam", CamMode.PoliceCam), ("On your gun", CamMode.Gun),
-            };
-            foreach (var (name, mode) in styles) { var m = mode; _styleBtns[(int)m] = style.CreateFunction(name, Color.white, () => { mod.SetCameraMode(m); MarkStyles(m); }); }
-            MarkStyles(cfg.DefaultMode);
 
             _zoom = cam.CreateFloat("Zoom (field of view)", Color.white, mod.LiveFov, 5f, 10f, 150f, v => { if (!_zoomQuiet) mod.SetLiveFov(v); });
             cam.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; Save(); mod.ReapplyEffects(); });
