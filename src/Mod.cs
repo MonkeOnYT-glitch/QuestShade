@@ -55,7 +55,7 @@ namespace QuestShade
                 if (_cfg._audioMigrated) { _cfg._audioMigrated = false; _cfg.SaveMenuSettings(); Log.Msg("Game audio + mic in recordings: on (new default)"); }
                 Sharing.Init(_cfg);
                 Dlss5.Init(_cfg);
-                PhotoSaver.ResolveFolder(_cfg.SaveFolder);
+                VideoDrive = _cfg.VideoDrive; PhotoSaver.ResolveFolder(_cfg.SaveFolder);
                 _cam.SetMode(_cfg.DefaultMode);
                 _cam.Fx = _fx;
                 _cam.SetHoverPreview(_cfg.HoverPreview);
@@ -203,6 +203,7 @@ namespace QuestShade
 
         // The player's own camera, not the one of the loading room at the very start.
         private IntPtr _levelCam; private bool _inLevel;
+        internal static string VideoDrive = ""; public bool Filming => _cam != null && _cam.Recording;
         private bool InLevel(Camera c)
         {
             if (c == null) return false;
@@ -323,7 +324,7 @@ namespace QuestShade
             try
             {
                 var head = _fx.BoundCamera;
-                _fx.PhotoCamera = _cam.Open ? _cam.LensCamera : null;
+                _fx.PhotoCamera = _cam.Open ? _cam.LensCamera : null; _fx.Held = _cam;
                 _cam.TrigL = _ctl.Trigger(true); _cam.TrigR = _ctl.Trigger(false);
                 if (head == null && _cam.Recording && !_cam.Streaming) ResumeRecordingSoon(); // the camera closes below and saves the clip
                 // A level starting to load takes the headset camera away for a moment, and the in-game camera closes when

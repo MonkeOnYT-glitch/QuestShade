@@ -115,7 +115,7 @@ namespace QuestShade
         // PC only: how big videos are and how many pictures a second they have. Press to go to the next one.
         private static void PcVideo(Page set, Config cfg, Action save)
         {
-            FunctionElement size = null, speed = null;
+            FunctionElement size = null, speed = null, drive = null;
             string Size() => "Video resolution: " + cfg.PcSize; string Speed() => $"Video frame rate: {cfg.RecordFps} FPS";
             size = set.CreateFunction(Size(), Color.cyan, () =>
             {
@@ -129,6 +129,20 @@ namespace QuestShade
                 float hz = ShaderPack.HeadsetActive ? UnityEngine.XR.XRDevice.refreshRate : 0f;
                 Notify(hz > 1f && hz < cfg.RecordFps - 1 ? $"Videos: {cfg.RecordFps} FPS. Your headset runs at {hz:0} Hz, so you get {hz:0} at most. Set it to {cfg.RecordFps} Hz or more in your headset's PC app." : $"Videos: {cfg.RecordFps} FPS", hz > 1f && hz < cfg.RecordFps - 1 ? 6f : 2.5f);
             });
+            drive = set.CreateFunction(DriveName(), Color.cyan, () =>
+            {
+                if (_mod.Filming) { Notify("Stop the recording first.", 2.5f); return; }
+                var all = PhotoSaver.Drives(); int at = all.IndexOf(PhotoSaver.DriveNow); bool ok = false;
+                for (int n = 1; n <= all.Count && !ok; n++) { string d = all[(at + n + all.Count) % all.Count]; ok = PhotoSaver.PcDrive(d); if (ok) cfg.VideoDrive = d; }
+                save(); drive.ElementName = DriveName();
+                Notify(all.Count < 2 ? "This PC has only one drive for videos." : "Videos are saved in " + PhotoSaver.VideoFolder, 4f);
+            });
+            set.CreateBool("Smaller video files", Color.white, cfg.SmallVideos, v => { cfg.SmallVideos = v; save(); Notify(v ? "Smaller files, and they look the same." : "Full size files.", 2.5f); });
+        }
+
+        private static string DriveName()
+        {
+            string d = PhotoSaver.DriveNow; long free = PhotoSaver.Free(d); return "Save videos on: " + (d.Length == 0 ? "Videos folder" : d) + (free >= 0 ? $" ({free >> 30} GB free)" : "");
         }
 
         // ---------- Livestream ----------

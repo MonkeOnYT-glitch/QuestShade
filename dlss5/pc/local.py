@@ -22,6 +22,7 @@ def main():
     except ImportError as e:
         say(error="The DLSS 5 kit is damaged. Get it again", why=str(e)); return 3
     try:
+        limits.MAX_SIDE, limits.MAX_PIXELS, limits.MAX_FRAMES = 3840, 3840 * 2176, limits.MAX_SECONDS * 121        # the PC version records up to 4K and 120 fps
         render.say = say; render.polite(-1); s = limits.settings(job["settings"])
         with open(job["to"], "w+b") as f: r = (render.photo if job["photo"] else render.video)(job["file"], f, s)
         say(done=True, **r); return 0

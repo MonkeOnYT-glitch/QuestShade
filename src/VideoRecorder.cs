@@ -221,7 +221,7 @@ namespace QuestShade
         private PcEncoder _pc;
         private void StartPc(int w, int h, int fps, int bitrate, Config cfg)
         {
-            int rate = PcRate(cfg); _pc = PcEncoder.Take(FilePath, Width, Height, fps, bitrate, rate, cfg.AudioBitrateKbps * 1000);
+            int rate = PcRate(cfg); PcEncoder.Keep = Same(cfg); _pc = PcEncoder.Take(FilePath, Width, Height, fps, bitrate, rate, cfg.AudioBitrateKbps * 1000);
             if (rate > 0)
             {
                 _cap = new AudioCapture();
@@ -233,7 +233,7 @@ namespace QuestShade
             Begin(); _muxStarted = true;
             SetMarker(FilePath); StartWorker();
             Diag($"recording: audio={(_cap != null ? _cap.Status : "none")}");
-            Mod.Log.Msg($"Recording {Width}x{Height}@{fps} {bitrate / 1000} kbps {Codec}{(_cap != null ? " + audio" : "")} -> {FilePath}");
+            Mod.Log.Msg($"Recording {Width}x{Height}@{fps} {(_pc.Small ? "same quality" : bitrate / 1000 + " kbps")} {Codec}{(_cap != null ? " + audio" : "")} -> {FilePath}");
         }
         private static int PcRate(Config cfg)
         {
@@ -241,7 +241,8 @@ namespace QuestShade
             int r = UnityEngine.AudioSettings.outputSampleRate; if (PcEncoder.Fits(r, out _) > 0) return r;
             Mod.Log.Warning($"Recording: no sound, this PC plays it at {r} Hz (set it to 48000 Hz in Windows)"); return 0;
         }
-        public static void GetReady(Config cfg, int w, int h, int fps, int kbps) => PcEncoder.Prepare(PhotoSaver.RecordFolder, w, h, fps, kbps * 1000, PcRate(cfg), PcRate(cfg) > 0 ? cfg.AudioBitrateKbps * 1000 : 0);
+        private static int Same(Config cfg) => cfg.SmallVideos && !cfg.OwnBitrate ? 92 : 0; // measured: moving pictures as good as before at the same size, still ones 6 times smaller
+        public static void GetReady(Config cfg, int w, int h, int fps, int kbps) { PcEncoder.Keep = Same(cfg); PcEncoder.Prepare(PhotoSaver.RecordFolder, w, h, fps, kbps * 1000, PcRate(cfg), PcRate(cfg) > 0 ? cfg.AudioBitrateKbps * 1000 : 0); }
         private void SoundPc(bool eos)
         {
             if (!_trim.Sound(_pcm, ref _pcmLen, _cap.Rate, eos)) return;

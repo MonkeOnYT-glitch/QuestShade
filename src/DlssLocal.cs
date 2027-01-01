@@ -156,6 +156,7 @@ namespace QuestShade
             if (!Plat.PC) return "Only on PC";
             if (!HasKit) return "Set up DLSS 5 first, on its page in the menu";
             if (!HasModel) return "NVIDIA's DLSS 5 file is missing. See the DLSS 5 page";
+            foreach (var f in new[] { "limits.py", "render.py", "local.py" }) Put("QuestShade.engine." + f, Path.Combine(Root, "engine", f)); // newer than the kit from the download: 4K
             string job = to + ".job", status = to + ".status"; IntPtr group = IntPtr.Zero; Started p = default;
             try
             {

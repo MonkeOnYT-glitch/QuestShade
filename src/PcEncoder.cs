@@ -36,6 +36,11 @@ namespace QuestShade
         private static void Id(IntPtr o, Guid k, Guid v) => Ok(((delegate* unmanaged[Stdcall]<IntPtr, Guid*, Guid*, int>)Fn(o, 24))(o, &k, &v), "setting");
         private static void Free(ref IntPtr o) { if (o != IntPtr.Zero) Marshal.Release(o); o = IntPtr.Zero; }
 
+        // Small files: the encoder keeps the picture quality the same instead of the size, so a still scene takes almost nothing. 0 = a fixed size per second.
+        internal static int Keep = 0;
+        private static readonly Guid Way = new Guid("1c0608e9-370c-4710-8a58-cb6181c42423"), Good = new Guid("fcbf57a3-7ea5-4b0c-9644-69b40c39c391"), Most = new Guid("9651eae4-39b9-4ebf-85ef-d7f444ec7465");
+        public bool Small { get; private set; }
+
         private IntPtr _writer; private uint _video, _audio; private bool _sound, _begun; private int _every = 1; private readonly int _w, _h; private readonly long _frame;
         private readonly object _gate = new object(); private string _file;
         private short[] _less;
@@ -46,7 +51,7 @@ namespace QuestShade
         private string _final;
         public static void Prepare(string folder, int w, int h, int fps, int bitrate, int rate, int soundBitrate)
         {
-            string key = $"{folder}|{w}|{h}|{fps}|{bitrate}|{rate}|{soundBitrate}";
+            string key = $"{Keep}|{folder}|{w}|{h}|{fps}|{bitrate}|{rate}|{soundBitrate}";
             lock (Next)
             {
                 if (_nextFor == key && _next != null && !_next.IsFaulted) return;
@@ -110,7 +115,14 @@ namespace QuestShade
                 Ok(MFCreateMediaType(out o), "format"); Picture(o, code, fps); Num(o, Bitrate, (uint)bitrate); Num(o, KeyEvery, (uint)(fps * 2));
                 fixed (uint* n = &_video) Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, int>)Fn(_writer, 3))(_writer, o, n), "video track");
                 Ok(MFCreateMediaType(out i), "format"); Picture(i, Nv12, fps); Num(i, Stride, (uint)_w); Num(i, Independent, 1);
-                Ok(Input(_video, i), "video encoder"); Free(ref o); Free(ref i);
+                if (Keep > 0)
+                {
+                    IntPtr how = IntPtr.Zero;
+                    try { Ok(MFCreateAttributes(out how, 3), "settings"); Num(how, Way, 3); Num(how, Good, (uint)Keep); Num(how, Most, (uint)bitrate); Small = Input(_video, i, how) >= 0; }
+                    finally { Free(ref how); }
+                }
+                if (!Small) Ok(Input(_video, i), "video encoder");
+                Free(ref o); Free(ref i);
                 SoundRate = rate > 0 ? Fits(rate, out _every) : 0;
                 if (SoundRate > 0)
                 {
@@ -125,7 +137,7 @@ namespace QuestShade
             }
             finally { Free(ref set); Free(ref o); Free(ref i); }
         }
-        private int Input(uint track, IntPtr type) => ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, int>)Fn(_writer, 4))(_writer, track, type, IntPtr.Zero);
+        private int Input(uint track, IntPtr type, IntPtr how = default) => ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, int>)Fn(_writer, 4))(_writer, track, type, how);
 
         private void Picture(IntPtr t, Guid code, int fps)
         {

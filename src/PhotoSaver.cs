@@ -13,7 +13,7 @@ namespace QuestShade
         public static string RecordFolder => _store ? TempFolder : VideoFolder;
         public static string TempFolder { get; private set; }
 
-        private static bool _store;
+        private static bool _store; private static string _usual;
         private static readonly ConcurrentQueue<(string msg, string scan)> _done = new ConcurrentQueue<(string, string)>();
         private static int _pending;
         public static bool Busy => Volatile.Read(ref _pending) > 0;
@@ -42,6 +42,7 @@ namespace QuestShade
                     if (Writable(f, ".mp4")) { VideoFolder = f; break; }
             VideoFolder ??= custom ? Folder : Path.Combine(Config.Root, "Videos");
 
+            if (Plat.PC) { _usual = VideoFolder; try { PcDrive(Mod.VideoDrive); } catch (Exception e) { Mod.Log.Warning("Saving: " + e.Message); } }
             TempFolder = null;
             if (android && Writable("/sdcard/Android/data/com.StressLevelZero.BONELAB/files/QuestShade", ".tmp")) TempFolder = "/sdcard/Android/data/com.StressLevelZero.BONELAB/files/QuestShade";
             TempFolder ??= Path.Combine(Config.Root, "Temp");
@@ -64,6 +65,32 @@ namespace QuestShade
             }
             catch (Exception e) { Mod.Log.Warning("Saving: your Pictures and Videos folders can't be used (" + e.Message + ")"); }
         }
+
+        // PC: videos can go to another drive, into "QuestShade Videos" on it. "" = your Videos folder. False: that drive can't be used, your Videos folder is.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static bool PcDrive(string drive)
+        {
+            drive = Letter(drive); VideoFolder = _usual;
+            if (drive.Length == 0 || drive == Letter(_usual)) return true;
+            string f = drive + "\\QuestShade Videos";
+            if (!Directory.Exists(drive + "\\") || !Writable(f, ".mp4")) { Mod.Log.Warning($"Saving: drive {drive} can't be used right now, videos go to {_usual}"); return false; }
+            VideoFolder = f; return true;
+        }
+        public static string Letter(string s) => s != null && s.Length >= 1 && char.IsLetter(s[0]) && (s.Length == 1 || s[1] == ':') ? char.ToUpperInvariant(s[0]) + ":" : "";
+        public static string DriveNow => Letter(VideoFolder);
+
+        // The drives a video can be saved on.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static System.Collections.Generic.List<string> Drives()
+        {
+            var l = new System.Collections.Generic.List<string>();
+            foreach (var d in DriveInfo.GetDrives())
+                try { if (d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable) && d.TotalSize > 8L << 30) l.Add(Letter(d.Name)); } catch { }
+            string home = Letter(_usual); if (home.Length > 0 && !l.Contains(home)) l.Insert(0, home);
+            return l;
+        }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static long Free(string drive) { try { return new DriveInfo(drive + "\\").AvailableFreeSpace; } catch { return -1; } }
 
         private static bool Writable(string dir, string ext)
         {

@@ -51,7 +51,7 @@ def check(c):
     v = c.streams.video[0]; x = v.codec_context
     if x.name not in ("h264", "hevc") or x.pix_fmt not in ("yuv420p", "yuvj420p"): raise Bad("That isn't a QuestShade video")
     if any(a.codec_context.name != "aac" for a in c.streams.audio): raise Bad("That isn't a QuestShade video")
-    if min(x.width, x.height) < 64 or max(x.width, x.height) > 1920 or x.width * x.height > limits.MAX_PIXELS: raise Bad("The picture is too big")
+    if min(x.width, x.height) < 64 or max(x.width, x.height) > limits.MAX_SIDE or x.width * x.height > limits.MAX_PIXELS: raise Bad("The picture is too big")
     if x.width % 2 or x.height % 2: raise Bad("That isn't a QuestShade video")
     secs = float((v.duration or 0) * v.time_base)
     if secs <= 0 or secs > limits.MAX_SECONDS + 2 or v.frames > limits.MAX_FRAMES: raise Bad(f"The video is too long (up to {limits.MAX_SECONDS // 60} minutes)")
@@ -268,10 +268,11 @@ def encoder(out, w, h, rate, secs, s):
     o = out.add_stream(os.environ.get("DLSS5_ENCODER", "hevc_nvenc"), rate=Fraction(round(rate * 1000), 1000)); x = o.codec_context
     o.width, o.height, o.pix_fmt = w, h, "yuv420p"; x.gop_size = max(1, round(rate * 2)); x.codec_tag = "hvc1"
     dots = w * h * float(rate); fits = s["room"] * 0.95 * 8 / max(1, secs); lossless = s["lossless"] and dots * secs * limits.LOSSLESS_BYTES <= s["room"]
-    if lossless: x.options = {"preset": "p4", "tune": "lossless", "tier": "high", "level": "5.1", "bf": "0"}
+    big = w * h > 1920 * 1088; level = "auto" if big else "5.1"       # 4K (only on a player's own PC) needs more than 5.1 when it's fast
+    if lossless: x.options = {"preset": "p4", "tune": "lossless", "tier": "high", "level": level, "bf": "0"}
     else:
-        x.bit_rate = int(min(fits, 150e6, max(30e6, dots * 1.8)) if s["lossless"] else min(fits, 60e6, max(16e6, dots * 0.7)))
-        x.options = {"preset": "p5", "rc": "vbr", "tier": "high", "level": "5.1", "bf": "0", "maxrate": str(min(TOP, int(x.bit_rate * (1.5 if secs < 120 else 1.2)))), "bufsize": str(min(TOP, x.bit_rate * 2))}
+        x.bit_rate = int(min(fits, 150e6, max(30e6, dots * 1.8)) if s["lossless"] else min(fits, 110e6 if big else 60e6, max(16e6, dots * 0.7)))
+        x.options = {"preset": "p5", "rc": "vbr", "tier": "high", "level": level, "bf": "0", "maxrate": str(min(TOP, int(x.bit_rate * (1.5 if secs < 120 else 1.2)))), "bufsize": str(min(TOP, x.bit_rate * 2))}
     return o, lossless
 
 

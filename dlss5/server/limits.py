@@ -1,7 +1,7 @@
 """What the server accepts. Every number a headset sends goes through here."""
 MAX_SECONDS = 30 * 60
 MAX_FRAMES = MAX_SECONDS * 61
-MAX_PIXELS = 1920 * 1088
+MAX_SIDE, MAX_PIXELS = 1920, 1920 * 1088     # (on the player's own PC up to 4K, see pc/local.py)
 MAX_BYTES = 4_000_000_000
 PIECE, BIG_PIECE = 4_000_000, 8_000_000
 MAX_PHOTO_SIDE, MAX_PHOTO_PIXELS, MAX_PHOTO_BYTES = 4096, 4096 * 2304, 60_000_000

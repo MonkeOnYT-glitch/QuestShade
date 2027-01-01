@@ -191,10 +191,11 @@ namespace QuestShade
             bool onDevice = Mode == CamMode.Hand || Mode == CamMode.Selfie;
             float lk = onDevice && _held < 0 ? 1f : SmoothK(cfg, dt);
             bool bodyLocked = BodyMode || Mode == CamMode.Gun;
-            _lensPos = _hasLensPose && !bodyLocked ? Vector3.Lerp(_lensPos, lp, lk) : lp;
+            if (!LensWithBody(lp, lk)) _lensPos = _hasLensPose && !bodyLocked ? Vector3.Lerp(_lensPos, lp, lk) : lp;
             _lensRot = _hasLensPose ? Quaternion.Slerp(_lensRot, lr, lk) : lr;
             if (OnHead) _lensRot = KeepUp(_lensRot, lr, 2f);
             _hasLensPose = true;
+            ShowInHand(head, dt);
             float pathFov = 0f;
             if (_moveRecording) SampleMove(_lensPos, _lensRot, LensFov);
             if (_pathPlaying) EvalPath(cfg, dt, ref _lensPos, ref _lensRot, ref pathFov);

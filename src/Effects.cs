@@ -20,7 +20,7 @@ namespace QuestShade
         private Material _mat;
         private Material _matMono;
         private bool _cbRegistered, _stereoReady, _headLogged;
-        public Camera PhotoCamera;
+        public Camera PhotoCamera; public PhotoCamera Held;
         private bool _bundleTried;
         private Texture2D _lut;
 
@@ -650,6 +650,7 @@ namespace QuestShade
         {
             if (cam == null) return;
             bool head = _cam != null && cam.Pointer == _cam.Pointer, lens = !head && PhotoCamera != null && cam.Pointer == PhotoCamera.Pointer;
+            if (head) Held?.BeforeHead(cam);
             ExtrasLink.Camera(head); Panels.BeginCamera(head);
             if ((WorldFx.Active && (head || lens)) || (head && _liveDof)) ShadowMap.Matrices(cam, lens, _cfg);
             WorldFx.BeginCamera(cam, head, lens, _mat);

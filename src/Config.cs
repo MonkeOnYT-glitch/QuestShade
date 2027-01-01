@@ -371,6 +371,7 @@ namespace QuestShade
             _wantKbps = int.TryParse(br, out int kb) ? Mathf.Clamp(kb, 1000, Plat.PC ? 150000 : 60000) : 0;
             _wantSS = Mathf.Clamp(ini.Float("Camera", "RecordSupersample", 1f), 1f, 2f);
             VideoSize(ini.Str("Camera", "RecordQuality", "ultra"));
+            VideoDrive = (ini.Str("Camera", "VideoDrive", "") ?? "").Trim(); SmallVideos = ini.Bool("Camera", "SmallVideos", true);
             RecordGameAudio = ini.Bool("Camera", "RecordGameAudio", true);
             if (!ini.HasKey("Camera", "AudioDefaultOn")) { RecordGameAudio = true; _audioMigrated = true; }
             RecordMic = ini.Bool("Camera", "RecordMic", true);
@@ -383,10 +384,11 @@ namespace QuestShade
             if (Plat.PC) Barebones(ini); else Dlss = DlssAuto = false; // DLSS 5 is retired on Quest: nothing gets sent, whatever the ini says
         }
 
+        public bool OwnBitrate => _wantKbps > 0;
         private int _wantKbps; private float _wantSS = 1f;
         // PC only: the player picks the size and the speed of videos (Camera settings). A Quest keeps its own, see VideoSize.
         public static readonly string[] PcSizes = { "480p", "720p", "1080p", "4K" }; public static readonly int[] PcSpeeds = { 24, 30, 60, 120 };
-        public string PcSize = "720p";
+        public string PcSize = "720p", VideoDrive = ""; public bool SmallVideos = true;
         public void SetPcSize(string wanted)
         {
             string q = (wanted ?? "").Trim(); if (q.Equals("2160p", StringComparison.OrdinalIgnoreCase)) q = "4K";
@@ -750,7 +752,7 @@ namespace QuestShade
             SetKey("Camera", "RecordGameAudio", RecordGameAudio ? "true" : "false");
             SetKey("Camera", "AudioDefaultOn", "true");
             SetKey("Camera", "RecordMic", RecordMic ? "true" : "false");
-            SetKey("Camera", "RecordFps", RecordFps.ToString()); if (Plat.PC) SetKey("Camera", "RecordQuality", PcSize); SetKey("Camera", "RecordFpsDefault60", "true");
+            SetKey("Camera", "RecordFps", RecordFps.ToString()); if (Plat.PC) { SetKey("Camera", "RecordQuality", PcSize); SetKey("Camera", "VideoDrive", VideoDrive); SetKey("Camera", "SmallVideos", SmallVideos ? "true" : "false"); } SetKey("Camera", "RecordFpsDefault60", "true");
             SetKey("Camera", "MicDefaultOn", "true");
             if (Plat.PC) { SetKey("Camera", "MicDevice", MicDevice); SetKey("Camera", "MicVolume", F(MicVolume)); SetKey("Controls", "Keyboard", Keyboard ? "true" : "false"); }
             SetKey("Camera", "PhotoTimer", PhotoTimer.ToString());

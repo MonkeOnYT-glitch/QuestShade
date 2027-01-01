@@ -89,7 +89,8 @@ namespace QuestShade
         private void DropHold(Config cfg, bool cancel)
         {
             bool left = _held == 0;
-            _held = -1;
+            if (_shown && !cancel) _devPos = _shownAt; // it stays where you saw it
+            _shown = false; _held = -1;
             _pinned = true;
             if (cancel) { _devPos = _blendPos; _devRot = _blendRot; Mod.Log.Msg("Camera grab skipped (your hand took an item)"); return; }
             Release(cfg);
