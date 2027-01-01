@@ -16,6 +16,8 @@ const NEW_MEMBER_MS = 24 * 3600_000;
 const LOCK_MS = 2 * 3600_000;
 const SPAM_TIMEOUT_MS = 30 * 60_000;
 
+const REPLIES = false; // Shutter's automatic answers under new bug reports and suggestions. Off since 2026-12-31 (the owner); warnings, raid guard and tickets go on
+
 export async function discordTick(env) {
   if (!env.DISCORD_TOKEN) return;
   try { await raidGuard(env); } catch (e) { console.log("raid guard: " + e); }
@@ -28,6 +30,7 @@ export async function discordTick(env) {
   try { await tickets(env); } catch (e) { console.log("tickets: " + e); }
   try { await roadmap(env); } catch (e) { console.log("roadmap: " + e); }
   try { await collectSuggestions(env); } catch (e) { console.log("suggestions: " + e); }
+  if (!REPLIES) return;
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS answered (thread TEXT PRIMARY KEY, at INTEGER)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS bug_reports (thread TEXT PRIMARY KEY, title TEXT, author TEXT, body TEXT, url TEXT, at INTEGER)").run();
   const active = await call(env, "GET", `/guilds/${GUILD}/threads/active`);

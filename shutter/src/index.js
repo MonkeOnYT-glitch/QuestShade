@@ -12,6 +12,7 @@ const FOLLOW = 5 * 60_000;     // after an answer to somebody, their next messag
 const SETTLE = 2500;          // wait this long for a second message before answering
 const NEURONS_A_DAY = 9000;   // Cloudflare gives 10,000 free: stop before that, so this can never cost anything
 const PC_LISTENS = 10 * 60_000; // the PC says every 4 minutes that it listens to Discord for him. Longer silence: he connects by himself
+const OFF = true; // switched off by the owner on 2026-12-31: he stays offline and answers nobody. false + deploy = back on
 const PER_HOUR = 15, IDENTIFIES_A_DAY = 200;
 
 export default {
@@ -44,13 +45,17 @@ export class Shutter extends DurableObject {
   // So while the PC is on it holds the connection (dlss5/server/ear.py) and calls this: with a message, or with null just to say it's there.
   pcListens() { return Date.now() - this.heardAt < PC_LISTENS; }
   async heard(m) {
+    if (OFF) return this.rest();
     if (Date.now() - this.heardAt > 60_000) { this.heardAt = Date.now(); await this.ctx.storage.put("heardAt", this.heardAt); }
     this.quiet();
     if (m) await this.onMessage(m);
   }
   quiet() { const ws = this.ws; clearInterval(this.beat); this.ws = null; this.ready = false; if (ws) try { ws.close(4000, "the PC listens"); } catch {} }
 
+  async rest() { this.quiet(); if (this.queue.length) { this.queue = []; await this.ctx.storage.put("queue", []); } await this.ctx.storage.deleteAlarm(); }
+
   async wake() {
+    if (OFF) { await this.rest(); return this.status(); }
     if (this.pcListens() && !this.queue.length) return this.status();
     if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now());
     return this.status();
@@ -59,6 +64,7 @@ export class Shutter extends DurableObject {
 
   // Everything slow happens here: each alarm is its own run with its own limits.
   async alarm() {
+    if (OFF) return this.rest();
     if (this.pcListens()) this.quiet(); else try { await this.connection(); } catch (e) { console.log("connection: " + e); }
     const now = Date.now(), due = this.queue.filter(q => q.at <= now).slice(0, 4);
     for (const q of due) {
