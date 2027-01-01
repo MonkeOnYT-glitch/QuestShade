@@ -90,9 +90,10 @@ namespace QuestShade
         {
             Shadows = ShadowMap = ShadowMapCamera = SoftShadows = WallShadows = PlayerShadows = GuessSun = LampLight = false;
             FlashlightShadows = FlashlightWorldShadows = RealLights = false; FlashlightLight = 0f; LessShine = 0f; Reflections = 1f;
-            EyeAdapt = false; DarkMaps = 0f; HurtEffect = false; LoadingScreen = false; SoloLight = false;
+            EyeAdapt = false; DarkMaps = 0f; HurtEffect = true; LoadingScreen = false; SoloLight = false;
             HeadsetBlur = HeadsetDirt = HeadsetFlare = 0f; HeadsetDof = false; HeadsetZoom = 1f; OverlayHeadset = Overlay.Off;
             PreviewShadows = PhotoShadows = true; // the game's own ones, on the camera
+            // HurtEffect stays on: the game's own hurt / death vignette hangs on your face, so the camera can't film it and draws its own (2.8.2 to 2.8.9 had none, and saved "false").
             SetExtraGlow(ini.Float("General", "ExtraGlow", 0f));
         }
         public void SetExtraGlow(float v)
