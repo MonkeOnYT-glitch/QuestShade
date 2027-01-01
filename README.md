@@ -11,7 +11,7 @@ ReShade for BONELAB on Quest and PC, plus a camera you can grab and film with. T
 - A physical camera with hand, selfie, first person, helmet, chest, police bodycam and third person modes
 - Timeline studio: act out scenes with yourself as every character, fly the camera with the sticks, set camera and effect keyframes, and render it all into one video. Timeline Overhaul is built in
 - Photos and videos (with game audio and mic) go straight to your Quest gallery
-- Optional: DLSS 5 on finished videos and photos. **On Quest this sends them to a server, it is not local.** On PC it runs on your own PC only. It is off until you turn it on, and your normal clip is kept
+- PC only: optional DLSS 5 on finished videos and photos. It runs on your own PC, is off until you turn it on, and your normal clip is kept. On Quest it is retired
 
 ## Install
 
@@ -55,29 +55,19 @@ Its own mod, in the same zip, with its own page: BoneMenu > QS Extras. Blood in 
 
 If you only have QuestShade: BoneMenu > QuestShade > Download QS Extras, then restart the game. Clouds, wet floors, hurt effects and the slow-mo picture effects are drawn by QuestShade, the rest also works without it.
 
-## DLSS 5 (optional, off by default)
+## DLSS 5 (optional, off by default, PC only)
 
-BoneMenu > QuestShade > DLSS 5 (new). On a PC it runs on your own PC, see above. This part is about Quest. A Quest can't run DLSS 5, so a PC does it: QuestShade sends your clip to our server, the server runs it through DLSS 5 and sends it back. The new file lands in your gallery next to the normal one, with `-DLSS5` at the end of its name.
+**On Quest DLSS 5 is retired since 2.8.3.** A Quest can't run it, so our server did it, and that server is closed. The DLSS 5 tab is still there, but it only says so, and QuestShade on Quest doesn't send videos or photos to it any more. Everything else works like before.
 
-- Nothing is sent unless you turn it on. While it is on, every new video and photo is sent by itself (turn off "Send new ones by itself" to choose each one)
-- Works on videos up to 30 minutes and on photos
-- Since 2.0.44 small 3D data goes with every clip: how far away things are and where the camera, hands, guns, NPCs and players in the shot are. The server uses it for exact motion and to take away shadows that can't be real. It only runs while you record or take a photo with DLSS 5 on. Off: `Send3DData = false` under `[DLSS5]` in QuestShade.ini
-- If the server PC is off, the page says so and shows a **Queue for later** button. Queued clips send themselves when it's back
-- No daily limit per person. The server works on up to three videos at once, the rest wait their turn
-- The free Cloudflare plan in the middle has a daily limit for everybody together. If it is ever used up, the page says when it resets, and clips that send themselves wait for that
-- Videos come back in 1080p: the server first makes them bigger with normal DLSS, then DLSS 5 works on the bigger picture
-- Looks: Normal (natural, the usual one), Realistic (soft real-life light and skin), Faithful, Natural, Strong and Extreme
-- "Don't reconstruct face lighting" (off by default): the server finds faces and gives them back the game's own light. The rest of the picture still gets DLSS 5
-- Strength goes from 0 to 200%, 100% is normal for the look you picked
-- Photos: "Delete normal photo when done" (More DLSS 5 settings, off by default) keeps only the DLSS 5 one, to save storage. Videos always keep both
-- Small files by default that look the same as lossless ones. Lossless is under More DLSS 5 settings, about 5 times bigger and much slower to get back
-- Videos travel in four pieces at a time, and the finished part already comes back while the rest is still being made
-- The clip goes through a relay that stores nothing. The server deletes it after you got it back. All it keeps is a 5 character code made from your internet address, to count how many people use it. Thousands of addresses share each code, so it can't be traced back to you
+On a PC it runs on your own PC, see above: BoneMenu > QuestShade > DLSS 5 (new).
+
+- Every new video and photo is done by itself while it is on (turn off "Do new ones by itself" to choose each one)
+- Looks: Normal (natural, the usual one), Realistic (soft real-life light and skin), Faithful, Natural, Strong and Extreme. Strength goes from 0 to 200%
+- "Don't reconstruct face lighting" (off by default) gives faces back the game's own light
 - It changes finished clips only, not what you see in the headset, and it gives no fps
 - It can make things up: faces, light and small details may not look exactly like the game
-- The server is one PC. If it is off, the page says so and everything else keeps working
 
-This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` for DLSS 5, `nvngx_dlss.dll` for the 1080p step) aren't in this repository. The server is in `dlss5/server`, the relay in `dlss5/relay`.
+This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` for DLSS 5, `nvngx_dlss.dll` for the 1080p step) aren't in this repository. The old server for Quest is in `dlss5/server`, its relay in `dlss5/relay`.
 
 ## Thanks
 

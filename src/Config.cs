@@ -380,7 +380,7 @@ namespace QuestShade
             MicDevice = (ini.Str("Camera", "MicDevice", "") ?? "").Trim();
             AudioBitrateKbps = Mathf.Clamp(ini.Int("Camera", "AudioBitrate", 128), 64, 320);
             LoadV2(ini);
-            if (Plat.PC) Barebones(ini);
+            if (Plat.PC) Barebones(ini); else Dlss = DlssAuto = false; // DLSS 5 is retired on Quest: nothing gets sent, whatever the ini says
         }
 
         private int _wantKbps; private float _wantSS = 1f;

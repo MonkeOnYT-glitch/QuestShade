@@ -15,6 +15,8 @@ namespace QuestShade
         public static void Build(Page root, Config cfg)
         {
             _cfg = cfg;
+            // Retired on Quest since 2.8.3 (the server that did it is closed). The tab stays, but only says so. PC does it by itself and keeps it.
+            if (Plat.Quest) { root.CreateFunction("DLSS 5", Green, () => BoneMenuUi.Notify("DLSS is Retired.", 4f)); return; }
             _page = root.CreatePage("DLSS 5 (new)", Green, 0, false);
             root.CreatePageLink(_page);
             _more = _page.CreatePage("More DLSS 5 settings", Color.gray, 0, false);
