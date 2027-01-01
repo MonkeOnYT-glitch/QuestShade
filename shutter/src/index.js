@@ -12,7 +12,9 @@ const FOLLOW = 5 * 60_000;     // after an answer to somebody, their next messag
 const SETTLE = 2500;          // wait this long for a second message before answering
 const NEURONS_A_DAY = 9000;   // Cloudflare gives 10,000 free: stop before that, so this can never cost anything
 const PC_LISTENS = 10 * 60_000; // the PC says every 4 minutes that it listens to Discord for him. Longer silence: he connects by himself
-const OFF = true; // switched off by the owner on 2026-12-31: he stays offline and answers nobody. false + deploy = back on
+// Retired by the owner on 2026-12-31: he stays online only to show this status, hears no messages and answers nobody. OFF = false + deploy = back on.
+const OFF = true, SLEEPY = "My Battery's Getting Low.. It'll Soon Be My Time To Go.";
+const MODE = OFF ? "asleep" : "awake";
 const PER_HOUR = 15, IDENTIFIES_A_DAY = 200;
 
 export default {
@@ -33,7 +35,7 @@ export class Shutter extends DurableObject {
     super(ctx, env);
     this.queue = []; this.chans = new Map(); this.ws = null; this.seq = null; this.sess = null; this.fails = 0; this.notBefore = 0;
     ctx.blockConcurrencyWhile(async () => {
-      this.sess = await ctx.storage.get("session") || null; this.seq = this.sess?.seq ?? null;
+      this.sess = await ctx.storage.get("session") || null; if (this.sess && this.sess.mode !== MODE) this.sess = null; /* picking up an old login would keep its old status */ this.seq = this.sess?.seq ?? null;
       this.queue = await ctx.storage.get("queue") || [];
       this.seen = await ctx.storage.get("seen") || [];
       this.heardAt = await ctx.storage.get("heardAt") || 0;
@@ -43,19 +45,16 @@ export class Shutter extends DurableObject {
 
   // An open connection to Discord keeps this object awake, 24 h of that is 11,059 of the 13,000 free GB-s a day, shared with the DLSS 5 relay.
   // So while the PC is on it holds the connection (dlss5/server/ear.py) and calls this: with a message, or with null just to say it's there.
-  pcListens() { return Date.now() - this.heardAt < PC_LISTENS; }
+  pcListens() { return !OFF && Date.now() - this.heardAt < PC_LISTENS; }
   async heard(m) {
-    if (OFF) return this.rest();
+    if (OFF) return;
     if (Date.now() - this.heardAt > 60_000) { this.heardAt = Date.now(); await this.ctx.storage.put("heardAt", this.heardAt); }
     this.quiet();
     if (m) await this.onMessage(m);
   }
   quiet() { const ws = this.ws; clearInterval(this.beat); this.ws = null; this.ready = false; if (ws) try { ws.close(4000, "the PC listens"); } catch {} }
 
-  async rest() { this.quiet(); if (this.queue.length) { this.queue = []; await this.ctx.storage.put("queue", []); } await this.ctx.storage.deleteAlarm(); }
-
   async wake() {
-    if (OFF) { await this.rest(); return this.status(); }
     if (this.pcListens() && !this.queue.length) return this.status();
     if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now());
     return this.status();
@@ -64,7 +63,7 @@ export class Shutter extends DurableObject {
 
   // Everything slow happens here: each alarm is its own run with its own limits.
   async alarm() {
-    if (OFF) return this.rest();
+    if (OFF && this.queue.length) { this.queue = []; await this.ctx.storage.put("queue", []); }
     if (this.pcListens()) this.quiet(); else try { await this.connection(); } catch (e) { console.log("connection: " + e); }
     const now = Date.now(), due = this.queue.filter(q => q.at <= now).slice(0, 4);
     for (const q of due) {
@@ -112,14 +111,14 @@ export class Shutter extends DurableObject {
       this.beat = setInterval(() => { if (this.ws === ws) this.send(ws, 1, this.seq); }, p.d.heartbeat_interval);
       if (this.sess && this.seq != null) return this.send(ws, 6, { token: this.env.DISCORD_TOKEN, session_id: this.sess.id, seq: this.seq });
       if (!await this.count("identify", IDENTIFIES_A_DAY)) { this.notBefore = Date.now() + 3600_000; return ws.close(1000); }
-      return this.send(ws, 2, { token: this.env.DISCORD_TOKEN, intents: INTENTS, properties: { os: "linux", browser: "questshade", device: "questshade" },
-        presence: { since: null, afk: false, status: "online", activities: [{ name: "x", type: 4, state: "Ask me about QuestShade" }] } });
+      return this.send(ws, 2, { token: this.env.DISCORD_TOKEN, intents: OFF ? 0 : INTENTS, properties: { os: "linux", browser: "questshade", device: "questshade" },
+        presence: { since: null, afk: false, status: OFF ? "idle" : "online", activities: [{ name: "x", type: 4, state: OFF ? SLEEPY : "Ask me about QuestShade" }] } });
     }
     if (p.op === 11) { this.lastAck = Date.now(); return; }
     if (p.op === 1) return this.send(ws, 1, this.seq);
     if (p.op === 7) { this.notBefore = 0; return this.drop(ws); }
     if (p.op === 9) { if (!p.d) { this.sess = null; this.seq = null; await this.ctx.storage.delete("session"); } this.notBefore = Date.now() + 5000; return this.drop(ws); }
-    if (p.t === "READY") { this.sess = { id: p.d.session_id, url: p.d.resume_gateway_url, seq: this.seq }; await this.ctx.storage.put("session", this.sess); }
+    if (p.t === "READY") { this.sess = { id: p.d.session_id, url: p.d.resume_gateway_url, seq: this.seq, mode: MODE }; await this.ctx.storage.put("session", this.sess); }
     if (p.t === "READY" || p.t === "RESUMED") { this.ready = true; this.fails = 0; console.log(p.t); }
     if (p.t === "MESSAGE_CREATE") await this.onMessage(p.d);
   }
@@ -127,6 +126,7 @@ export class Shutter extends DurableObject {
 
   // Quick and free: decides if the message is worth a look at all.
   async onMessage(m) {
+    if (OFF) return;
     if (m.author?.bot || m.webhook_id || ![0, 19].includes(m.type) || this.seen.includes(m.id)) return;
     if (m.guild_id && m.guild_id !== GUILD) return;
     const ref = m.referenced_message?.author?.id;
