@@ -19,3 +19,5 @@ discord/
 dist/notes-*.md
 installer/bin/
 installer/obj/
+remote/bin/
+remote/obj/

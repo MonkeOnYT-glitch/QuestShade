@@ -13,8 +13,10 @@
     <DefineConstants Condition="'$(ShadowDebug)' == 'true'">$(DefineConstants);QS_SHADOW_DEBUG</DefineConstants>
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
+    <!-- Shows the Quest's DLSS 5 page on a PC, to test it there: -p:QSRemoteTest=true -->
+    <DefineConstants Condition="'$(QSRemoteTest)' == 'true'">$(DefineConstants);QS_REMOTE_TEST</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.8.10</Version>
+    <Version>2.9.0</Version>
     <Version Condition="'$(ShadowDebug)' == 'true'">2.7.1</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>
@@ -33,7 +35,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="dlss5\**;unity\**;bin\**;obj\**;trailer\**;updater\**;installer\**;server\**;discord\**;extras\**;timeline\**" />
+    <Compile Remove="dlss5\**;unity\**;bin\**;obj\**;trailer\**;updater\**;installer\**;server\**;discord\**;extras\**;timeline\**;remote\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -79,7 +81,7 @@
     <EmbeddedResource Include="runtime\shim.gz" LogicalName="QuestShade.Runtime.shim" Condition="'$(QSStore)' != 'true'" />
     <EmbeddedResource Include="$(Bundles)\android\questshade" LogicalName="QuestShade.Bundles.android" Condition="Exists('$(Bundles)\android\questshade')" />
     <EmbeddedResource Include="windows\reshade_addon.dll" LogicalName="QuestShade.reshade_addon.dll" />
-    <EmbeddedResource Include="dlss5\server\limits.py;dlss5\server\render.py;dlss5\pc\local.py" LogicalName="QuestShade.engine.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="dlss5\server\limits.py;dlss5\server\render.py;dlss5\server\overlay.py;dlss5\pc\local.py" LogicalName="QuestShade.engine.%(Filename)%(Extension)" />
     <EmbeddedResource Include="windows\live\live_game.dll" LogicalName="QuestShade.live_game.dll" />
     <EmbeddedResource Include="windows\live\live_helper.exe" LogicalName="QuestShade.live_helper.exe" />
     <EmbeddedResource Include="$(Bundles)\windows\questshade.br" LogicalName="QuestShade.Bundles.windows" Condition="Exists('$(Bundles)\windows\questshade.br')" />

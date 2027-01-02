@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DLSS 5 PC Remote Controller: one small program for Windows 10 and 11. It uses the .NET that is already part of Windows, so there is nothing else to install. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>DLSS5-PC-Remote-Controller</AssemblyName>
+    <RootNamespace>DlssRemote</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+    <Version>1.0.0</Version>
+    <Product>DLSS 5 PC Remote Controller</Product>
+    <AssemblyTitle>DLSS 5 PC Remote Controller</AssemblyTitle>
+    <Description>Does DLSS 5 for the videos and photos from your Quest (QuestShade for BONELAB)</Description>
+    <Company>MonkeOnYT</Company>
+    <Copyright>MonkeOnYT, GPL-3.0</Copyright>
+    <Nullable>disable</Nullable>
+    <ApplicationIcon>..\installer\icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The same files as in the mod: what both say to each other, and the program that does the work. -->
+    <Compile Include="..\src\PcWire.cs;..\src\Sha256.cs" />
+    <EmbeddedResource Include="..\dlss5\server\limits.py;..\dlss5\server\render.py;..\dlss5\server\overlay.py;..\dlss5\pc\local.py" LogicalName="engine.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\installer\fonts\*.ttf" LogicalName="fonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\installer\logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="..\installer\bg\f6.jpg" LogicalName="back.jpg" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Numerics" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+</Project>

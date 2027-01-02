@@ -11,7 +11,7 @@ ReShade for BONELAB on Quest and PC, plus a camera you can grab and film with. T
 - A physical camera with hand, selfie, first person, helmet, chest, police bodycam and third person modes
 - Timeline studio: act out scenes with yourself as every character, fly the camera with the sticks, set camera and effect keyframes, and render it all into one video. Timeline Overhaul is built in
 - Photos and videos (with game audio and mic) go straight to your Quest gallery
-- PC only: optional DLSS 5 on finished videos and photos. It runs on your own PC, is off until you turn it on, and your normal clip is kept. On Quest it is retired
+- Optional DLSS 5 on finished videos and photos, on your own PC (NVIDIA RTX card needed). On Quest the DLSS 5 PC Remote Controller does it. Off until you turn it on, and your normal clip is kept
 
 ## Install
 
@@ -56,11 +56,22 @@ Its own mod, in the same zip, with its own page: BoneMenu > QS Extras. Blood in 
 
 If you only have QuestShade: BoneMenu > QuestShade > Download QS Extras, then restart the game. Clouds, wet floors, hurt effects and the slow-mo picture effects are drawn by QuestShade, the rest also works without it.
 
-## DLSS 5 (optional, off by default, PC only)
+## DLSS 5 (optional, off by default)
 
-**On Quest DLSS 5 is retired since 2.8.3.** A Quest can't run it, so our server did it, and that server is closed. The DLSS 5 tab is still there, but it only says so, and QuestShade on Quest doesn't send videos or photos to it any more. Everything else works like before.
+**On Quest (since 2.9.0): your own PC does it.** A Quest can't run DLSS 5, so it hands the finished video or photo to a small app on your PC, and gets it back when it's done.
 
-On a PC it runs on your own PC, see above: BoneMenu > QuestShade > DLSS 5 (new).
+1. On your PC, get the [DLSS 5 PC Remote Controller (RTX Card Required)](https://github.com/MonkeOnYT-glitch/QuestShade/releases/download/tools/DLSS5-PC-Remote-Controller.exe), open it and press **Install DLSS 5 package** (84 MB). The app isn't signed yet, so Windows may warn you: More info > Run anyway. Its source is in [`remote`](remote)
+2. On your Quest, turn on **Use DLSS 5 with my PC** in BoneMenu > QuestShade > DLSS 5. It shows a code with 12 digits
+3. Type the code into the app and press **Connect**. That's only needed once
+
+From then on every new video and photo is done while the app is open. If your PC is off, they wait for it, also after closing the game.
+
+- Both have to be in the same home network. The clips go straight from your Quest to your PC and back, encrypted. Nothing goes online, and our old server isn't involved
+- The code is made up by your headset, works once, and changes after 5 wrong tries. After that the two know each other by a key that never leaves them. "Forget my PC" (or "Forget this Quest" in the app) ends it
+- NVIDIA's own file `nvngx_dlssnr.dll` isn't in the package, we can't share it. Games with DLSS 5 have it: the app looks for it on your PC and tells you if it's missing
+- While it's off, the headset doesn't listen for anybody
+
+**On PC** it runs right there, see above: BoneMenu > QuestShade > DLSS 5 (new).
 
 **Live in Headset (EXPERIMENTAL, since 2.8.5):** DLSS 5 on what you see while you play, PC only. Full size would be too much for any card, so DLSS 5 gets a small copy of both eyes and what it changes in the light and colours goes over your full picture. It costs a lot of fps, it's off after every start of the game, and it only changes what you see, not your videos. It needs the same DLSS 5 setup as videos. The code is in `src/Live.cs` and `windows/live`.
 
@@ -70,7 +81,7 @@ On a PC it runs on your own PC, see above: BoneMenu > QuestShade > DLSS 5 (new).
 - It changes finished clips only, not what you see in the headset, and it gives no fps
 - It can make things up: faces, light and small details may not look exactly like the game
 
-This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` for DLSS 5, `nvngx_dlss.dll` for the 1080p step) aren't in this repository. The old server for Quest is in `dlss5/server`, its relay in `dlss5/relay`.
+This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` for DLSS 5, `nvngx_dlss.dll` for the 1080p step) aren't in this repository. The old server for Quest (closed) is in `dlss5/server`, its relay in `dlss5/relay`. The app is in `remote`, the headset's side of it in `src/PcLink.cs` and `src/PcWire.cs`.
 
 ## Thanks
 
@@ -85,6 +96,7 @@ This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` f
 
 - Shaders: `Unity.exe -batchmode -nographics -projectPath unity -executeMethod BuildBundles.Build -quit` (Unity 2021.3.16f1)
 - Mod: `dotnet build QuestShade.csproj -c Release -p:QSTarget=Quest`
+- DLSS 5 PC Remote Controller: `dotnet build remote/DlssRemote.csproj -c Release`
 
 ## License
 

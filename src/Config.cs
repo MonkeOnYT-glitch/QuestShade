@@ -56,7 +56,7 @@ namespace QuestShade
         public StampMode Timestamp = StampMode.PoliceBodycam;
         public float LessShine = 0.6f, Fisheye = 0f;
         public bool Vertical;
-        // DLSS 5: sends finished videos and photos to a PC. Off unless the player turns it on.
+        // DLSS 5 for finished videos and photos: on PC right there, on Quest the player's own PC does it. Off unless the player turns it on.
         public bool ReShadeInVideos = true; // PC, the real ReShade
         public bool Dlss = false, DlssAuto = false, DlssLossless = false, DlssKeepFaces = false, DlssDeletePhoto = false; public Dlss5.Look DlssLook = Dlss5.Look.Normal; public int DlssPasses = 2;
         public float DlssStrength = 1f, DlssLight = 1.4f, DlssDetail = 1.5f, DlssSkin = 1f, DlssColours = 0.7f;
@@ -381,7 +381,8 @@ namespace QuestShade
             MicDevice = (ini.Str("Camera", "MicDevice", "") ?? "").Trim();
             AudioBitrateKbps = Mathf.Clamp(ini.Int("Camera", "AudioBitrate", 128), 64, 320);
             LoadV2(ini);
-            if (Plat.PC) Barebones(ini); else Dlss = DlssAuto = false; // DLSS 5 is retired on Quest: nothing gets sent, whatever the ini says
+            if (Plat.PC) Barebones(ini);
+            if (Dlss5.Remote) { Dlss = ini.Bool("DLSS5", "MyPC", false); DlssAuto &= Dlss; } // a name of its own: who had the old server turned on doesn't get this by itself
         }
 
         public bool OwnBitrate => _wantKbps > 0;
@@ -719,7 +720,7 @@ namespace QuestShade
             SetKey("Camera", "HurtEffect", HurtEffect ? "true" : "false");
             
             if (Plat.PC) SetKey("ReShade", "PhotosAndVideos", ReShadeInVideos ? "true" : "false");
-            SetKey("DLSS5", "On", Dlss ? "true" : "false"); SetKey("DLSS5", "SendEverything", DlssAuto ? "true" : "false"); SetKey("DLSS5", "LosslessFiles", DlssLossless ? "true" : "false"); SetKey("DLSS5", "Look", DlssLook.ToString()); SetKey("DLSS5", "KeepFaceLighting", DlssKeepFaces ? "true" : "false"); SetKey("DLSS5", "DeleteNormalPhoto", DlssDeletePhoto ? "true" : "false"); SetKey("DLSS5", "Passes", DlssPasses.ToString());
+            SetKey("DLSS5", Dlss5.Remote ? "MyPC" : "On", Dlss ? "true" : "false"); SetKey("DLSS5", "SendEverything", DlssAuto ? "true" : "false"); SetKey("DLSS5", "LosslessFiles", DlssLossless ? "true" : "false"); SetKey("DLSS5", "Look", DlssLook.ToString()); SetKey("DLSS5", "KeepFaceLighting", DlssKeepFaces ? "true" : "false"); SetKey("DLSS5", "DeleteNormalPhoto", DlssDeletePhoto ? "true" : "false"); SetKey("DLSS5", "Passes", DlssPasses.ToString());
             SetKey("DLSS5", "Strength", F(DlssStrength)); SetKey("DLSS5", "Light", F(DlssLight)); SetKey("DLSS5", "Detail", F(DlssDetail)); SetKey("DLSS5", "Skin", F(DlssSkin)); SetKey("DLSS5", "Colours", F(DlssColours));
             SetKey("Camera", "CameraSeesMenu", CameraSeesMenu ? "true" : "false");
             SetKey("Stream", "ChatOnWrist", ChatOnWrist ? "true" : "false"); SetKey("Stream", "ChatWrist", ChatRightWrist ? "Right" : "Left"); SetKey("Stream", "ChatLines", ChatLines.ToString());

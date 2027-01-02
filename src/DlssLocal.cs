@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -25,7 +26,7 @@ namespace QuestShade
         private static string Python => Path.Combine(Root, "python", "python.exe");
         private static volatile string _busy, _said; private static volatile bool _looked;
         public static bool HasKit { get { try { return File.Exists(Python) && File.Exists(Path.Combine(Run, "nvngx.dll")) && File.ReadAllText(Path.Combine(Root, "version.txt")).Trim() == KitVersion; } catch { return false; } } }
-        public static bool HasModel => File.Exists(Path.Combine(Run, Model));
+        private static bool _right; public static bool HasModel { get { var f = Path.Combine(Run, Model); return File.Exists(f) && (_right || (_right = Fits(f))); } }
         public static bool Ready => HasKit && HasModel;
         public static bool Working => _busy != null;
 
@@ -97,19 +98,28 @@ namespace QuestShade
             catch { }
             at.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "NVIDIA", "NGX", "models"));
             var how = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 8, AttributesToSkip = FileAttributes.ReparsePoint };
-            bool found = false, bigger = File.Exists(Path.Combine(Run, "sr", Bigger));
-            foreach (var d in at)
+            string big = Path.Combine(Run, "sr", Bigger);
+            foreach (var d in at.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (!Directory.Exists(d)) continue;
-                foreach (var f in Directory.EnumerateFiles(d, "nvngx_dlss*.dll", how))
-                {
-                    string n = Path.GetFileName(f).ToLowerInvariant();
-                    if (n == Model && !found && FromNvidia(f)) { Take(f, Path.Combine(Run, Model)); found = true; }
-                    if (n == Bigger && !bigger && new FileInfo(f).Length > 20_000_000 && FromNvidia(f)) { Take(f, Path.Combine(Run, "sr", Bigger)); bigger = true; } // (the small ones are from before DLSS 3)
-                    if (found && bigger) return;
-                }
+                if (HasModel && Fits(big)) break; if (!Directory.Exists(d)) continue;
+                var all = Directory.EnumerateFiles(d, "nvngx_dlss*.dll", how).Where(Fits).ToList();
+                if (!HasModel) Best(all, Model, Path.Combine(Run, Model), 0);
+                if (!Fits(big)) Best(all, Bigger, big, 20_000_000); // (the small ones are from before DLSS 3)
             }
-            if (!found) _said = "Couldn't find NVIDIA's DLSS 5 file (" + Model + ")";
+            if (!HasModel) _said = "Couldn't find NVIDIA's DLSS 5 file (" + Model + ")";
+        }
+        // The newest one that is really from NVIDIA.
+        private static void Best(System.Collections.Generic.List<string> all, string name, string to, long least)
+        {
+            foreach (var f in all.Where(f => Path.GetFileName(f).Equals(name, StringComparison.OrdinalIgnoreCase)).OrderByDescending(Number))
+                if (new FileInfo(f).Length > least && FromNvidia(f)) { Take(f, to); return; }
+        }
+        private static Version Number(string f) { try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(f); return new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart, v.FilePrivatePart); } catch { return new Version(0, 0); } }
+        // Some games bring the one for ARM processors too, with the same name. That one doesn't run here.
+        private static bool Fits(string file)
+        {
+            try { using var f = File.OpenRead(file); var b = new byte[4096]; int n = f.Read(b, 0, b.Length), at = BitConverter.ToInt32(b, 60); return at > 0 && at + 6 <= n && b[at] == 'P' && BitConverter.ToUInt16(b, at + 4) == 0x8664; }
+            catch { return false; }
         }
         private static void Take(string from, string to)
         {
@@ -156,7 +166,7 @@ namespace QuestShade
             if (!Plat.PC) return "Only on PC";
             if (!HasKit) return "Set up DLSS 5 first, on its page in the menu";
             if (!HasModel) return "NVIDIA's DLSS 5 file is missing. See the DLSS 5 page";
-            foreach (var f in new[] { "limits.py", "render.py", "local.py" }) Put("QuestShade.engine." + f, Path.Combine(Root, "engine", f)); // newer than the kit from the download: 4K
+            foreach (var f in new[] { "limits.py", "render.py", "overlay.py", "local.py" }) Put("QuestShade.engine." + f, Path.Combine(Root, "engine", f)); // newer than the kit from the download: 4K
             string job = to + ".job", status = to + ".status"; IntPtr group = IntPtr.Zero; Started p = default;
             try
             {

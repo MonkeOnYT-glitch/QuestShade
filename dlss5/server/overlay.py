@@ -15,7 +15,7 @@ LOOKS = 24              # this many moments of a clip are looked at
 
 
 def _art(name):
-    x = cv2.imread(os.path.join(HERE, name), cv2.IMREAD_UNCHANGED)
+    x = cv2.imdecode(np.fromfile(os.path.join(HERE, name), np.uint8), cv2.IMREAD_UNCHANGED)      # (imread can't open folders with letters like ö)
     if x is None: raise OSError(name)
     return x
 
