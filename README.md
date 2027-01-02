@@ -32,7 +32,7 @@ Made with the game running on a PC with a simulated headset. It hasn't been trie
 - Photos (1080p) go to `Pictures/QuestShade`, videos to `Videos/QuestShade`
 - Videos on PC: BoneMenu > QuestShade > Camera > Camera settings has **Video resolution** (480p, 720p, 1080p, 4K) and **Video frame rate** (24, 30, 60, 120 FPS). A video can't have more frames than your game makes, so 120 needs a headset and a PC that run at 120
 - Timeline Overhaul also has its screen on your monitor: **F4** opens it
-- **DLSS 5: STRONG PC REQUIRED.** It needs an NVIDIA RTX card and runs on your own PC. Nothing is sent anywhere. BoneMenu > QuestShade > DLSS 5 gets the kit (84 MB). NVIDIA's own file `nvngx_dlssnr.dll` isn't in it, we can't share it: QuestShade looks for it on your PC and tells you if it's missing
+- **DLSS 5: STRONG PC REQUIRED.** It needs an NVIDIA RTX card and runs on your own PC. Nothing is sent anywhere. BoneMenu > QuestShade > DLSS 5 gets the kit (84 MB) and NVIDIA's own files for it. Those come from a game on your PC that has them, or else straight from NVIDIA's GitHub (up to 219 MB)
 - **The real ReShade:** BoneMenu > QuestShade > ReShade (the real one) switches its effects and presets on and off in VR and puts them on your photos and videos. Get ReShade from [reshade.me](https://reshade.me), it isn't included. Tick OpenXR in its installer to see it in your headset. Effects that need depth don't work on photos and videos
 - Input devices (BoneMenu > QuestShade > Camera > Input devices): pick your microphone, set its volume, test if it hears you, and switch the keyboard keys on or off
 - Keys: F7 effects, F6/F8 preset, F9 camera, F10 photo, R record, F11 camera mode
@@ -68,7 +68,7 @@ From then on every new video and photo is done while the app is open. If your PC
 
 - Both have to be in the same home network. The clips go straight from your Quest to your PC and back, encrypted. Nothing goes online, and our old server isn't involved
 - The code is made up by your headset, works once, and changes after 5 wrong tries. After that the two know each other by a key that never leaves them. "Forget my PC" (or "Forget this Quest" in the app) ends it
-- NVIDIA's own file `nvngx_dlssnr.dll` isn't in the package, we can't share it. Games with DLSS 5 have it: the app looks for it on your PC and tells you if it's missing
+- NVIDIA's own file `nvngx_dlssnr.dll` isn't in our package, only NVIDIA may hand it out. The app gets it for you: from a game on your PC that has it, or else straight from NVIDIA's GitHub, where it's part of the free [RTX Remix](https://github.com/NVIDIAGameWorks/rtx-remix) (up to 219 MB). It's only used if NVIDIA really signed it
 - While it's off, the headset doesn't listen for anybody
 
 **On PC** it runs right there, see above: BoneMenu > QuestShade > DLSS 5 (new).
@@ -81,7 +81,7 @@ From then on every new video and photo is done while the app is open. If your PC
 - It changes finished clips only, not what you see in the headset, and it gives no fps
 - It can make things up: faces, light and small details may not look exactly like the game
 
-This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` for DLSS 5, `nvngx_dlss.dll` for the 1080p step) aren't in this repository. The old server for Quest (closed) is in `dlss5/server`, its relay in `dlss5/relay`. The app is in `remote`, the headset's side of it in `src/PcLink.cs` and `src/PcWire.cs`.
+This isn't made or supported by NVIDIA. NVIDIA's own files (`nvngx_dlssnr.dll` for DLSS 5, `nvngx_dlss.dll` for the 1080p step) aren't in this repository or in our downloads (`src/NvidiaFiles.cs` gets them from NVIDIA). The old server for Quest (closed) is in `dlss5/server`, its relay in `dlss5/relay`. The app is in `remote`, the headset's side of it in `src/PcLink.cs` and `src/PcWire.cs`.
 
 ## Thanks
 

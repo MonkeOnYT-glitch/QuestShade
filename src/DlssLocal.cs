@@ -12,8 +12,8 @@ using System.Threading;
 namespace QuestShade
 {
     // DLSS 5 on PC: on your own graphics card, no server at all. What does the work is a program of its own ("the kit", dlss5/pc in the repository), so the
-    // game doesn't stand still or go down with it. It's big, so it is only fetched when somebody asks for it. NVIDIA's own DLSS 5 file can't come with
-    // it, NVIDIA doesn't allow that: it is looked for on this PC (games with DLSS 5 have it) and only used if NVIDIA really signed it.
+    // game doesn't stand still or go down with it. It's big, so it is only fetched when somebody asks for it. NVIDIA's own DLSS 5 file isn't in
+    // it, only NVIDIA may hand that out: it's taken from a game on this PC that has it, or else straight from NVIDIA's own GitHub (NvidiaFiles.cs), and only used if NVIDIA really signed it.
     // Nothing in here ever runs on a Quest. There, starting a program closes the game.
     internal static class DlssLocal
     {
@@ -64,10 +64,11 @@ namespace QuestShade
                 Mod.Log.Msg("DLSS 5: the kit is here (" + Root + ")");
             }
             finally { try { File.Delete(zip); } catch { } }
-            if (!HasModel) Find();
+            Find(); Fetch();
         });
 
-        public static void LookAgain() => Do("Looking for NVIDIA's file", Find);
+        public static void GetNvidias() => Do("Getting NVIDIA's files", () => { Find(); Fetch(); });
+        private static void LookAgain() => Do("Looking for NVIDIA's file", Find); // only on this PC
         public static void LookOnce() { if (_looked || !HasKit || HasModel || Working) return; _looked = true; LookAgain(); }
 
         private static void Do(string what, Action a)
@@ -77,7 +78,7 @@ namespace QuestShade
             new Thread(() =>
             {
                 try { a(); }
-                catch (Exception e) { _said = "Didn't work: " + e.Message; Mod.Log.Warning("DLSS 5: " + what + ": " + e); }
+                catch (Exception e) { var x = e.GetBaseException(); _said = "Didn't work: " + (e is HttpRequestException || x is System.Net.Sockets.SocketException ? "couldn't reach GitHub, check your internet" : x.Message); Mod.Log.Warning("DLSS 5: " + what + ": " + e); }
                 finally { _busy = null; DlssMenu.Redraw(); }
             }) { IsBackground = true, Name = "QuestShade DLSS 5 setup" }.Start();
             DlssMenu.Redraw();
@@ -86,7 +87,10 @@ namespace QuestShade
         // Games that have DLSS 5 keep the file somewhere in their folder. Looks through the game's own folder, everything from Steam, and where NVIDIA's driver keeps its own.
         private static void Find()
         {
-            _busy = "Looking for NVIDIA's file";
+            if (HasModel && Fits(Path.Combine(Run, "sr", Bigger))) return; _busy = "Looking for NVIDIA's file";
+#if NV_TEST
+            return; // (like a PC without such a game)
+#endif
             var at = new System.Collections.Generic.List<string>(); string game = MelonLoader.Utils.MelonEnvironment.GameRootDirectory;
             at.Add(game);
             var common = Path.GetDirectoryName(game.TrimEnd('\\', '/')); if (common != null && Path.GetFileName(common).Equals("common", StringComparison.OrdinalIgnoreCase)) at.Add(common);
@@ -106,7 +110,25 @@ namespace QuestShade
                 if (!HasModel) Best(all, Model, Path.Combine(Run, Model), 0);
                 if (!Fits(big)) Best(all, Bigger, big, 20_000_000); // (the small ones are from before DLSS 3)
             }
-            if (!HasModel) _said = "Couldn't find NVIDIA's DLSS 5 file (" + Model + ")";
+        }
+        // What no game on this PC has comes from NVIDIA itself.
+        private static void Fetch()
+        {
+            string model = Path.Combine(Run, Model), big = Path.Combine(Run, "sr", Bigger); var want = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>();
+            if (!HasModel) want.Add(new(Model, model + ".new")); if (!Fits(big)) want.Add(new(Bigger, big + ".new")); if (want.Count == 0) return;
+            try
+            {
+                if (new DriveInfo(Path.GetFullPath(Config.Root)).AvailableFreeSpace < 700_000_000) throw new Exception("not enough space on this drive (700 MB needed)");
+                Mod.Log.Msg("DLSS 5: getting from NVIDIA's GitHub: " + string.Join(", ", want.Select(w => w.Key))); _busy = "Getting NVIDIA's files";
+                NvidiaFiles.Get(want, (at, mb) => _busy = $"Getting NVIDIA's files, {at}% of {mb} MB", (name, file) =>
+                {
+                    _busy = "Checking NVIDIA's files"; if (!Fits(file) || !FromNvidia(file)) throw new Exception("what came isn't signed by NVIDIA, so it's not used");
+                    string to = file[..^4]; for (int i = 0; ; i++) try { File.Move(file, to, true); break; } catch (Exception) when (i < 8) { Thread.Sleep(1000); } // (a virus scanner may still be looking at it)
+                    Mod.Log.Msg("DLSS 5: using " + name + " " + Number(to) + " from NVIDIA's GitHub");
+                });
+            }
+            catch (Exception e) when (HasModel) { Mod.Log.Msg("DLSS 5: no 1080p this time: " + e.GetBaseException().Message); }
+            finally { foreach (var w in want) try { File.Delete(w.Value); } catch { } }
         }
         // The newest one that is really from NVIDIA.
         private static void Best(System.Collections.Generic.List<string> all, string name, string to, long least)

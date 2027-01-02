@@ -106,7 +106,7 @@ namespace DlssRemote
             _logo = Image.FromStream(new MemoryStream(Look.Res("logo.png"))); _card = Card(out _rtx);
 
             _install = Add(new Btn(_s, "Install DLSS 5 package", true, 566, 146, 236, 52, () => _kit.Install()));
-            _again = Add(new Btn(_s, "Look again", false, 566, 138, 236, 32, () => _kit.FindAgain())); _pick = Add(new Btn(_s, "Choose the file", false, 566, 176, 236, 32, Pick));
+            _again = Add(new Btn(_s, "Get it from NVIDIA", true, 566, 138, 236, 32, () => _kit.GetNvidias())); _pick = Add(new Btn(_s, "Choose the file", false, 566, 176, 236, 32, Pick));
             _code = Field("Code from your Quest", 300, 62, 322, 26, "0000 0000 0000"); _address = Field("Address of your Quest", 302, 500, 384, 16, "or type its address here");
             _connect = Add(new Btn(_s, "Connect", true, 646, 310, 156, 52, Connect)); _forget = Add(new Btn(_s, "Forget this Quest", false, 640, 290, 162, 36, Forget));
             _copies = new Check(_s, "Keep a copy of the finished ones on this PC too", 62, 528, 380) { Checked = quest.KeepCopies }; Controls.Add(_copies); _copies.CheckedChanged += (a, b) => _quest.SetCopies(_copies.Checked);
@@ -186,7 +186,7 @@ namespace DlssRemote
         {
             bool ready = _kit.Installed && _kit.HasModel, busy = _kit.Busy != null, paired = _quest.Paired;
             _pack = busy ? _kit.Busy : ready ? "Installed" : _kit.Installed ? "One file is missing" : "Not installed yet";
-            _packSub = _kit.Wrong ?? (busy ? "" : ready ? (_kit.HasBigger ? "Videos come out in 1080p." : "Videos keep their size.") : _kit.Installed ? Kit.Model + " is NVIDIA's own file, we're not allowed to share it. Games with DLSS 5 have it: install one, then press Look again." : "84 MB from our GitHub. Everything runs on this PC.");
+            _packSub = _kit.Wrong ?? (busy ? "" : ready ? (_kit.HasBigger ? "Videos come out in 1080p." : "Videos keep their size.") : _kit.Installed ? "NVIDIA's own DLSS 5 file. Only NVIDIA may hand it out, so this gets it straight from NVIDIA's GitHub (up to " + QuestShade.NvidiaFiles.MB + " MB)." : Kit.MB + " MB from our GitHub, and up to " + QuestShade.NvidiaFiles.MB + " MB from NVIDIA's. Everything runs on this PC.");
             _packAt = busy ? _kit.At / 100f : -1; if (busy && _kit.At < 0) _packAt = -2;
             _install.Visible = !busy && !_kit.Installed; _again.Visible = _pick.Visible = !busy && _kit.Installed && !_kit.HasModel;
 

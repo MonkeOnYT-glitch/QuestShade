@@ -13,10 +13,12 @@
     <DefineConstants Condition="'$(ShadowDebug)' == 'true'">$(DefineConstants);QS_SHADOW_DEBUG</DefineConstants>
     <!-- dotnet build -p:QSBeta=true : beta build (GitHub pre-release), beta features always on -->
     <DefineConstants Condition="'$(QSBeta)' == 'true'">$(DefineConstants);QS_BETA</DefineConstants>
+    <!-- To try out the download of NVIDIA's files on a PC that has them already: -p:NvTest=true -->
+    <DefineConstants Condition="'$(NvTest)' == 'true'">$(DefineConstants);NV_TEST</DefineConstants>
     <!-- Shows the Quest's DLSS 5 page on a PC, to test it there: -p:QSRemoteTest=true -->
     <DefineConstants Condition="'$(QSRemoteTest)' == 'true'">$(DefineConstants);QS_REMOTE_TEST</DefineConstants>
     <OutputPath Condition="'$(QSBeta)' == 'true'">bin\$(QSTarget)-Beta\</OutputPath>
-    <Version>2.9.0</Version>
+    <Version>2.9.1</Version>
     <Version Condition="'$(ShadowDebug)' == 'true'">2.7.1</Version>
     <RootNamespace>QuestShade</RootNamespace>
     <LangVersion>latest</LangVersion>

@@ -16,7 +16,8 @@ using Microsoft.Win32;
 namespace DlssRemote
 {
     // The DLSS 5 package: getting it, and running it on one video or photo. It's the same package QuestShade on PC uses (src/DlssLocal.cs does the same in there).
-    // NVIDIA's own DLSS 5 file can't come with it, NVIDIA doesn't allow that: it is looked for on this PC (games with DLSS 5 have it) and only used if NVIDIA really signed it.
+    // NVIDIA's own DLSS 5 file isn't in it, only NVIDIA may hand that out. So it's taken from a game on this PC that has it, or else straight from NVIDIA's own GitHub
+    // (src/NvidiaFiles.cs). Either way it is only used if NVIDIA really signed it.
     internal sealed class Kit
     {
         private const string Number = "1", Url = "https://github.com/MonkeOnYT-glitch/QuestShade/releases/download/dlss5-pc-1/QuestShade-DLSS5-PC.zip";
@@ -77,10 +78,11 @@ namespace DlssRemote
                 Log.Write("the package is here"); Look();
             }
             finally { _at = -1; try { File.Delete(zip); } catch { } }
-            if (!HasModel || !HasBigger) Find();
+            Find(); Fetch();
         });
 
-        public void FindAgain() => Do("Looking for NVIDIA's file", Find);
+        public void FindAgain() => Do("Looking for NVIDIA's file", Find); // only on this PC
+        public void GetNvidias() => Do("Getting NVIDIA's files", () => { Find(); Fetch(); });
 
         // The player shows where the file is.
         public void Use(string file) => Do("Checking the file", () =>
@@ -110,7 +112,7 @@ namespace DlssRemote
         // Games that have DLSS 5 keep the file somewhere in their folder. So: the usual places for games, and where NVIDIA's driver keeps its own.
         private void Find()
         {
-            _busy = "Looking for NVIDIA's file on this PC"; Look(); var t = System.Diagnostics.Stopwatch.StartNew(); var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Look(); if (HasModel && HasBigger) return; _busy = "Looking for NVIDIA's file on this PC"; var t = System.Diagnostics.Stopwatch.StartNew(); var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var d in Places())
             {
                 var all = Files(d.Key, d.Value, done).Where(Fits).ToList(); done.Add(d.Key);
@@ -119,6 +121,26 @@ namespace DlssRemote
                 Look(); if (HasModel && HasBigger) break;
             }
             Log.Write($"looked for NVIDIA's files for {t.Elapsed.TotalSeconds:0.0} s: " + (HasModel ? "found" : "not found"));
+        }
+        // What no game on this PC has comes from NVIDIA itself.
+        private void Fetch()
+        {
+            string model = Path.Combine(Run, Model), bigger = Path.Combine(Run, "sr", Bigger); var want = new List<KeyValuePair<string, string>>();
+            if (!HasModel) want.Add(new KeyValuePair<string, string>(Model, model + ".new")); if (!HasBigger) want.Add(new KeyValuePair<string, string>(Bigger, bigger + ".new")); if (want.Count == 0) return;
+            try
+            {
+                if (Free(_root) < 700000000) throw new Exception("Not enough space on drive " + Path.GetPathRoot(_root) + " for NVIDIA's files (700 MB needed)");
+                Log.Write("getting from NVIDIA's GitHub: " + string.Join(", ", want.Select(w => w.Key))); _busy = "Getting NVIDIA's files from its GitHub";
+                QuestShade.NvidiaFiles.Get(want, (at, mb) => { _at = at; _busy = $"Getting NVIDIA's files from its GitHub, {at}% of {mb} MB"; }, (name, file) =>
+                {
+                    _at = -1; _busy = "Checking NVIDIA's files"; if (!Fits(file) || !FromNvidia(file)) throw new Exception("What came isn't signed by NVIDIA, so it's not used");
+                    string to = file.Substring(0, file.Length - 4);
+                    for (int i = 0; ; i++) try { File.Delete(to); File.Move(file, to); break; } catch (Exception) when (i < 8) { Thread.Sleep(1000); } // (the virus scanner again)
+                    Log.Write("using " + name + " " + Number_(to) + " from NVIDIA's GitHub"); Look();
+                });
+            }
+            catch (Exception e) when (HasModel) { Log.Write("no 1080p this time: " + e.GetBaseException().Message); }
+            finally { _at = -1; foreach (var w in want) try { File.Delete(w.Value); } catch { } }
         }
         // The newest one that is really from NVIDIA.
         private static void Best(List<string> all, string name, string to, long least)
@@ -137,6 +159,9 @@ namespace DlssRemote
         private static List<KeyValuePair<string, int>> Places() // the folder, and how deep to look
         {
             var l = new List<KeyValuePair<string, int>>();
+#if NV_TEST
+            if (Environment.GetEnvironmentVariable("NV_TEST_NOGAMES") != null) return l; // (like a PC without such a game)
+#endif
             void Add(string d, int deep) { try { if (!string.IsNullOrEmpty(d) && Directory.Exists(d) && !l.Any(x => x.Key.Equals(Path.GetFullPath(d), StringComparison.OrdinalIgnoreCase))) l.Add(new KeyValuePair<string, int>(Path.GetFullPath(d), deep)); } catch { } }
             string Reg(RegistryKey k, string at, string name) { try { using (var x = k.OpenSubKey(at)) return x?.GetValue(name) as string; } catch { return null; } }
             string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), all = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), me = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

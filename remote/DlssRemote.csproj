@@ -9,7 +9,7 @@
     <AssemblyName>DLSS5-PC-Remote-Controller</AssemblyName>
     <RootNamespace>DlssRemote</RootNamespace>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Product>DLSS 5 PC Remote Controller</Product>
     <AssemblyTitle>DLSS 5 PC Remote Controller</AssemblyTitle>
     <Description>Does DLSS 5 for the videos and photos from your Quest (QuestShade for BONELAB)</Description>
@@ -20,11 +20,13 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>none</DebugType>
+    <!-- To try out the download of NVIDIA's files on a PC that has them already: -p:NvTest=true -->
+    <DefineConstants Condition="'$(NvTest)' == 'true'">$(DefineConstants);NV_TEST</DefineConstants>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
   <ItemGroup>
     <!-- The same files as in the mod: what both say to each other, and the program that does the work. -->
-    <Compile Include="..\src\PcWire.cs;..\src\Sha256.cs" />
+    <Compile Include="..\src\PcWire.cs;..\src\Sha256.cs;..\src\NvidiaFiles.cs" />
     <EmbeddedResource Include="..\dlss5\server\limits.py;..\dlss5\server\render.py;..\dlss5\server\overlay.py;..\dlss5\pc\local.py" LogicalName="engine.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\installer\fonts\*.ttf" LogicalName="fonts.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\installer\logo.png" LogicalName="logo.png" />

@@ -101,10 +101,13 @@ namespace QuestShade
             if (!DlssLocal.Ready)
             {
                 if (DlssLocal.Working) return;
-                if (!DlssLocal.HasKit) { p.CreateFunction($"Get the DLSS 5 kit ({DlssLocal.KitMB} MB, from our GitHub)", Color.green, DlssLocal.GetKit); return; }
-                Text("NVIDIA doesn't let us include it. Games with DLSS 5 have it", Soft);
-                Text("Put nvngx_dlssnr.dll in the BONELAB folder, or install such a game", Soft);
-                p.CreateFunction("Look for it again", Color.green, DlssLocal.LookAgain);
+                if (!DlssLocal.HasKit)
+                {
+                    p.CreateFunction($"Get the DLSS 5 kit ({DlssLocal.KitMB} MB, from our GitHub)", Color.green, DlssLocal.GetKit);
+                    Text($"Plus up to {NvidiaFiles.MB} MB straight from NVIDIA's GitHub", Soft); return;
+                }
+                Text("Only NVIDIA may hand out its own file", Soft);
+                p.CreateFunction($"Get it from NVIDIA's GitHub (up to {NvidiaFiles.MB} MB)", Color.green, DlssLocal.GetNvidias);
                 return;
             }
             // Never on by itself: it's switched on again after every start of the game.
