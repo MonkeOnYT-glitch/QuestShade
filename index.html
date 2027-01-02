@@ -6,7 +6,7 @@
 <title>QuestShade</title>
 <meta name="description" content="ReShade-style effects and a grab-and-film camera for BONELAB on Quest and PC. Free MelonLoader mod.">
 <meta property="og:title" content="QuestShade: ReShade for BONELAB on Quest">
-<meta property="og:description" content="Colour grading, bloom, depth of field and a camera you can grab and film with. Straight to your Quest gallery. On PC with optional DLSS 5 for your clips.">
+<meta property="og:description" content="Colour grading, bloom, depth of field and a camera you can grab and film with. Straight to your Quest gallery. With optional DLSS 5 for your clips, on your own PC.">
 <meta property="og:image" content="https://monkeonyt-glitch.github.io/QuestShade/media/poster-v3.jpg">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="icon" href="icon.png">
@@ -100,6 +100,7 @@
   .btn.extras:hover { box-shadow: 0 14px 50px rgba(152,60,240,.55), inset 0 1px 0 rgba(255,255,255,.35); }
   .xbtns { justify-content: flex-start; margin-top: 30px; }
   .xbtns, .cbtns { animation: none; }
+  .rbtns { margin: 4px 0 22px; } .rbtns .btn { text-align: center; }
   #extras { scroll-margin-top: 24px; }
   .btn.ghost { color: var(--text); background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(8px); }
   .btn.ghost:hover { background: rgba(255,255,255,.12); }
@@ -300,7 +301,7 @@
     h1 { margin-top: 18px; }
     .tag { margin-bottom: 26px; }
     .btns { flex-direction: column; align-items: stretch; max-width: 340px; margin: 0 auto; }
-    .xbtns { margin-top: 22px; }
+    .xbtns { margin-top: 22px; } .rbtns { margin: 4px auto 20px; }
     .hero .btn, .discord .btn, .cbtns .btn, .xbtns .btn { justify-content: center; padding: 14px 18px; }
     .meta { margin-top: 20px; line-height: 1.8; }
     .stats { margin-top: 0; }
@@ -396,7 +397,7 @@
 
   <div class="hero-inner">
     <img class="logo" src="icon.png" alt="QuestShade logo">
-    <div><a class="newtag" href="#dlss5"><b>PC only:</b> DLSS 5 for your videos and photos</a></div>
+    <div><a class="newtag" href="#dlss5"><b>New:</b> DLSS 5 for your Quest clips, on your own PC</a></div>
     <h1>QuestShade</h1>
     <p class="tag"><b>ReShade for BONELAB</b> on standalone Quest, plus a camera you can actually pick up and film with.</p>
     <div class="btns">
@@ -472,10 +473,10 @@
   </section>
 
   <section id="dlss5">
-    <div class="eyebrow reveal">PC only &middot; DLSS 5</div>
-    <h2 class="reveal">DLSS 5 for your PC clips.</h2>
-    <p class="lede reveal">Playing BONELAB on a PC with an RTX card? Record like always, and a version with better light, shadows and detail is saved next to the normal one.</p>
-    <div class="dnote reveal"><span><b>DLSS 5 on Quest is retired.</b> The server that did it is closed. On PC it runs on your own PC, and nothing is sent. <b>STRONG PC REQUIRED.</b></span></div>
+    <div class="eyebrow reveal">Optional &middot; DLSS 5</div>
+    <h2 class="reveal">DLSS 5 for your clips.</h2>
+    <p class="lede reveal">Record like always, and a version with better light, shadows and detail is saved next to the normal one. Your own PC does the work, for clips from your Quest too.</p>
+    <div class="dnote reveal"><span><b>NVIDIA RTX card required.</b> A Quest can't run DLSS 5, so it hands the clip to your PC and gets it back. Nothing goes online.</span></div>
     <div class="ba reveal" id="ba5" style="--pos:50%">
       <img class="after" src="media/dlss-hand-after.jpg" alt="A hand on a rifle with DLSS 5: real skin shading, dirt and sharper metal">
       <img class="before" src="media/dlss-hand-before.jpg" alt="The same frame without DLSS 5: a smooth, flat hand">
@@ -496,18 +497,31 @@
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 15a4.5 4.5 0 0 0 7 0M9 10h.01M15 10h.01"/></svg></div><h3>Faces are up to you</h3><p>Faces get real light like everything else. Want yours left alone? Turn on &ldquo;Don't reconstruct face lighting&rdquo;.</p></div>
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></div><h3>You pick how strong</h3><p>Six looks, from Normal to Extreme, and a strength slider from 0 to 200%. New: Realistic, soft light and skin like real life.</p></div>
     </div>
-    <h3 class="dh reveal">Turn it on</h3>
+    <h3 class="dh reveal" id="remote">Playing on Quest?</h3>
+    <div class="btns xbtns rbtns reveal">
+      <a class="btn primary" href="https://github.com/MonkeOnYT-glitch/QuestShade/releases/download/tools/DLSS5-PC-Remote-Controller.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/></svg>DLSS 5 PC Remote Controller (RTX Card Required)</a>
+    </div>
     <ol class="steps">
-      <li class="reveal"><div>On PC, open <b>BoneMenu &rarr; QuestShade &rarr; DLSS 5 (new)</b> and turn on <b>Use DLSS 5</b>.</div></li>
+      <li class="reveal"><div>Download the app on your <b>PC</b> (Windows 10 or 11), open it and press <b>Install DLSS 5 package</b>. It's 84 MB, from our GitHub. If Windows says it doesn't know the app: <b>More info</b>, then <b>Run anyway</b>.</div></li>
+      <li class="reveal"><div>On your <b>Quest</b>, open <b>BoneMenu &rarr; QuestShade &rarr; DLSS 5</b> and turn on <b>Use DLSS 5 with my PC</b>. It shows a code with 12 digits that only your headset has.</div></li>
+      <li class="reveal"><div>Type the code into the app and press <b>Connect</b>. You only do that once.</div></li>
+      <li class="reveal"><div>Record a video or take a photo. While the app is open, <b>every new one is done by itself</b> and lands in your gallery. Is your PC off? Then they wait for it.</div></li>
+    </ol>
+    <p class="note reveal">DLSS 5 also needs NVIDIA's own file, <code>nvngx_dlssnr.dll</code>. We're not allowed to include it, but games with DLSS 5 have it. The app looks for it on your PC and tells you if it's missing.</p>
+    <h3 class="dh reveal">Playing on PC?</h3>
+    <ol class="steps">
+      <li class="reveal"><div>You don't need the app. Open <b>BoneMenu &rarr; QuestShade &rarr; DLSS 5 (new)</b> and turn on <b>Use DLSS 5</b>.</div></li>
       <li class="reveal"><div>Press <b>Get the DLSS 5 kit</b> (84 MB, from our GitHub). It also needs NVIDIA's own DLSS 5 file, which we can't include. The page tells you if it's missing.</div></li>
       <li class="reveal"><div>Record a video or take a photo. <b>Every new one is done by itself</b>. To choose each one yourself, turn off <b>Do new ones by itself</b>.</div></li>
     </ol>
     <h3 class="dh reveal">Good to know</h3>
     <div class="faq reveal">
       <details><summary>Do I see it live in the headset?</summary><p>No. It works on finished videos and photos only. It doesn't change what you see while you play.</p></details>
-      <details><summary>Why is it gone on Quest?</summary><p>A Quest can't run DLSS 5, so one PC of ours did it for everybody. That PC isn't doing it any more. The tab is still in the Quest menu, but it only says it's retired. Everything else in QuestShade works like before.</p></details>
-      <details><summary>Does it cost fps?</summary><p>Yes, while it's working on a clip, because your own graphics card does it.</p></details>
-      <details><summary>Does anything get sent?</summary><p>No. On PC your clips never leave your PC.</p></details>
+      <details><summary>The app can't find my Quest</summary><p>Both have to be in the same home network, so on the same router (guest Wi-Fi often keeps devices apart). BONELAB has to be open, with the code on its DLSS 5 page. Still nothing? Your Quest shows its address under the code. Type that into the app too.</p></details>
+      <details><summary>Why does Windows warn me about the app?</summary><p>Because it's new and not signed yet. It's open source like the rest of QuestShade: <a href="https://github.com/MonkeOnYT-glitch/QuestShade/tree/main/remote">this is its code</a>. Only get it from this page or our GitHub.</p></details>
+      <details><summary>Wasn't it gone on Quest?</summary><p>Yes. One PC of ours did it for everybody, and that one is closed. Since 2.9.0 your own PC does it instead.</p></details>
+      <details><summary>Does it cost fps?</summary><p>On Quest your PC does the work. Your headset only sends the clip and gets it back, and never while you record. On PC yes, while it's working on a clip, because it's the same graphics card.</p></details>
+      <details><summary>Where do my clips go?</summary><p>Nowhere online. From a Quest they go straight to your own PC over your home network and back, encrypted. Our server has nothing to do with it. On PC they never leave your PC.</p></details>
       <details><summary>Can it get things wrong?</summary><p>Yes. DLSS 5 is AI, so faces, light and small details may not look exactly like the game. Turn the strength down if it's too much.</p></details>
     </div>
     <p class="note reveal">QuestShade isn't made or supported by NVIDIA.</p>
@@ -627,7 +641,7 @@
     <h2 class="reveal">Installer signing and privacy.</h2>
     <p class="lede reveal">The PC installer is built automatically from the public source on GitHub. Free code signing is provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a> (applied for; until it's approved, the installer is unsigned and Windows may warn you).</p>
     <p class="lede reveal"><b>Team:</b> MonkeOnYT writes and reviews all changes and approves every signed release.</p>
-    <p class="lede reveal"><b>Privacy:</b> the installer doesn't collect or send anything that says who you are, and everything QuestShade sends is listed here. The installer only downloads files from GitHub, Thunderstore and Google, and only talks to your Quest over USB. QuestShade checks GitHub for updates and, only when you use the preset browser, talks to the QuestShade preset server. Since 2.0.40 it also says "one player here" to that server every few minutes, for the "are shading right now" number on this page. That is only a random-looking number that changes every day. The server mixes your internet address into a code, so one person can't count many times, and deletes it within about 20 minutes after you stop playing. To turn it off, set CountMe = false in QuestShade.ini. Since 2.0.50, QuestShade also sends your names to that server when the game starts: your Meta username, the name on the GoPro overlay and your preset maker name if you set them, names you used before, and a random number that stands for you. (2.0.49 did this without the Meta username.) That is only for finding and banning people who ruin it for others. Only MonkeOnYT can look at it, and it gets deleted half a year after you last played. With CountMe = false none of that is sent. The ban list is compared with your names on your own headset either way. This page also counts how many people are looking at it: it stays connected to the same server while you have it open, and nothing about you is saved. DLSS 5 on Quest is retired: since 2.8.3 no videos or photos are sent. Versions before that could send them to the QuestShade DLSS 5 server if you had turned it on. That server is closed, it deleted clips after they came back, and it kept only a 5 character code made from your internet address, to count how many people used it. Thousands of addresses share each code, so it can't be traced back to you. On PC, DLSS 5 runs on your own PC.</p>
+    <p class="lede reveal"><b>Privacy:</b> the installer doesn't collect or send anything that says who you are, and everything QuestShade sends is listed here. The installer only downloads files from GitHub, Thunderstore and Google, and only talks to your Quest over USB. QuestShade checks GitHub for updates and, only when you use the preset browser, talks to the QuestShade preset server. DLSS 5 on Quest is off until you turn it on. Then your videos and photos go to your own PC over your home network, encrypted, and nowhere else. The DLSS 5 PC Remote Controller only talks to your Quest and to GitHub, to get the DLSS 5 package and to see if there's a newer version. Since 2.0.40 it also says "one player here" to that server every few minutes, for the "are shading right now" number on this page. That is only a random-looking number that changes every day. The server mixes your internet address into a code, so one person can't count many times, and deletes it within about 20 minutes after you stop playing. To turn it off, set CountMe = false in QuestShade.ini. Since 2.0.50, QuestShade also sends your names to that server when the game starts: your Meta username, the name on the GoPro overlay and your preset maker name if you set them, names you used before, and a random number that stands for you. (2.0.49 did this without the Meta username.) That is only for finding and banning people who ruin it for others. Only MonkeOnYT can look at it, and it gets deleted half a year after you last played. With CountMe = false none of that is sent. The ban list is compared with your names on your own headset either way. This page also counts how many people are looking at it: it stays connected to the same server while you have it open, and nothing about you is saved. DLSS 5 on Quest is retired: since 2.8.3 no videos or photos are sent. Versions before that could send them to the QuestShade DLSS 5 server if you had turned it on. That server is closed, it deleted clips after they came back, and it kept only a 5 character code made from your internet address, to count how many people used it. Thousands of addresses share each code, so it can't be traced back to you. On PC, DLSS 5 runs on your own PC.</p>
     <p class="lede reveal">QuestShade is open source under the <a href="https://github.com/MonkeOnYT-glitch/QuestShade/blob/main/LICENSE">GPL-3.0</a>.</p>
   </section>
 
