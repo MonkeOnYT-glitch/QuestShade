@@ -31,6 +31,7 @@ namespace QuestShade
 
         private void LeavePreviewHQ()
         {
+            LeavePcScreen();
             if (!_previewHQ) return;
             _previewHQ = false; _previewRendered = false;
             EndHQ();
@@ -492,6 +493,7 @@ namespace QuestShade
             StopRecording();
             LeavePreviewHQ();
             if (_photoHQ) { EndHQ(); _photoHQ = false; }
+            if (Plat.PC) PcScreenOff();
             Open = false;
             _captureWait = -1;
             _held = -1;
@@ -801,7 +803,7 @@ namespace QuestShade
                         }
                         else if (Fx.GradeAgain(_recRT, _gradeRT)) frame = _gradeRT;
                     }
-                    if (Plat.PC) RealShade.Paint(frame, true);
+                    if (Plat.PC) { PcScreenVideo(cfg, frame); RealShade.Paint(frame, true); }
                     if (!split) DrawStamp(_recRT); if (split || frame != _recRT) DrawStamp(frame);
                     if (!LensDetail.TestNoSend) { long ts = Prof.Now; _rec.SubmitFrame(frame, _recShotAt, SceneData.Submit()); Prof.Add("cam: frame to encoder", ts); }
                     Diag.CheckPicture(frame, Streaming ? "stream" : "video", _cam.transform.position);
@@ -821,6 +823,7 @@ namespace QuestShade
             }
 
             if (_previewOn != cfg.PreviewEnabled) { _previewOn = cfg.PreviewEnabled; _screenMat.mainTexture = _previewOn ? _previewRT : Texture2D.blackTexture; }
+            if (Plat.PC && PcScreenTick(cfg, head, dt)) return;
 
             bool pHQ = Fx != null && Fx.WantsPreviewHQ && cfg.PreviewEnabled && !Hidden && Perf.PreviewExtras;
             if (pHQ != _previewHQ)

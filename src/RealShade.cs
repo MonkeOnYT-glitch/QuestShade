@@ -28,6 +28,9 @@ namespace QuestShade
         public static bool Refused => _refused;
         public static bool Ready => _ready;
         public static bool InHeadset { get; private set; }
+        private static volatile bool _onWindow;
+        // It puts its effects over the game's window by itself. A picture of ours that goes there would get them a second time (PcScreen.cs).
+        public static bool Twice => _onWindow && Any;
 
         internal sealed class Effect { public string File, Name; public bool On; }
         public static List<Effect> Effects { get; private set; } = new List<Effect>();
@@ -76,14 +79,14 @@ namespace QuestShade
         {
             try
             {
-                lock (Gate) if (!_all.Contains(rt)) { _all.Add(rt); _stale = true; if (((delegate* unmanaged<IntPtr, IntPtr>)Fn(rt, 4))(rt) == IntPtr.Zero) InHeadset = true; }
+                lock (Gate) if (!_all.Contains(rt)) { _all.Add(rt); _stale = true; if (((delegate* unmanaged<IntPtr, IntPtr>)Fn(rt, 4))(rt) == IntPtr.Zero) InHeadset = true; else _onWindow = true; }
                 if (rt != Main()) return;
                 while (_jobs.TryDequeue(out var j)) { lock (Gate) foreach (var r in _all) j(r); _stale = true; }
                 if (_stale || ++_frame % 60 == 0) Read(rt); // (somebody may use ReShade's own window as well)
             }
             catch (Exception e) { Bad(e); }
         }
-        [UnmanagedCallersOnly] private static void Gone(IntPtr rt) { lock (Gate) { _all.Remove(rt); _found.Clear(); _stale = true; if (_all.Count == 0) _ready = false; } }
+        [UnmanagedCallersOnly] private static void Gone(IntPtr rt) { lock (Gate) { _all.Remove(rt); _found.Clear(); _stale = true; if (_all.Count == 0) _ready = false; _onWindow = false; foreach (var r in _all) if (((delegate* unmanaged<IntPtr, IntPtr>)Fn(r, 4))(r) != IntPtr.Zero) _onWindow = true; } }
         [UnmanagedCallersOnly] private static void Reloaded(IntPtr rt) { lock (Gate) { _found.Clear(); _stale = true; } }
 
         // The window's. The headset's own only when there's nothing else.

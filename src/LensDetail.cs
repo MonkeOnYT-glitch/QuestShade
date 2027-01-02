@@ -57,6 +57,7 @@ namespace QuestShade
         public static void Look(Camera cam, UniversalAdditionalCameraData data)
         {
             EdgeTick();
+            if (Plat.PC) return; // the game's own glow and colours come from these zones there. With a set of its own the camera lost part of them, and videos came out hazier than photos
             if (_noZones || cam == null || data == null || (!_own && !(Filming && Zones))) return;
             try
             {

@@ -29,6 +29,7 @@ Needs BoneLib. Everything is in BoneMenu under QuestShade. On the camera, tap th
 Made with the game running on a PC with a simulated headset. It hasn't been tried with every real PC headset yet, so please report what doesn't work.
 
 - The PC version is kept small: presets, the camera, the Timeline studio, DLSS 5 and the real ReShade. BONELAB on PC has its own shadows, light and glow, so QuestShade leaves those alone there (since 2.8.2). BoneMenu > QuestShade > Presets > **Extra glow** adds more on top of the game's own
+- **Your monitor shows the camera (since 2.9.1):** while the camera is out, the game's window shows what it sees, also when you're not recording. Close the camera and you get your headset's view back. Good for friends in the room, a screen share or OBS. Switch it off with BoneMenu > QuestShade > Camera > **PC screen shows the camera**
 - Photos (1080p) go to `Pictures/QuestShade`, videos to `Videos/QuestShade`
 - Videos on PC: BoneMenu > QuestShade > Camera > Camera settings has **Video resolution** (480p, 720p, 1080p, 4K) and **Video frame rate** (24, 30, 60, 120 FPS). A video can't have more frames than your game makes, so 120 needs a headset and a PC that run at 120
 - Timeline Overhaul also has its screen on your monitor: **F4** opens it

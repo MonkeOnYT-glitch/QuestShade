@@ -117,6 +117,7 @@ namespace QuestShade
 
         private void AfterRecording()
         {
+            if (Plat.PC) PcScreenKeep();
             _rec.PortraitStream = false; _orientOverride = 0;
             if (_cam != null) { _cam.targetTexture = _previewRT; _cam.enabled = false; }
             if (_camData != null) _camData.renderShadows = Plat.PC;

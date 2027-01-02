@@ -49,6 +49,7 @@ namespace QuestShade
                     _loadTrack = asm.GetType("Timeline.Audio.TimelineAudioManager")?.GetMethod("AttemptLoad", S);
                     var save = asm.GetType("Timeline.Serialization.SaveManager");
                     _onSaved = save?.GetField("Saved", S); _onLoaded = save?.GetField("Loaded", S); // only in the built-in one
+                    _holder = asm.GetType("Timeline.TimelineMainClass")?.GetField("timelineHolder", S); _shut = asm.GetType("Timeline.TimelineHolder")?.GetField("isHiddenCompletely", I);
                     _found = _playing != null;
                     break;
                 }
@@ -61,6 +62,9 @@ namespace QuestShade
 
         private static FieldInfo _playHead, _instance, _length, _playbackAvatar, _recorders, _voice, _track, _onSaved, _onLoaded;
         private static MethodInfo _play, _pause, _updateScene, _getBone, _getName, _loadTrack;
+        private static FieldInfo _holder, _shut;
+        // PC: the Timeline's own screen is open in the game's window (F4).
+        public static bool OnMonitor { get { try { if (!Find() || _holder == null || _shut == null) return false; var h = _holder.GetValue(null); return h != null && !(bool)_shut.GetValue(h); } catch { return false; } } }
         private static Type _rigType; private static bool _playsItself;
         private static object Instance { get { try { return _instance?.GetValue(null); } catch { return null; } } }
 

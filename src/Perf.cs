@@ -52,6 +52,8 @@ namespace QuestShade
             if (Level >= 2) fps = Mathf.Min(fps, 10);
             return fps;
         }
+        // 1 = as fast as the headset wants, 2 = half of that.
+        public static float Behind => Dynamic && _ema > 0f ? _ema / _target : 1f;
         // This frame took much longer than usual: a bad moment to draw the level a second time for the camera's screen.
         public static bool Hitch(float dt) => Dynamic && dt > Mathf.Max(_target, _ema) * 1.5f;
         public static bool PreviewExtras => Level < 4;

@@ -99,6 +99,7 @@ namespace QuestShade
             _zoom = cam.CreateFloat("Zoom (field of view)", Color.white, mod.LiveFov, 5f, 10f, 150f, v => { if (!_zoomQuiet) mod.SetLiveFov(v); });
             cam.CreateBool("Motion blur", Color.white, cfg.MotionBlur, v => { cfg.MotionBlur = v; Save(); mod.ReapplyEffects(); });
             cam.CreateBool("Screen on your wrist", Color.white, cfg.WristPreview, v => { cfg.WristPreview = v; SaveCam(); });
+            if (Plat.PC) cam.CreateBool("PC screen shows the camera", Color.white, cfg.CameraOnPcScreen, v => { cfg.CameraOnPcScreen = v; Save(); Notify(v ? "The game's window on your PC shows what the camera sees while it's out." : "The game's window on your PC shows your headset's view.", 3f); });
 
             var over = cam.CreatePage("Overlay", Color.white, 0, true);
             over.CreateEnum("Overlay", Color.white, cfg.OverlayCamera, v => { cfg.OverlayCamera = (Overlay)v; Save(); mod.ReapplyEffects(); });
@@ -117,7 +118,7 @@ namespace QuestShade
             set.CreateFloat("Gunshots shake the camera (0 = off)", Color.white, cfg.GunShake, 0.25f, 0f, 2f, v => { cfg.GunShake = v; Save(); });
             set.CreateFloat("Fisheye", Color.white, cfg.Fisheye, 0.1f, 0f, 1f, v => { cfg.Fisheye = v; Save(); });
             set.CreateBool("Camera light", Warm, cfg.CamLight, v => { cfg.CamLight = v; Save(); });
-            Help(set, "How to use the camera", "Squeeze grip anywhere on it to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. " + (Plat.PC ? "Everything saves to QuestShade in your Pictures and Videos folders. Keyboard: F10 photo, R record, F9 camera." : "Everything saves to your Quest gallery."));
+            Help(set, "How to use the camera", "Squeeze grip anywhere on it to grab it. Tap trigger for a photo, hold trigger to record. Let go and it floats. " + (Plat.PC ? "While it's out, your PC's screen shows what it sees. Everything saves to QuestShade in your Pictures and Videos folders. Keyboard: F10 photo, R record, F9 camera." : "Everything saves to your Quest gallery."));
             if (Plat.PC) { ExtrasPages(cam, mod, cfg); FilmPage(cam, mod, cfg); } // no "More" page there
         }
 
